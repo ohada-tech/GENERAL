@@ -159,6 +159,7 @@ export class Editor {
   compScale = 1;
   /** החלון שהקומפוזיציה מכסה, ביחידות מסמך (בזום קרוב מרנדרים רק את מה שנראה ושוליים סביבו) */
   compRect = { x: 0, y: 0, w: 1, h: 1 };
+  private renderErrShown = false;
   compDirty = true;
   interacting = false;
   private raf = 0;
@@ -181,7 +182,13 @@ export class Editor {
   redraw(composite = true) {
     if (composite) this.compDirty = true;
     if (this.raf) return;
-    this.raf = requestAnimationFrame(() => { this.raf = 0; this.paint(); });
+    this.raf = requestAnimationFrame(() => {
+      this.raf = 0;
+      try { this.paint(); } catch (e) {
+        console.error('PHOTOEDIT paint', e);
+        if (!this.renderErrShown) { this.renderErrShown = true; this.toast(`שגיאת תצוגה: ${e instanceof Error ? e.message : String(e)}`, 'error'); }
+      }
+    });
   }
 
   /** מצייר את הקומפוזיציה במקומה על המסך (כל המסמך או רק החלון שרונדר) */
@@ -235,7 +242,9 @@ export class Editor {
     const wholePx = doc.width * doc.height * want * want;
     const useRegion = !!vis && wholePx > cw * ch * dpr * dpr * 2.5 && !(this.live.selPreview && this.live.selPreview.mode !== 'ants');
     const cr = this.compRect;
-    const isWhole = cr.x <= 0 && cr.y <= 0 && cr.w >= doc.width && cr.h >= doc.height;
+    // עיגול לפיקסלים שלמים מקצר את החלון בשבר פיקסל — סובלנות של פיקסל פלט אחד
+    const tol = 1 / want + 0.01;
+    const isWhole = cr.x <= tol && cr.y <= tol && cr.w >= doc.width - tol && cr.h >= doc.height - tol;
     if (!this.compDirty) {
       if (useRegion && vis && !(vis.x >= cr.x && vis.y >= cr.y && vis.x + vis.w <= cr.x + cr.w && vis.y + vis.h <= cr.y + cr.h)) this.compDirty = true;
       if (!useRegion && !isWhole) this.compDirty = true;
@@ -256,7 +265,17 @@ export class Editor {
         const W0 = Math.max(1, Math.round(doc.width * want)), H0 = Math.max(1, Math.round(doc.height * want));
         this.compRect = { x: 0, y: 0, w: W0 / want, h: H0 / want };
       }
-      renderDoc(doc, { scale: want, hide: this.hideIds(), live: this.live.paint, floating: this.live.floating, region }, this.comp);
+      const ro = { scale: want, hide: this.hideIds(), live: this.live.paint, floating: this.live.floating };
+      try {
+        renderDoc(doc, { ...ro, region }, this.comp);
+      } catch (e) {
+        // רשת ביטחון: רינדור החלון נכשל — מרנדרים את כל המסמך כמו פעם, ומראים את השגיאה פעם אחת
+        console.error('PHOTOEDIT render', e);
+        if (!this.renderErrShown) { this.renderErrShown = true; this.toast(`שגיאת תצוגה: ${e instanceof Error ? e.message : String(e)}`, 'error'); }
+        const W0 = Math.max(1, Math.round(doc.width * want)), H0 = Math.max(1, Math.round(doc.height * want));
+        this.compRect = { x: 0, y: 0, w: W0 / want, h: H0 / want };
+        renderDoc(doc, ro, this.comp);
+      }
       this.compDirty = false;
     }
     const z = st.zoom;
@@ -373,7 +392,7 @@ export class Editor {
       x.fillStyle = '#17181d';
       x.fillRect(0, 0, cw, ch);
       // בתצוגה מסובבת הסרגלים מוסתרים (כמו בפוטושופ הם לא מסתובבים)
-      if (!st || st.rot) continue;
+      if (!st || st.rot || !(st.zoom > 0)) continue;
       const z = st.zoom, off = horiz ? st.panX - 18 : st.panY;
       const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
       const step = steps.find((s) => s * z >= 60) ?? 5000;
@@ -441,7 +460,8 @@ export class Editor {
     const cw = c.clientWidth, ch = c.clientHeight;
     // עם משטחי עבודה: התאמה לכל המשטחים (לא ל-Pasteboard כולו); מרווח נוסף לתוויות ולכפתורי +
     const r = fitRect(st.doc), m = hasArtboards(st.doc) ? 110 : 60;
-    st.zoom = Math.min((cw - m) / r.w, (ch - m) / r.h, 8);
+    // חלון קטן מהשוליים (מוקטן, בטעינה) — לא זום שלילי או אפס, שמקפיא את הסרגלים
+    st.zoom = clamp(Math.min((cw - m) / r.w, (ch - m) / r.h, 8), 0.02, 8);
     st.panX = (cw - r.w * st.zoom) / 2 - r.x * st.zoom;
     st.panY = (ch - r.h * st.zoom) / 2 - r.y * st.zoom;
     this.redraw(true);

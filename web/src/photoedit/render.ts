@@ -82,6 +82,9 @@ export function layerBounds(l: Layer): Rect | null {
 class Pool {
   private free = new Map<string, HTMLCanvasElement[]>();
   private used: Array<[string, HTMLCanvasElement]> = [];
+  /** מספר המעבר האחרון שבו כל גודל שימש */
+  private seen = new Map<string, number>();
+  private pass = 0;
   get(w: number, h: number) {
     const k = `${w}x${h}`;
     const list = this.free.get(k);
@@ -92,15 +95,26 @@ class Pool {
     x.globalCompositeOperation = 'source-over';
     x.clearRect(0, 0, w, h);
     this.used.push([k, c]);
+    this.seen.set(k, this.pass);
     return c;
   }
   reset() {
     for (const [k, c] of this.used) {
       if (!this.free.has(k)) this.free.set(k, []);
       const l = this.free.get(k)!;
-      if (l.length < 24) l.push(c);
+      if (l.length < 8) l.push(c); else c.width = c.height = 0;
     }
     this.used = [];
+    this.pass++;
+    // גדלים שלא שימשו בשני המעברים האחרונים (זום/חלון שהשתנו) משתחררים מיד — אחרת זיכרון הגרפיקה
+    // מתמלא בקנבסים יתומים, והדפדפן מפסיק לצייר (קנבס ריק)
+    for (const [k, list] of this.free) {
+      if (this.pass - (this.seen.get(k) ?? 0) > 2) {
+        for (const c of list) c.width = c.height = 0;
+        this.free.delete(k);
+        this.seen.delete(k);
+      }
+    }
   }
 }
 const pool = new Pool();
