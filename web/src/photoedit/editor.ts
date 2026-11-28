@@ -169,12 +169,18 @@ export class Editor {
 
   attach(canvas: HTMLCanvasElement, rulerX: HTMLCanvasElement, rulerY: HTMLCanvasElement, host: HTMLDivElement) {
     this.canvas = canvas; this.rulerX = rulerX; this.rulerY = rulerY; this.overlayHost = host;
+    // העורך יחיד לכל האפליקציה: חזרה לעורך מעמוד אחר מחברת קנבס חדש — פריים ישן שבוטל לא יחסום את הציור
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    window.clearInterval(this.antsTimer);
     this.antsTimer = window.setInterval(() => { this.antsPhase = (this.antsPhase + 1) % 8; if (this.doc?.selection || this.live.marquee || this.live.selPreview) this.redraw(false); }, 140);
     this.redraw();
   }
   detach() {
     window.clearInterval(this.antsTimer);
     cancelAnimationFrame(this.raf);
+    // בלי האיפוס redraw() חושב שפריים עוד ממתין ולא מצייר יותר לעולם (קנבס ריק אחרי חזרה לעורך)
+    this.raf = 0;
     this.canvas = null;
   }
 
