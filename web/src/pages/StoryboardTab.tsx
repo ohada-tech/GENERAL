@@ -33,6 +33,8 @@ interface StoryboardData {
   frames?: Record<string, { mediaId: string; status: string; version: number; outdated?: boolean }>;
   /** שוטים ש-Claude מתקן עכשיו לפי ההערה */
   fixing?: string[];
+  /** שוטים שתמונה חדשה שלהם כבר בדרך: running = נוצרת עכשיו בהיגספילד, queued = ממתינה בתור */
+  imageQueued?: Record<string, 'queued' | 'running'>;
   /** נפתח לעריכה אחרי שאושר — "סגור עריכה" משאיר את התמונות של שוטים שלא השתנו */
   editingAfterApproval?: boolean;
   /** שוטים שתוקנו אחרי שהועלתה להם תמונה — התמונה בסטורי בורד ישנה */
@@ -84,7 +86,11 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
   const needsRevision = shots.filter((s) => s.approval === 'needs_revision');
   // התמונה של השוט לא מראה את התיקון: טייק שנוצר לפני התיקון, או תמונה שהועלתה לשוט לפני התיקון
   const previewOutdated = new Set(data?.previewOutdated ?? []);
-  const imgOutdated = (id: string) => !!data?.frames?.[id]?.outdated || previewOutdated.has(id);
+  const imageQueued = data?.imageQueued ?? {};
+  // תמונה ישנה שעוד לא נשלחה לתמונה חדשה (שוט שהתמונה שלו כבר בדרך מוצג בנפרד)
+  const imgOutdated = (id: string) => !imageQueued[id] && (!!data?.frames?.[id]?.outdated || previewOutdated.has(id));
+  const queuedShots = shots.filter((s) => !!imageQueued[s.id]);
+  const queuedRunning = queuedShots.some((s) => imageQueued[s.id] === 'running');
   // "✨ תקן וייצר מחדש": שוטים עם הערה שלא טופלה + שוטים שכבר תוקנו ומחכים לתמונה חדשה
   const fixTargets = shots.filter(
     (s) => !fixing.has(s.id) && ((s.approval === 'needs_revision' && !!s.revisionNote) || (s.approval !== 'needs_revision' && imgOutdated(s.id))),
@@ -268,6 +274,16 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           התיקון כבר נמצא בתיאור ובפרומפט של השוט. לחץ "✨ תקן וייצר מחדש" כדי ש-Claude ייצר תמונה חדשה לפי התיקון בהיגספילד (אנלימיטד) ויחליף אותה כאן.
         </div>
       )}
+      {sb.status !== 'superseded' && queuedShots.length > 0 && (
+        <div className="notice">
+          <span className="spinner" />{' '}
+          <strong>
+            התיקונים התקבלו ✓ תמונה חדשה לשוטים {queuedShots.map((s) => `#${s.number}`).join(', ')}{' '}
+            {queuedRunning ? 'נוצרת עכשיו בהיגספילד (אנלימיטד)' : 'ממתינה בתור להיגספילד'}.
+          </strong>{' '}
+          היא תחליף את התמונה הישנה כאן ברגע שתעלה, אין צורך ללחוץ שוב. אפשר להמשיך לכתוב הערות על שוטים אחרים — הן נכנסות לאותו תור.
+        </div>
+      )}
       {sb.status !== 'superseded' && <ImagesStageBar p={prod} detail={detail} />}
       {data?.scriptRefresh && sb.status !== 'superseded' ? (
         <div className="notice warn row gap-s wrap" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
@@ -311,6 +327,11 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                 <button type="button" className="shot-open" onClick={() => setOpenShot(s.id)} title="פתח את השוט לעריכה">
                 <div className={`shot-thumb ar-${project.brief.aspectRatio.replace(':', 'x') || '16x9'}`}>
                   {preview ? <img src={preview} alt={`שוט ${s.number}`} loading="lazy" referrerPolicy="no-referrer" /> : <span>שוט {s.number}</span>}
+                  {imageQueued[s.id] && (
+                    <span className="shot-thumb-flag" title="התיקון התקבל. התמונה החדשה תחליף את הישנה ברגע שתעלה">
+                      {imageQueued[s.id] === 'running' ? '⏳ תמונה חדשה נוצרת עכשיו' : '⏳ תמונה חדשה בתור'}
+                    </span>
+                  )}
                   {imgOutdated(s.id) && (
                     <span className="shot-thumb-flag" title="השוט תוקן אחרי שהתמונה נוצרה. תמונה חדשה לפי התיקון תיווצר בלחיצה על &quot;✨ תקן וייצר מחדש&quot;">
                       ⟳ תמונה ישנה · ✨ תקן וייצר מחדש

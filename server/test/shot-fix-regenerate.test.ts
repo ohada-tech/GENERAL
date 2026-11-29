@@ -80,7 +80,7 @@ describe('✨ תקן וייצר מחדש', () => {
     expect(r).toMatchObject({ fixing: 0, regenerating: 1, dispatched: true });
     expect(getShot(ctx.db, shots[2].id)!.approval).toBe('approved');
     expect(agentTasks(ctx, p.id)).toHaveLength(1);
-    expect(() => cmd.fixAndRegenerate(ctx, p.id)).toThrow(/אין שוטים/);
+    expect(() => cmd.fixAndRegenerate(ctx, p.id)).toThrow(/כבר בעבודה/);
 
     // סגירת העריכה כששאר השוטים "ממתינים" — עוברת ומאשרת אותם
     cmd.approveStoryboard(ctx, p.id);
@@ -104,6 +104,57 @@ describe('✨ תקן וייצר מחדש', () => {
     expect(getShot(ctx.db, shots[0].id)!.approval).toBe('approved');
     expect(listMedia(ctx.db, p.id, 'frame')).toHaveLength(0);
     expect(ctx.kie.created).toHaveLength(0);
+  });
+
+  it('תמונה חדשה כבר בדרך: לחיצה חוזרת אומרת שזה בעבודה, ותיקון נוסף מצטרף לתור ולא נזרק', async () => {
+    const ctx = makeCtx();
+    const p = projectWithBrief(ctx);
+    cmd.updateProject(ctx, p.id, { settings: { generator: 'higgsfield' } });
+    cmd.completeBrief(ctx, p.id);
+    await drain(ctx);
+    const v = listScripts(ctx.db, p.id)[0];
+    cmd.approveScriptInternal(ctx, v.id);
+    cmd.recordClientApproval(ctx, v.id, { approvedBy: 'לקוח' });
+    await drain(ctx);
+    withClaude(ctx);
+    const shots = listShots(ctx.db, currentStoryboard(ctx.db, p.id)!.id);
+    for (const s of shots.slice(0, 3)) {
+      const aid = `a-${s.id}`;
+      ctx.db
+        .prepare("INSERT INTO assets (id, project_id, filename, stored_path, mime, size, kind, created_at) VALUES (?, ?, 'x.jpg', '/x', 'image/jpeg', 1, 'shot_image', ?)")
+        .run(aid, p.id, ctx.now().toISOString());
+      cmd.updateShot(ctx, s.id, { previewAssetId: aid });
+    }
+    ctx.advance(60);
+    cmd.requestShotFix(ctx, shots[0].id, 'עם הפנים לתור');
+    await drain(ctx);
+    expect(cmd.fixAndRegenerate(ctx, p.id).regenerating).toBe(1);
+
+    // לחיצה שנייה: לא שולח שוב, ואומר במפורש שהתמונה בתור
+    expect(() => cmd.fixAndRegenerate(ctx, p.id)).toThrow(/כבר בעבודה.*ממתינה בתור/);
+    const app = await buildApp(ctx);
+    let sb = (await app.inject({ method: 'GET', url: `/api/projects/${p.id}/storyboard` })).json();
+    expect(sb.imageQueued).toEqual({ [shots[0].id]: 'queued' });
+
+    // תיקון לשוט נוסף כשהמשימה עוד ממתינה → מצטרף לאותה משימה
+    cmd.requestShotFix(ctx, shots[1].id, 'בלי חתימה');
+    await drain(ctx);
+    expect(cmd.fixAndRegenerate(ctx, p.id).regenerating).toBe(1);
+    let tasks = agentTasks(ctx, p.id);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0].title).toContain('2 שוטים');
+    expect(tasks[0].prompt).toContain(shots[1].id);
+
+    // המשימה התחילה לרוץ במחשב → תיקון שלישי נכנס לתור אחריה, לא נעלם
+    const { nextTask } = await import('../src/services/agent-tasks.js');
+    expect(nextTask(ctx)).toBeTruthy();
+    cmd.requestShotFix(ctx, shots[2].id, 'לילה');
+    await drain(ctx);
+    expect(cmd.fixAndRegenerate(ctx, p.id).regenerating).toBe(1);
+    tasks = agentTasks(ctx, p.id);
+    expect(tasks).toHaveLength(2);
+    sb = (await app.inject({ method: 'GET', url: `/api/projects/${p.id}/storyboard` })).json();
+    expect(sb.imageQueued).toEqual({ [shots[0].id]: 'running', [shots[1].id]: 'running', [shots[2].id]: 'queued' });
   });
   it('תמונה שהועלתה לשוט בטיוטה, ואז תיקון לפי הערה → התמונה מסומנת ישנה ו"תקן וייצר מחדש" שולח תמונת סטורי בורד חדשה', async () => {
     const ctx = makeCtx();

@@ -44,6 +44,9 @@ type Row = {
   requested_at: string;
   started_at: string | null;
   finished_at: string | null;
+  shot_ids?: string | null;
+  preview?: number;
+  note?: string;
 };
 const map = (r: Row): AgentTask => ({
   id: r.id,
@@ -247,8 +250,32 @@ export function requestAgentTask(
   const scope = input.scope === 'pilot' ? 'pilot' : 'all';
   for (const m of [input.model, input.faceModel, input.otherModel])
     if (typeof m === 'string' && m && !VIDEO_MODELS.some((x) => x.id === m)) throw new GateError('מודל הנפשה לא מוכר', 400);
-  if (ctx.db.prepare("SELECT 1 FROM agent_tasks WHERE project_id = ? AND kind = ? AND stage = ? AND status IN ('queued','running')").get(projectId, kind, stage))
-    throw new GateError('המשימה הזו כבר רצה', 409);
+  const active = ctx.db
+    .prepare("SELECT * FROM agent_tasks WHERE project_id = ? AND kind = ? AND stage = ? AND status IN ('queued','running') ORDER BY requested_at, rowid")
+    .all(projectId, kind, stage) as Row[];
+  if (active.length) {
+    // תיקון לשוטים נבחרים בזמן שמשימה כבר בתור / רצה: לא נזרק לפח —
+    // מצטרף למשימה שעוד ממתינה (אותו סוג), או נכנס לתור אחרי המשימה שרצה עכשיו
+    const ids = input.shotIds?.filter(Boolean) ?? [];
+    const queued = active.find((t) => t.status === 'queued');
+    if (!ids.length || input.variants && input.variants > 1) throw new GateError('המשימה הזו כבר רצה', 409);
+    if (queued) {
+      if (!queued.shot_ids || !!queued.preview !== !!input.preview) throw new GateError('המשימה הזו כבר בתור', 409);
+      const prev = JSON.parse(queued.shot_ids) as string[];
+      const merged = [...new Set([...prev, ...ids])];
+      if (merged.length === prev.length) return map(queued);
+      const note = queued.note || String(input.note ?? '').slice(0, 500);
+      const t = queued.preview
+        ? `היגספילד אנלימיטד · תמונות סטורי בורד · תיקון (${merged.length} שוטים)`
+        : `היגספילד אנלימיטד · ${STAGE_HE[stage]} · תיקון (${merged.length} שוטים)`;
+      ctx.db
+        .prepare('UPDATE agent_tasks SET shot_ids = ?, title = ?, prompt = ? WHERE id = ?')
+        .run(JSON.stringify(merged), t, buildPrompt(ctx, projectId, kind, stage, queued.scope, note, { shotIds: merged, variants: 1, preview: !!queued.preview }), queued.id);
+      emit(ctx, { projectId, type: 'project.progress', actor: 'אוהד', message: `▶ נוסף למשימה שבתור: ${t}`, payload: { agentTask: queued.id } });
+      return getTask(ctx, queued.id);
+    }
+    // משימה רצה עכשיו — המשימה החדשה נכנסת לתור אחריה (העובד מריץ אחת בכל פעם)
+  }
   // הנפשה מותאמת באנלימיטד: קבוצת שוטים (פנים / שאר) ו/או מודל לבחירה
   const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
   const group: Group = input.group === 'faces' || input.group === 'others' ? input.group : 'all';
@@ -283,10 +310,42 @@ export function requestAgentTask(
     ? `היגספילד אנלימיטד · ${STAGE_HE[stage]} · ${(input.variants ?? 1) > 1 ? `${input.variants} וריאציות` : 'תיקון'} (${input.shotIds.length} שוטים)`
     : title(kind, stage, scope);
   ctx.db
-    .prepare("INSERT INTO agent_tasks (id, project_id, kind, stage, scope, title, prompt, status, log, result, requested_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', '', '', ?)")
-    .run(id, projectId, kind, stage, scope, t, buildPrompt(ctx, projectId, kind, stage, scope, String(input.note ?? '').slice(0, 500), { shotIds: input.shotIds, variants: input.variants, plan, preview: !!input.preview }), at);
+    .prepare(
+      "INSERT INTO agent_tasks (id, project_id, kind, stage, scope, title, prompt, status, log, result, requested_at, shot_ids, preview, note) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', '', '', ?, ?, ?, ?)",
+    )
+    .run(
+      id,
+      projectId,
+      kind,
+      stage,
+      scope,
+      t,
+      buildPrompt(ctx, projectId, kind, stage, scope, String(input.note ?? '').slice(0, 500), { shotIds: input.shotIds, variants: input.variants, plan, preview: !!input.preview }),
+      at,
+      input.shotIds?.length ? JSON.stringify(input.shotIds) : null,
+      input.preview ? 1 : 0,
+      String(input.note ?? '').slice(0, 500),
+    );
   emit(ctx, { projectId, type: 'project.progress', actor: 'אוהד', message: `▶ נשלח ל-Claude: ${t}`, payload: { agentTask: id } });
   return getTask(ctx, id);
+}
+
+/** שוטים שתמונה חדשה שלהם כבר בדרך: משימת תמונות של Claude לשוטים האלה בתור או רצה */
+export function pendingImageShots(ctx: Ctx, projectId: string): Map<string, 'queued' | 'running'> {
+  const rows = ctx.db
+    .prepare("SELECT status, shot_ids FROM agent_tasks WHERE project_id = ? AND stage = 'images' AND status IN ('queued','running') AND shot_ids IS NOT NULL")
+    .all(projectId) as Array<{ status: 'queued' | 'running'; shot_ids: string }>;
+  const out = new Map<string, 'queued' | 'running'>();
+  for (const r of rows) {
+    let ids: string[] = [];
+    try {
+      ids = JSON.parse(r.shot_ids);
+    } catch {
+      continue;
+    }
+    for (const id of ids) if (out.get(id) !== 'running') out.set(id, r.status);
+  }
+  return out;
 }
 
 export function getTask(ctx: Ctx, id: string) {

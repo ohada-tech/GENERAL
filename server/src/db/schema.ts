@@ -446,4 +446,9 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_review_notes_project ON review_notes(project_id, created_at);
   `,
+  /* v26 — משימת Claude לשוטים נבחרים: אילו שוטים (JSON) והאם זו תמונת סטורי בורד — כדי להראות "תמונה חדשה בדרך" ולצרף שוטים לתור */ `
+  ALTER TABLE agent_tasks ADD COLUMN shot_ids TEXT;
+  ALTER TABLE agent_tasks ADD COLUMN preview INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE agent_tasks ADD COLUMN note TEXT NOT NULL DEFAULT '';
+  `,
 ];

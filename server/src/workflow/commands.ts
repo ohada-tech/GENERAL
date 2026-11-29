@@ -42,6 +42,7 @@ import { emit } from './events.js';
 import { enqueueJob } from './queue.js';
 import { frameSignature, latestMedia, outdatedFrameShots, stalePreviewShots } from './production.js';
 import { regenerateFixedShots } from '../services/actions.js';
+import { pendingImageShots } from '../services/agent-tasks.js';
 
 const ts = (ctx: Ctx) => ctx.now().toISOString();
 const owner = (ctx: Ctx) => ctx.config.ownerName;
@@ -842,8 +843,20 @@ export function fixAndRegenerate(ctx: Ctx, projectId: string) {
   const busy = activeShotFixes(ctx, projectId);
   const toFix = shots.filter((s) => s.approval === 'needs_revision' && s.revisionNote.trim() && !busy.has(s.id));
   const outdated = new Set([...outdatedFrameShots(ctx, projectId), ...stalePreviewShots(ctx, projectId)]);
-  const ready = shots.filter((s) => outdated.has(s.id) && !busy.has(s.id) && s.approval !== 'needs_revision');
-  if (!toFix.length && !ready.length) throw new GateError('אין שוטים עם הערה שמחכים לתיקון או לתמונה חדשה', 409);
+  // שוט שהתמונה החדשה שלו כבר בתור / נוצרת עכשיו — לא שולחים שוב (לחיצה חוזרת לא עשתה כלום ונראתה כמו "לא מתייחס")
+  const pendingImg = pendingImageShots(ctx, projectId);
+  const ready = shots.filter((s) => outdated.has(s.id) && !busy.has(s.id) && !pendingImg.has(s.id) && s.approval !== 'needs_revision');
+  if (!toFix.length && !ready.length) {
+    const waiting = shots.filter((s) => pendingImg.has(s.id));
+    if (waiting.length) {
+      const running = waiting.some((s) => pendingImg.get(s.id) === 'running');
+      throw new GateError(
+        `התיקון כבר בעבודה: תמונה חדשה לשוטים ${waiting.map((s) => s.number).join(', ')} ${running ? 'נוצרת עכשיו בהיגספילד' : 'ממתינה בתור להיגספילד'}. היא תחליף את הישנה כאן ברגע שתעלה — אין צורך ללחוץ שוב.`,
+        409,
+      );
+    }
+    throw new GateError('אין שוטים עם הערה שמחכים לתיקון או לתמונה חדשה', 409);
+  }
   const batch = uid();
   for (const s of toFix) requestShotFix(ctx, s.id, s.revisionNote, { batch });
   for (const s of ready) if (s.approval !== 'approved') setShotApproval(ctx, s.id, 'approved');

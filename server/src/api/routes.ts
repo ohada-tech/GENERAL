@@ -211,6 +211,8 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       previewOutdated: [...prod.stalePreviewShots(ctx, id)],
       // שוטים ש-Claude מתקן עכשיו לפי ההערה
       fixing: [...cmd.activeShotFixes(ctx, id)],
+      // שוטים שתמונה חדשה שלהם כבר בדרך (משימת Claude בהיגספילד בתור או רצה)
+      imageQueued: Object.fromEntries(agent.pendingImageShots(ctx, id)),
       // נפתח לעריכה אחרי אישור: "סגור עריכה" משאיר את התמונות של שוטים שלא השתנו
       editingAfterApproval: prod.storyboardEditingAfterApproval(ctx, id),
       // הסטורי בורד מבוסס על תסריט ישן — לכפתור "סטורי בורד מחדש לתסריט המעודכן"
