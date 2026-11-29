@@ -126,6 +126,11 @@ describe('✨ תקן וייצר מחדש', () => {
     upload(shots[0].id);
     upload(shots[1].id);
     expect(prod.stalePreviewShots(ctx, p.id).size).toBe(0);
+    // שמירה של הטופס בלי שינוי אמיתי — התמונה לא נחשבת ישנה
+    ctx.advance(30);
+    const s1 = getShot(ctx.db, shots[1].id)!;
+    cmd.updateShot(ctx, shots[1].id, { action: s1.action, imagePrompt: s1.imagePrompt, narration: 'קריינות אחרת' });
+    expect(prod.stalePreviewShots(ctx, p.id).size).toBe(0);
 
     ctx.advance(60);
     cmd.requestShotFix(ctx, shots[0].id, 'עם הפנים לתור');

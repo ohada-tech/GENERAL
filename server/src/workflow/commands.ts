@@ -645,7 +645,15 @@ export function updateShot(ctx: Ctx, shotId: string, patch: unknown) {
       type: 'shot.updated',
       actor: owner(ctx),
       message: `שוט ${shot.number} עודכן${approval !== shot.approval ? ' (חזר לבדיקה)' : ''}`,
-      payload: { shotId, fields: Object.keys(parsed) },
+      // changed: רק השדות שהשתנו בפועל (הטופס שולח את כל השדות בכל שמירה)
+      payload: {
+        shotId,
+        fields: Object.keys(parsed),
+        changed: [
+          ...Object.entries(fieldPatch).filter(([k, val]) => (shot as any)[k] !== val).map(([k]) => k),
+          ...(previewAssetId !== undefined && previewAssetId !== shot.previewAssetId ? ['previewAssetId'] : []),
+        ],
+      },
     });
     return getShot(ctx.db, shotId)!;
   });

@@ -144,8 +144,9 @@ export function stalePreviewShots(ctx: Ctx, projectId: string): Set<string> {
     const rows = changedAfter.all(projectId, s.id, asset.created_at) as Array<{ type: string; payload: string }>;
     const stale = rows.some((r) => {
       if (r.type === 'shot.revised') return true;
-      const fields = (JSON.parse(r.payload).fields ?? []) as string[];
-      return fields.some((f) => !NON_VISUAL_FIELDS.has(f));
+      // אירועים ישנים בלי "changed" לא אומרים מה השתנה באמת — לא מסמנים לפיהם
+      const changed = (JSON.parse(r.payload).changed ?? []) as string[];
+      return changed.some((f) => !NON_VISUAL_FIELDS.has(f));
     });
     if (stale) out.add(s.id);
   }
