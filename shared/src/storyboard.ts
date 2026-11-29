@@ -133,5 +133,9 @@ export function detectPlatform(url: string): string {
 }
 
 /** ברירות מחדל לכלי יצירה — ניתן לשנות לכל פרויקט ולכל שוט. */
-export const IMAGE_MODEL_OPTIONS = ['Nano Banana 2', 'Nano Banana Pro', 'Seedream 5 Lite', 'ידני / אחר'];
-export const ANIMATION_MODEL_OPTIONS = ['Kling 3.0', 'Seedance 2.0', 'Seedance 2.0 Mini', 'ידני / אחר'];
+/** שוט מושן גרפיק: נבנה רק בקוד (HTML/Canvas → MP4), אף פעם לא בהיגספילד. היגספילד ופינטרסט — רק רפרנס והשראה. */
+export const CODE_MOTION_MODEL = 'מושן גרפיק בקוד';
+export const IMAGE_MODEL_OPTIONS = ['Nano Banana 2', 'Nano Banana Pro', 'Seedream 5 Lite', CODE_MOTION_MODEL, 'ידני / אחר'];
+export const ANIMATION_MODEL_OPTIONS = ['Kling 3.0', 'Seedance 2.0', 'Seedance 2.0 Mini', CODE_MOTION_MODEL, 'ידני / אחר'];
+export const isCodeMotionShot = (s: { imageModel?: string; animationModel?: string }) =>
+  [s.imageModel, s.animationModel].some((m) => /מושן גרפיק בקוד|code motion/i.test(m ?? ''));

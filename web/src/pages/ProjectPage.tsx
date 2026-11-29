@@ -9,7 +9,7 @@ import {
   type StageKey,
 } from '@apos/shared';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import type { Health } from '../App';
 import { ProjectHero, StageRail } from '../components/ProjectHero';
 import { ProjectTimerButton } from '../components/TimerWidget';
@@ -85,7 +85,8 @@ const STAGE_TAB: Partial<Record<StageKey, string>> = {
 };
 
 export function ProjectPage({ health }: { health: Health | null }) {
-  const { id, tab = 'overview' } = useParams();
+  const { id, tab: tabParam } = useParams();
+  const tab = tabParam ?? 'overview';
   const navigate = useNavigate();
   const { data, error, loading, reload } = useApi<ProjectDetail>(`/api/projects/${id}`, { pollMs: 3000 });
   const pipeline = useAction();
@@ -97,6 +98,12 @@ export function ProjectPage({ health }: { health: Health | null }) {
   if (error && !data) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return null;
   const { project, state } = data;
+  // כניסה לפרויקט בלי לשונית (מהדשבורד): פותחים ישר בשלב שבו הפרויקט נמצא — תסריט, סטורי בורד, הפקה...
+  // פרויקט שנמסר — לסקירה
+  if (!tabParam) {
+    const here = state.overallStatus === 'completed' ? 'overview' : (STAGE_TAB[state.currentStage] ?? 'overview');
+    return <Navigate replace to={`/projects/${project.id}/${here}`} />;
+  }
 
   const setPipeline = async (action: 'pause' | 'resume' | 'stop') => {
     await pipeline.run(() => api.post(`/api/projects/${project.id}/pipeline`, { action }));

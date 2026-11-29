@@ -10,6 +10,7 @@ import { hfImageCredits, hfVideoCredits,
   clipDuration,
   creditsToUsd,
   imageModel,
+  isCodeMotionShot,
   KIE_USD_PER_CREDIT,
   MUSIC,
   ttsModelFor,
@@ -756,7 +757,9 @@ export function addExternalMedia(ctx: Ctx, projectId: string, input: ExternalMed
 export function externalRequests(ctx: Ctx, projectId: string, opts: { shotIds?: string[] } = {}) {
   const project = mustProject(ctx, projectId);
   const { latest } = latestMedia(ctx, projectId);
-  const shots = approvedShots(ctx, projectId);
+  const all = approvedShots(ctx, projectId);
+  // שוטי מושן גרפיק נבנים בקוד — לא נכנסים לתור של היגספילד / KIE
+  const shots = all.filter((s) => !isCodeMotionShot(s));
   const aspect = aspectFor(project.brief.aspectRatio);
   const gates = listGates(ctx.db, projectId);
   const pending = (kind: 'frame' | 'clip') =>
@@ -792,5 +795,9 @@ export function externalRequests(ctx: Ctx, projectId: string, opts: { shotIds?: 
     visualStyle: project.brief.visualStyle,
     images: pending('frame'),
     animation: gates.images?.approvedAt ? pending('clip') : [],
+    // נבנים בקוד בלבד (HTML/Canvas → MP4); היגספילד ופינטרסט רק לרפרנס
+    motion: all
+      .filter((s) => isCodeMotionShot(s))
+      .map((s) => ({ shotId: s.id, shotNumber: s.number, durationSec: s.durationSec, narration: s.narration, action: s.action, spec: s.animationPrompt, design: s.imagePrompt })),
   };
 }
