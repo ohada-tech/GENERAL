@@ -4,6 +4,7 @@ import { currentStoryboard, getShot, listMedia, listScripts, listShots } from '.
 import { drain } from '../src/jobs/worker.js';
 import * as cmd from '../src/workflow/commands.js';
 import * as prod from '../src/workflow/production.js';
+import { nextHfRun } from '../src/services/hf-runs.js';
 import { makeCtx, projectWithBrief, sampleMedia } from './helpers.js';
 
 /** Claude מזויף: מחזיר את השוט עם פרומפט תמונה חדש */
@@ -154,5 +155,33 @@ describe('✨ תקן וייצר מחדש', () => {
     ctx.advance(60);
     upload(shots[0].id);
     expect(prod.stalePreviewShots(ctx, p.id).size).toBe(0);
+  });
+
+  it('תיקון מהיר ומדויק: באנלימיטד — בלי סקילים, הכל במקביל, עריכה של התמונה הנוכחית; בקרדיטים — הטייק הקודם הוא הרפרנס הראשון', async () => {
+    const ctx = makeCtx();
+    const { p, shots } = await editingWithImages(ctx);
+    withClaude(ctx);
+    const before = listMedia(ctx.db, p.id, 'frame').find((m) => m.shotId === shots[0].id)!;
+    cmd.requestShotFix(ctx, shots[0].id, 'נראה AI', { apply: false });
+    cmd.fixAndRegenerate(ctx, p.id);
+    await drain(ctx);
+    const [task] = agentTasks(ctx, p.id);
+    expect(task.prompt).toContain('QUICK FIX');
+    expect(task.prompt).toContain(`/api/media/${before.id}/file`);
+    expect(task.prompt).not.toContain('relevant skills');
+
+    const ctx2 = makeCtx();
+    const e2 = await editingWithImages(ctx2);
+    cmd.updateProject(ctx2, e2.p.id, { settings: { hfRoute: 'credits' } });
+    withClaude(ctx2);
+    const prev = listMedia(ctx2.db, e2.p.id, 'frame').find((m) => m.shotId === e2.shots[1].id)!;
+    cmd.requestShotFix(ctx2, e2.shots[1].id, 'בלי חתימה', { apply: false });
+    cmd.fixAndRegenerate(ctx2, e2.p.id);
+    await drain(ctx2);
+    const next = nextHfRun(ctx2)!;
+    expect(next.items).toHaveLength(1);
+    expect(next.items[0].references[0]).toBe(`/api/media/${prev.id}/file`);
+    expect(next.items[0].prompt).toMatch(/^EDIT the first reference image/);
+    expect(next.items[0].prompt).toContain('fixed:');
   });
 });

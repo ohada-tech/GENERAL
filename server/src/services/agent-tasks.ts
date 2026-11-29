@@ -9,7 +9,7 @@ import { GateError, NotFoundError } from '../context.js';
 import { uid } from '../db/db.js';
 import { currentStoryboard, getProject, listShots } from '../db/repo.js';
 import { emit } from '../workflow/events.js';
-import { externalRequests } from '../workflow/production.js';
+import { externalRequests, latestMedia } from '../workflow/production.js';
 
 export const AGENT_KINDS = ['hf_unlimited', 'qa'] as const;
 export type AgentKind = (typeof AGENT_KINDS)[number];
@@ -113,6 +113,20 @@ function animationPlan(
 
 const modelName = (id: string) => videoModel(id).label.split(' · ')[0];
 
+/** התמונה הנוכחית של כל שוט שמתקנים — הבסיס לעריכה */
+function currentTakes(ctx: Ctx, projectId: string, shotIds: string[]) {
+  const { latest } = latestMedia(ctx, projectId);
+  const sb = currentStoryboard(ctx.db, projectId);
+  const nums = new Map((sb ? listShots(ctx.db, sb.id) : []).map((x) => [x.id, x.number]));
+  return shotIds
+    .map((id) => {
+      const m = latest.get(`frame:${id}`);
+      return m && m.status !== 'failed' && m.status !== 'generating' ? `shot ${nums.get(id) ?? '?'} (id ${id}) → /api/media/${m.id}/file` : '';
+    })
+    .filter(Boolean)
+    .join('; ');
+}
+
 /** ההוראות ל-Claude Code. באנגלית לדיוק; התוצאה לאוהד — בעברית */
 function buildPrompt(
   ctx: Ctx,
@@ -125,17 +139,28 @@ function buildPrompt(
 ) {
   const p = getProject(ctx.db, projectId)!;
   const api = `API base: ${process.env.PUBLIC_URL || 'https://ai-production-ap.onrender.com'} — every request needs the header "Authorization: Bearer <token>", token = contents of ~/.apos-operator-token (strip whitespace; never print it).`;
+  // תיקון ממוקד (שוטים מסוימים, טייק אחד): מהיר — בלי טעינת סקילים, כל השוטים במקביל, העלאה מיד כשמוכן
+  const quickFix = kind === 'hf_unlimited' && stage === 'images' && !!target.shotIds?.length && (target.variants ?? 1) <= 1;
   const common = [
     `You are working for Ohad's AI video studio on project "${p.name}" (id ${projectId}) in the AI Production AP system. You were started by a button in the system — there is no human in this conversation; do the job end to end and do not ask questions.`,
     api,
-    'Follow the standing rules in ~/.claude/CLAUDE.md and the relevant skills (video-qc, ai-video-director, ai-engine-selection) — they are part of this job.',
+    quickFix
+      ? 'Follow the standing rules in ~/.claude/CLAUDE.md. This is a QUICK FIX that Ohad is watching live — do NOT load or read any skills, do not explore the system, do not send project updates; go straight to Higgsfield.'
+      : 'Follow the standing rules in ~/.claude/CLAUDE.md and the relevant skills (video-qc, ai-video-director, ai-engine-selection) — they are part of this job.',
     note ? `Ohad's note for this run: ${note}` : '',
   ];
+  const speed = quickFix
+    ? [
+        'SPEED (Ohad expects to see each new image within 1–2 minutes): open ONE Higgsfield tab and submit ALL the listed shots right away, one after another, without waiting for results (use every Unlimited slot). Then collect them. Upload EACH image the moment it is ready and passes a quick look — do not wait for the others. One take per shot; retry a shot at most once, only for a clear defect (broken anatomy, wrong text, the fix not applied). No long reports.',
+        'ACCURACY: this is an EDIT, not a new shot. Put the current image of the shot as the FIRST reference in Nano Banana Pro and write the prompt as an edit: "Keep this exact image — same place, set and its condition, people, faces, wardrobe, props, framing, light and style. Change only: <the fix>". Never redesign the location (do not make it older, poorer, dirtier or different) unless the fix says so.',
+      ]
+    : [];
   if (kind === 'hf_unlimited' && target.preview && target.shotIds?.length) {
     // סטורי בורד בטיוטה: התמונה של השוט היא תמונה שהועלתה לשוט (previewAssetId), לא טייק של הפקה
     const ids = target.shotIds.join(', ');
     return [
       ...common,
+      ...speed,
       "TASK: the storyboard is still a draft. These shots were corrected (Claude rewrote their prompts from Ohad's notes), but the image on each shot is the OLD one. Make a NEW storyboard image for each of them in Higgsfield (higgsfield.ai) in Ohad's Chrome, UNLIMITED ONLY.",
       `ONLY these shots (ids): ${ids}. GET /api/projects/:id/storyboard → "shots": for each listed shot use its corrected "imagePrompt" (plus character / wardrobe / composition), and "revisionNote" is what Ohad asked to change. Download the current image (GET /api/assets/<previewAssetId>/file with the auth header) and use it as a reference: change ONLY what the note asks for and keep everything else (characters, faces, framing, light, style) — Ohad said the rest is good. Use the approved references in "references" for that shot when there are any.`,
       `Model: Nano Banana Pro at 2K unless the project says otherwise (project imageModel: ${p.settings.imageModel}). Aspect ratio = the project's (GET /api/projects/:id → brief.aspectRatio).`,
@@ -152,10 +177,13 @@ function buildPrompt(
       stage === 'images'
         ? 'GET /api/projects/:id/production/requests → "images": one still per shot (prompt, aspect, characters, visualStyle, feedback from a rejected version).'
         : 'GET /api/projects/:id/production/requests → "animation": one clip per shot with an approved frame (approvedFrame.fileUrl — download it with the auth header and use it as the start frame).';
+    const takes = quickFix ? currentTakes(ctx, projectId, target.shotIds!) : '';
     return [
       ...common,
+      ...speed,
       `TASK: generate ${STAGE_HE[stage]} in Higgsfield (higgsfield.ai) in Ohad's Chrome, UNLIMITED ONLY.`,
       what,
+      takes ? `Current image of each shot (download with the auth header and use it as the first reference): ${takes}` : '',
       target.plan
         ? `ONLY these shots, each in the animation model Ohad chose for it (do NOT switch models): ${target.plan
             .map((i) => `shot ${i.shotNumber} (id ${i.shotId}, ${i.face ? 'face shot' : 'no face'}) → ${modelName(i.model)} at ${videoResLabel(i.resolution)}`)

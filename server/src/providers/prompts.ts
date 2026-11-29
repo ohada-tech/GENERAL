@@ -661,6 +661,9 @@ export function shotReviseSystemPrompt(defaults: { imageModel: string; animation
     'TASK NOW: revise ONE existing shot according to the director\'s note. SURGICAL EDIT: change only what the note asks for, and update every field the note affects so they stay consistent with each other (action, composition, lighting, imagePrompt, animationPrompt, etc.). Every other field stays exactly as it is, character for character.',
     'narration and sceneIndex MUST be returned exactly unchanged — the voiceover belongs to the approved script and is not yours to edit. If the note asks to change the narration, leave it unchanged and say so in "changed".',
     'Keep continuity with the neighbouring shots (same character identity, wardrobe, product, location) unless the note explicitly breaks it.',
+    'The new image is made by EDITING the current image of this shot, so the shot must stay recognisably the same picture: same location type, set, era, decor and its condition (do not age, dirty, cheapen or "make it run-down"), same characters, wardrobe, props, framing — unless the note names that exact thing.',
+    'A vague quality note ("נראה AI", "גנרי", "לא טוב עדיין", "לא אמיתי", "פלסטיק") is NOT a request to redesign the scene. Fix it only with photographic realism: real lens and camera behaviour, natural imperfect light, true skin and fabric texture, subtle film grain, less perfect symmetry, no glossy CGI look. Keep the place exactly as it is — a clean modern lobby stays a clean modern lobby.',
+    'Prefer the smallest change that answers the note. Do not add new props, signs or set dressing the note did not ask for.',
     'changed: 1–3 short bullets in Hebrew, at most 10 words each, saying what you changed (e.g. "זווית נמוכה במקום גובה עיניים"). No praise, no explanations.',
   ].join('\n');
 }

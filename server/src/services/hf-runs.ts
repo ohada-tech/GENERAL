@@ -10,7 +10,7 @@ import { GateError, NotFoundError } from '../context.js';
 import { uid } from '../db/db.js';
 import { currentStoryboard, getProject, listRefsForStoryboard, listShots } from '../db/repo.js';
 import { emit } from '../workflow/events.js';
-import { externalRequests } from '../workflow/production.js';
+import { externalRequests, latestMedia } from '../workflow/production.js';
 
 /** שוטי הסטורי בורד הנוכחי לפי מזהה: מודל הנפשה ואורך */
 function shotMap(ctx: Ctx, projectId: string) {
@@ -240,6 +240,15 @@ function costOf(ctx: Ctx, projectId: string, stage: HfStage, items: Array<{ shot
   }, 0);
 }
 
+/** פרומפט לעריכה של הטייק הקודם: לשמור את כל התמונה ולשנות רק את מה שתוקן */
+export function editPrompt(prompt: string) {
+  return [
+    'EDIT the first reference image (the previous take of this shot). Keep it the same picture: same location, set and its condition, characters, faces, wardrobe, props, framing, light and style.',
+    'Change ONLY what the fix below asks for. Target description of the corrected shot:',
+    prompt,
+  ].join('\n');
+}
+
 /** העובד במחשב: הבקשה הבאה + כל מה שצריך כדי להריץ אותה ב-CLI */
 export function nextHfRun(ctx: Ctx) {
   const r = ctx.db.prepare("SELECT * FROM hf_runs WHERE status = 'queued' ORDER BY requested_at, rowid LIMIT 1").get() as Row | undefined;
@@ -259,6 +268,13 @@ export function nextHfRun(ctx: Ctx) {
   const refs = sb ? listRefsForStoryboard(ctx.db, sb.id).filter((x) => x.status === 'approved' && x.imageUrl) : [];
   const shots = shotMap(ctx, run.projectId);
   const aspect = externalRequests(ctx, run.projectId).aspect;
+  const { latest } = latestMedia(ctx, run.projectId);
+  // תיקון של תמונה קיימת: הטייק הקודם (שנפסל עם הערה) הוא הרפרנס הראשון, והמודל עורך אותו — לא מייצר שוט חדש מאפס
+  const prevTake = (shotId: string, feedback: string) => {
+    if (run.stage !== 'images' || !feedback) return null;
+    const m = latest.get(`frame:${shotId}`);
+    return m && m.status === 'rejected' ? `/api/media/${m.id}/file` : null;
+  };
   return {
     run: { ...run, status: 'running' as const },
     project: { id: p.id, name: p.name },
@@ -266,11 +282,12 @@ export function nextHfRun(ctx: Ctx) {
       const s = shots.get(it.shotId);
       const vm = pickVideoModel(run, s, p.settings.videoModel);
       const res = pickRes(run, s);
+      const prev = prevTake(it.shotId, it.feedback);
       return {
         shotId: it.shotId,
         shotNumber: it.shotNumber,
         kind: run.stage === 'images' ? 'frame' : 'clip',
-        prompt: it.prompt,
+        prompt: prev ? editPrompt(it.prompt) : it.prompt,
         feedback: it.feedback,
         job: run.stage === 'images' ? (HF_IMAGE_JOB[p.settings.imageModel] ?? 'nano_banana_pro') : (HF_VIDEO_JOB[vm.id] ?? 'kling3_0'),
         params:
@@ -279,7 +296,10 @@ export function nextHfRun(ctx: Ctx) {
             : { aspect_ratio: aspect, duration: Math.max(4, Math.min(10, Math.round(s?.d || 5))), ...(res ? hfVideoParams(vm.id, res) : {}) },
         credits: run.stage === 'images' ? hfImageCredits(p.settings.imageModel) : hfVideoCredits(vm.id, s?.d || 5, res),
         resolution: run.stage === 'animation' ? hfVideoRes(vm.id, res) : undefined,
-        references: run.stage === 'images' ? refs.filter((x) => x.shotId === it.shotId).slice(0, 6).map((x) => x.imageUrl) : [],
+        references:
+          run.stage === 'images'
+            ? [...(prev ? [prev] : []), ...refs.filter((x) => x.shotId === it.shotId).slice(0, prev ? 5 : 6).map((x) => x.imageUrl)]
+            : [],
         startImage: run.stage === 'animation' ? (it.approvedFrame?.fileUrl ?? null) : null,
         variant: variants > 1 || !!shotIds,
       };
