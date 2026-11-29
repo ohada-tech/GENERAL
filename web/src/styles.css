@@ -1146,3 +1146,22 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
   .topbar-side .tag { white-space: nowrap; }
   .usage-line { gap: 2px 10px; }
 }
+
+/* ---------- חדר תיקונים ---------- */
+.review-room h3 { margin: 0; }
+.review-room .stack-s, .rr-offer .stack-s { display: flex; flex-direction: column; gap: 4px; }
+.rr-player { position: sticky; top: 8px; z-index: 5; display: flex; flex-direction: column; gap: 8px; }
+.rr-player video { width: 100%; max-height: 52vh; background: #000; border-radius: var(--r-md); }
+.rr-upload { cursor: pointer; }
+.rr-shot { display: flex; flex-direction: column; gap: 10px; }
+.rr-shot.rr-active { border-color: var(--brand-violet); box-shadow: 0 0 0 1px var(--brand-violet); }
+.rr-shot-head { display: flex; gap: 12px; align-items: flex-start; }
+.rr-shot-head img, .rr-noimg { width: 96px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: var(--r-sm); background: var(--surface-2); flex: none; }
+.rr-noimg { display: grid; place-items: center; color: var(--muted); font-size: 20px; }
+.rr-form { display: flex; flex-direction: column; gap: 6px; }
+.rr-form textarea { flex: 1; width: 100%; }
+.rr-notes { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.rr-notes li { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.rr-kind { display: inline-block; font-size: 11px; padding: 1px 8px; margin-inline-end: 6px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); }
+.review-room .link-btn { background: none; border: 0; padding: 0; margin-inline-end: 6px; color: var(--brand-cyan); cursor: pointer; font: inherit; text-decoration: underline; }
+.rr-offer { border-color: color-mix(in srgb, var(--brand-violet) 45%, transparent); }

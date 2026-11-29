@@ -26,6 +26,7 @@ import { dashboard, projectCover, projectState } from '../services/views.js';
 import { usageFor } from '../services/usage.js';
 import { autoLogo, hideLogo } from '../services/logo.js';
 import * as rev from '../services/revisions.js';
+import * as review from '../services/review-room.js';
 import * as hf from '../services/hf-runs.js';
 import * as agent from '../services/agent-tasks.js';
 import * as act from '../services/actions.js';
@@ -83,6 +84,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       cover: projectCover(ctx, id, project.clientName),
       usage: usageFor(ctx, id),
       revisions: rev.listRevisions(ctx, id),
+      reviewOffer: review.reviewOffer(ctx, id),
     };
   });
 
@@ -150,6 +152,15 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     rev.setRevisionItem(ctx, (req.params as any).rid, Number((req.params as any).i), Boolean(((req.body ?? {}) as { done?: boolean }).done)),
   );
   app.post('/api/revisions/:rid/close', async (req) => rev.closeRevision(ctx, (req.params as any).rid, String(((req.body ?? {}) as { note?: string }).note ?? '')));
+  // חדר תיקונים: נגן הגרסה, השוטים והערות לפי שוט / פריים / קריינות / טקסט → סבב תיקונים
+  app.get('/api/projects/:id/review', async (req) => review.reviewRoom(ctx, (req.params as any).id));
+  app.post('/api/projects/:id/review/notes', async (req, reply) => {
+    reply.code(201);
+    return review.addReviewNote(ctx, (req.params as any).id, (req.body ?? {}) as Parameters<typeof review.addReviewNote>[2]);
+  });
+  app.post('/api/review-notes/:nid', async (req) => review.updateReviewNote(ctx, (req.params as any).nid, (req.body ?? {}) as { done?: boolean; text?: string }));
+  app.delete('/api/review-notes/:nid', async (req) => review.deleteReviewNote(ctx, (req.params as any).nid));
+  app.post('/api/projects/:id/review/send', async (req) => review.sendReviewToRevision(ctx, (req.params as any).id));
   // מחיקת פרויקט ריק בלבד (נפתח בטעות)
   app.delete('/api/projects/:id', async (req) => cmd.deleteEmptyProject(ctx, (req.params as any).id));
   app.post('/api/scripts/:vid/rewrite', async (req) =>

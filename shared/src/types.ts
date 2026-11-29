@@ -36,6 +36,8 @@ export const projectSettingsSchema = z.object({
   budgetUsd: z.number().nonnegative().default(25),
   /** כמה סבבי תיקונים אחרי מסירה כלולים במחיר — מעבר לזה מסומן כחריגה */
   includedRevisionRounds: z.number().int().min(0).max(20).default(2),
+  /** חדר תיקונים: offer = המערכת מציעה אותו כשגרסה ראשונה של הסרטון מוכנה; dismissed = אוהד אמר "לא צריך" */
+  reviewRoom: z.enum(['offer', 'dismissed']).default('offer'),
   /** מיתוג הקבצים שיוצאים ללקוח: genesis = לוגו Genesis בגדול והשם שלך בקטן; studio = הסטודיו שלך */
   brand: z.enum(['genesis', 'studio']).default('genesis'),
   /** איש הקשר אצל הלקוח — לתזכורת בוואטסאפ */

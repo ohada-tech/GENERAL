@@ -430,4 +430,20 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE hf_runs ADD COLUMN face_resolution TEXT;
   ALTER TABLE hf_runs ADD COLUMN other_resolution TEXT;
   `,
+  /* v25 — חדר תיקונים: הערות על גרסת סרטון — לפי שוט, פריים (זמן), קריינות או טקסט, ומשם לסבב תיקונים */ `
+  CREATE TABLE review_notes (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    media_id TEXT,
+    shot_id TEXT,
+    shot_number INTEGER,
+    kind TEXT NOT NULL,
+    at_sec REAL,
+    text TEXT NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0,
+    revision_id TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_review_notes_project ON review_notes(project_id, created_at);
+  `,
 ];

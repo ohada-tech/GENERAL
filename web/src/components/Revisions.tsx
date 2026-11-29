@@ -4,6 +4,7 @@
  */
 import type { Project } from '@apos/shared';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api, useAction } from '../lib/api';
 import { fmtDate } from '../lib/format';
 import { Icon } from './Icon';
@@ -45,9 +46,14 @@ export function RevisionsCard({ project, rounds, onChanged }: { project: Project
         <h2>
           <Icon n="note" /> סבבי תיקונים
         </h2>
-        <Tag tone={rounds.length > included ? 'warn' : 'neutral'}>
-          {rounds.length} מתוך {included} כלולים{rounds.length > included ? ` · ${rounds.length - included} מעבר` : ''}
-        </Tag>
+        <span className="row gap-s">
+          <Link className="btn btn-sm btn-ghost" to={`/projects/${project.id}/review`}>
+            🎬 חדר תיקונים
+          </Link>
+          <Tag tone={rounds.length > included ? 'warn' : 'neutral'}>
+            {rounds.length} מתוך {included} כלולים{rounds.length > included ? ` · ${rounds.length - included} מעבר` : ''}
+          </Tag>
+        </span>
       </div>
 
       {open && (

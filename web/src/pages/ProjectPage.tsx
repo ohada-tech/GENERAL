@@ -28,6 +28,7 @@ import { Icon } from '../components/Icon';
 import { UsageLine } from '../components/UsageLine';
 import { SystemNote } from '../components/SystemNote';
 import { RevisionsCard, type RevisionRound } from '../components/Revisions';
+import { ReviewOfferCard, ReviewTab } from './ReviewTab';
 
 export interface ProjectDetail {
   project: Project;
@@ -37,6 +38,8 @@ export interface ProjectDetail {
   cover?: { mediaId?: string; assetId?: string; logo?: boolean } | null;
   usage?: import('@apos/shared').ProjectUsage | null;
   revisions?: RevisionRound[];
+  /** גרסה ראשונה של הסרטון מוכנה ועוד לא עבדו בחדר תיקונים */
+  reviewOffer?: boolean;
 }
 
 export interface TabProps {
@@ -52,6 +55,7 @@ const TABS: Array<{ key: string; label: string }> = [
   { key: 'voiceover', label: '🎙 קריינות' },
   { key: 'storyboard', label: '03–05 סטורי בורד ותמונות' },
   { key: 'production', label: '06–09 הפקה' },
+  { key: 'review', label: '🎬 חדר תיקונים' },
   { key: 'time', label: 'זמן עבודה' },
   { key: 'activity', label: 'היסטוריה' },
   { key: 'jobs', label: 'משימות והרצות' },
@@ -61,6 +65,7 @@ const TABS: Array<{ key: string; label: string }> = [
 const EXTRA_TABS: Array<{ key: string; label: string }> = [
   { key: 'overview', label: 'סקירה' },
   { key: 'voiceover', label: '🎙 קריינות (ElevenLabs)' },
+  { key: 'review', label: '🎬 חדר תיקונים' },
   { key: 'time', label: 'זמן עבודה' },
   { key: 'activity', label: 'היסטוריה' },
   { key: 'jobs', label: 'משימות והרצות' },
@@ -209,6 +214,7 @@ export function ProjectPage({ health }: { health: Health | null }) {
         {tab === 'voiceover' && <VoiceoverTab {...props} />}
         {tab === 'storyboard' && <StoryboardTab {...props} />}
         {tab === 'production' && <ProductionTab {...props} />}
+        {tab === 'review' && <ReviewTab {...props} />}
         {tab === 'time' && <TimeTab {...props} />}
         {tab === 'activity' && <ActivityTab {...props} />}
         {tab === 'jobs' && <JobsTab {...props} />}
@@ -248,6 +254,7 @@ function OverviewTab({ detail, reload }: TabProps) {
 
   return (
     <div className="overview">
+      <ReviewOfferCard detail={detail} reload={reload} health={null} />
       <RevisionsCard project={project} rounds={detail.revisions ?? []} onChanged={reload} />
       <section className="card">
         <h2>שלבי ההפקה</h2>
