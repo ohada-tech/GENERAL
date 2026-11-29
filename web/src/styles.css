@@ -1050,6 +1050,14 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .narr-row textarea { width: 100%; resize: vertical; font-size: 16px; line-height: 1.5; }
 .narr-meta { display: flex; flex-direction: column; gap: 2px; padding-top: 6px; }
 .narr-visual { grid-column: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* תצוגת "טקסט במושן": הטקסט שעולה על המסך, גדול ושורה-שורה, והקריינות קטנה מתחתיו */
+.motion-view { display: flex; flex-direction: column; margin-top: 8px; }
+.motion-row { display: grid; grid-template-columns: 150px 1fr; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--border, rgba(255,255,255,.08)); }
+.motion-row.empty { opacity: .6; padding: 6px 0; }
+.motion-text { font-size: 18px; font-weight: 600; line-height: 1.45; white-space: pre-wrap; }
+.motion-narr { margin-top: 4px; }
+.motion-edit .narr-row textarea { font-weight: 600; }
+@media (max-width: 640px) { .motion-row { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .narr-row { grid-template-columns: 1fr; } .narr-meta { flex-direction: row; gap: 10px; padding-top: 0; } .narr-visual { grid-column: 1; } }
 
 /* עורך תסריט: כל שדה עם כותרת וצבע משלו — קריינות וויזואל בולטים וברוחב מלא */

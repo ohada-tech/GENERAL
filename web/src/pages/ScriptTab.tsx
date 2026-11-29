@@ -49,6 +49,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [compareId, setCompareId] = useState<string>('');
   const [editing, setEditing] = useState<ScriptContent | null>(null);
+  const [editMode, setEditMode] = useState<EditorMode | undefined>(undefined);
   const gen = useAction();
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   // "+ הוספה ידנית": נוסח שהלקוח ערך ← עורך ← טיוטה חדשה
@@ -156,7 +157,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
         </ul>
         {(data?.deleted?.length ?? 0) > 0 && <DeletedVersions items={data!.deleted!} onDone={refresh} />}
         {versions.length === 0 && (
-          <button className="btn btn-sm" onClick={() => setEditing({ title: '', logline: '', scenes: [] })}>
+          <button className="btn btn-sm" onClick={() => { setEditMode('all'); setEditing({ title: '', logline: '', scenes: [] }); }}>
             כתוב תסריט ידנית
           </button>
         )}
@@ -173,6 +174,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
               setSelectedId(baseId);
               setManualNote(note);
               setManualOpen(false);
+              setEditMode(undefined);
               setEditing(content);
             }}
           />
@@ -197,6 +199,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
             versions={versions}
             initialNote={manualNote ?? ''}
             manual={manualNote !== null}
+            initialMode={editMode}
             onCancel={() => {
               setEditing(null);
               setManualNote(null);
@@ -214,8 +217,9 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
               isLatest={selected.id === latest?.id}
               language={project.brief.language}
               target={project.brief.durationSec}
-              onEdit={() => {
+              onEdit={(mode) => {
                 setManualNote(null);
+                setEditMode(mode);
                 setEditing(structuredClone(selected.content));
               }}
               onChanged={refresh}
@@ -309,6 +313,14 @@ function DeletedVersions({ items, onDone }: { items: NonNullable<ScriptsData['de
   );
 }
 
+type EditorMode = 'all' | 'narr' | 'text';
+
+/** שורות, מילים והשורה הארוכה ביותר בטקסט שעולה במושן */
+function motionTextStats(t: string) {
+  const lines = t.split('\n').map((l) => l.trim()).filter(Boolean);
+  return { lines: lines.length, words: countWords(t), longest: Math.max(0, ...lines.map((l) => l.length)) };
+}
+
 function mostlyHebrew(c: ScriptContent) {
   const text = c.scenes.map((s) => `${s.narration} ${s.onScreenText}`).join(' ');
   const he = (text.match(/[֐-׿]/g) ?? []).length;
@@ -328,7 +340,7 @@ function VersionView({
   isLatest: boolean;
   language: string;
   target: number | null;
-  onEdit: () => void;
+  onEdit: (mode?: EditorMode) => void;
   onChanged: () => Promise<void> | void;
 }) {
   const fin = useAction();
@@ -357,6 +369,23 @@ function VersionView({
   const c = translated ?? version.content;
   // כיוון לפי השפה של מה שמוצג (גם אחרי תרגום)
   const ltr = !mostlyHebrew(c);
+  // תצוגה: כל התסריט / רק הטקסט שעולה במושן (נזכר בין כניסות)
+  const [view, setView] = useState<'table' | 'text'>(() => {
+    try {
+      return localStorage.getItem('apos.script.view') === 'text' ? 'text' : 'table';
+    } catch {
+      return 'table';
+    }
+  });
+  const setViewMode = (v: 'table' | 'text') => {
+    setView(v);
+    try {
+      localStorage.setItem('apos.script.view', v);
+    } catch {
+      /* אין אחסון */
+    }
+  };
+  const textScenes = c.scenes.filter((s) => s.onScreenText.trim()).length;
   return (
     <section className="card">
       <div className="row between version-head">
@@ -372,7 +401,7 @@ function VersionView({
         </div>
         {/* הסדר שאוהד ביקש: עריכה, מחיקה, PDF, Word, שפה, בחר כסופי, ובסוף שלח ללקוח */}
         <div className="row gap-s version-actions">
-          <button className="btn" onClick={onEdit} title="בסיום תבחר: לשמור על הגרסה הזו או כגרסה חדשה">
+          <button className="btn" onClick={() => onEdit()} title="בסיום תבחר: לשמור על הגרסה הזו או כגרסה חדשה">
             ✎ ערוך
           </button>
           {version.status !== 'client_approved' && (
@@ -434,8 +463,51 @@ function VersionView({
       {translated && <div className="notice small">מוצג תרגום ל{toLang === 'he' ? 'עברית' : 'אנגלית'} · Word ו-PDF מורידים עכשיו את התרגום · "{srcLang === 'he' ? 'to Hebrew' : 'to English'}" מחזיר למקור</div>}
       {c.logline && <p className="logline" dir={ltr ? 'ltr' : 'rtl'}>{c.logline}</p>}
       <TimingSummary content={version.content} language={language} target={target} />
+      <div className="row between wrap gap-s">
+        <div className="seg editor-mode" role="tablist" aria-label="תצוגה">
+          <button role="tab" aria-selected={view === 'table'} className={view === 'table' ? 'on' : ''} onClick={() => setViewMode('table')}>
+            כל התסריט
+          </button>
+          <button role="tab" aria-selected={view === 'text'} className={view === 'text' ? 'on' : ''} onClick={() => setViewMode('text')} title="רק הטקסטים שעולים על המסך במושן גרפיק">
+            <Icon n="type" /> טקסט במושן ({textScenes})
+          </button>
+        </div>
+        {view === 'text' && (
+          <button className="btn btn-sm" onClick={() => onEdit('text')} disabled={!!translated} title={translated ? 'עורכים את המקור — חזור לשפת המקור' : 'עריכת כל הטקסטים במקום אחד'}>
+            ✎ ערוך טקסטים
+          </button>
+        )}
+      </div>
+      {view === 'text' && (
+        <div className="motion-view" dir={ltr ? 'ltr' : 'rtl'}>
+          {c.scenes.map((s, i) => {
+            const st = motionTextStats(s.onScreenText);
+            return (
+              <div key={s.id} className={`motion-row ${st.lines ? '' : 'empty'}`}>
+                <div className="narr-meta small">
+                  <strong>{i + 1}</strong>
+                  <span className="muted">{STORY_ROLE_LABELS[s.storyRole] ?? s.storyRole}</span>
+                  <span className="muted">{s.estDurationSec}{ltr ? 's' : ' ש׳'}</span>
+                </div>
+                <div>
+                  {st.lines ? (
+                    <div className="motion-text">
+                      {s.onScreenText.split('\n').map((l) => l.trim()).filter(Boolean).map((l, k) => (
+                        <div key={k}>{l}</div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="muted small">{ltr ? 'No on-screen text' : 'בלי טקסט על המסך'}</div>
+                  )}
+                  {s.narration && <div className="small muted motion-narr"><Icon n="mic" /> {s.narration}</div>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
       {/* תסריט באנגלית: משמאל לימין; בעברית: מימין לשמאל. בשניהם: קריינות, טקסט על המסך, ויזואל, ואז השאר */}
-      <table className={`scenes-table ${ltr ? 'scenes-ltr' : ''}`} dir={ltr ? 'ltr' : 'rtl'}>
+      {view === 'table' && <table className={`scenes-table ${ltr ? 'scenes-ltr' : ''}`} dir={ltr ? 'ltr' : 'rtl'}>
         <thead>
           <tr>
             {(ltr ? ['Narration', 'On-screen text', 'Visual', 'Duration', 'Notes'] : ['קריינות', 'טקסט על המסך', 'מה רואים', 'משך', 'הערות']).map((h) => (
@@ -466,7 +538,7 @@ function VersionView({
             </tr>
           ))}
         </tbody>
-      </table>
+      </table>}
     </section>
   );
 }
@@ -480,10 +552,13 @@ function ScriptEditor({
   versions,
   initialNote = '',
   manual = false,
+  initialMode,
   onCancel,
   onSaved,
 }: {
   projectId: string;
+  /** נפתח ישר למצב מסוים (למשל "ערוך טקסטים" מתצוגת הטקסט במושן) */
+  initialMode?: EditorMode;
   versions: ScriptVersion[];
   base: ScriptVersion | null;
   initial: ScriptContent;
@@ -497,22 +572,27 @@ function ScriptEditor({
   onSaved: () => Promise<void>;
 }) {
   const [c, setC] = useState<ScriptContent>(initial);
-  // "קריינות בלבד": שורה קומפקטית לכל סצנה, בלי לגלול בין שדות (נזכר בין כניסות)
-  const [narrOnly, setNarrOnlyState] = useState(() => {
+  // מצב עריכה: כל השדות / "קריינות בלבד" / "טקסט במושן" — שורה קומפקטית לכל סצנה (נזכר בין כניסות, אלא אם נפתח ממצב מסוים)
+  const [mode, setModeState] = useState<EditorMode>(() => {
+    if (initialMode) return initialMode;
     try {
-      return localStorage.getItem('apos.editor.narrOnly') === '1';
+      const m = localStorage.getItem('apos.editor.mode');
+      if (m === 'all' || m === 'narr' || m === 'text') return m;
+      return localStorage.getItem('apos.editor.narrOnly') === '1' ? 'narr' : 'all';
     } catch {
-      return false;
+      return 'all';
     }
   });
-  const setNarrOnly = (v: boolean) => {
-    setNarrOnlyState(v);
+  const setMode = (v: EditorMode) => {
+    setModeState(v);
     try {
-      localStorage.setItem('apos.editor.narrOnly', v ? '1' : '0');
+      localStorage.setItem('apos.editor.mode', v);
     } catch {
       /* אין אחסון — לא נורא */
     }
   };
+  const narrOnly = mode === 'narr';
+  const textOnly = mode === 'text';
   const wps = wordsPerSecond(language);
   // כיוון השדות לפי שפת התסריט (אנגלית: משמאל לימין)
   const ltr = !mostlyHebrew(c);
@@ -587,13 +667,49 @@ function ScriptEditor({
       </Field>
       <TimingSummary content={c} language={language} target={target} />
       <div className="seg editor-mode" role="tablist" aria-label="מצב עריכה">
-        <button role="tab" aria-selected={!narrOnly} className={!narrOnly ? 'on' : ''} onClick={() => setNarrOnly(false)}>
+        <button role="tab" aria-selected={mode === 'all'} className={mode === 'all' ? 'on' : ''} onClick={() => setMode('all')}>
           כל השדות
         </button>
-        <button role="tab" aria-selected={narrOnly} className={narrOnly ? 'on' : ''} onClick={() => setNarrOnly(true)}>
+        <button role="tab" aria-selected={narrOnly} className={narrOnly ? 'on' : ''} onClick={() => setMode('narr')}>
           <Icon n="mic" holo /> קריינות בלבד
         </button>
+        <button role="tab" aria-selected={textOnly} className={textOnly ? 'on' : ''} onClick={() => setMode('text')} title="כל הטקסטים שעולים על המסך במושן גרפיק, סצנה אחרי סצנה">
+          <Icon n="type" /> טקסט במושן
+        </button>
       </div>
+      {textOnly && (
+        <div className="narr-list motion-edit" dir={ltr ? 'ltr' : 'rtl'}>
+          <div className="small muted">{ltr ? 'Each line = a separate line on screen. Leave empty for no text.' : 'כל שורה = שורה נפרדת על המסך. ריק = בלי טקסט בסצנה.'}</div>
+          {c.scenes.map((s, i) => {
+            const st = motionTextStats(s.onScreenText);
+            return (
+              <div key={s.id || i} className="narr-row">
+                <div className="narr-meta small">
+                  <strong>{i + 1}</strong>
+                  <span className="muted">{STORY_ROLE_LABELS[s.storyRole] ?? s.storyRole}</span>
+                  <span className="muted">{s.estDurationSec} ש׳</span>
+                  {st.lines > 0 && (
+                    <span className={st.longest > 32 ? 'warn-text' : 'muted'} title="שורה ארוכה מ-32 תווים קשה לקריאה במושן">
+                      {st.lines} שורות · {st.words} מילים
+                    </span>
+                  )}
+                </div>
+                <textarea
+                  rows={Math.max(2, s.onScreenText.split('\n').length)}
+                  value={s.onScreenText}
+                  onChange={(e) => setScene(i, { onScreenText: e.target.value })}
+                  placeholder={ltr ? 'No on-screen text' : 'בלי טקסט על המסך'}
+                />
+                {s.narration && (
+                  <div className="narr-visual small muted" title={s.narration}>
+                    <Icon n="mic" /> {s.narration}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
       {narrOnly && (
         <div className="narr-list" dir={ltr ? 'ltr' : 'rtl'}>
           {c.scenes.map((s, i) => {
@@ -624,7 +740,7 @@ function ScriptEditor({
           })}
         </div>
       )}
-      {!narrOnly && c.scenes.map((s, i) => (
+      {mode === 'all' && c.scenes.map((s, i) => (
         <div key={s.id || i} className="scene-edit">
           <div className="row between">
             <strong>סצנה {i + 1}</strong>
@@ -681,7 +797,7 @@ function ScriptEditor({
           </div>
         </div>
       ))}
-      {!narrOnly && <button
+      {mode === 'all' && <button
         className="btn"
         onClick={() =>
           setC({
