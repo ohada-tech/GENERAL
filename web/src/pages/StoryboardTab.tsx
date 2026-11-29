@@ -14,6 +14,7 @@ import {
   type Storyboard,
 } from '@apos/shared';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { ConfirmButton, Empty, ErrorBox, Field, InlineError, Loading, ModeTag, Modal, StatusBadge, Tag } from '../components/ui';
 import { api, assetUrl, isCloud, useAction, useApi } from '../lib/api';
@@ -55,6 +56,8 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
   );
   useEffect(() => setFixingNow((data?.fixing?.length ?? 0) > 0), [data]);
   const [openShot, setOpenShot] = useState<string | null>(null);
+  /** תצוגה מלאה של תמונת השוט — נשמרת כשעוברים בין שוטים */
+  const [fullView, setFullView] = useState(false);
   const act = useAction();
   // שלב 05 — יצירת תמונות — מאוחד לסטורי בורד: כפתורי השלב למעלה, ופעולות כל תמונה מתחת לשוט שלה
   const prod = useProduction(detail, reloadProject);
@@ -119,6 +122,13 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
 
   const shotRefs = (id: string) => refs.filter((r) => r.shotId === id);
   const current = shots.find((s) => s.id === openShot) ?? null;
+  // התמונה שמוצגת לשוט: פריים שנוצר, אחרת תמונה שהועלתה, אחרת רפרנס מאושר
+  const shotImage = (s: Shot): string | undefined => {
+    const frame = data?.frames?.[s.id];
+    if (frame) return `/api/media/${frame.mediaId}/file`;
+    if (s.previewAssetId) return assetUrl(s.previewAssetId);
+    return shotRefs(s.id).find((x) => x.status === 'approved' && x.imageUrl)?.imageUrl ?? undefined;
+  };
   const sourceMode = sb.source === 'demo' ? 'demo' : sb.source === 'skeleton' ? 'manual' : 'auto';
 
   return (
@@ -273,9 +283,8 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
         <div className="shot-grid">
           {shots.map((s) => {
             const r = shotRefs(s.id);
-            const approvedRef = r.find((x) => x.status === 'approved' && x.imageUrl);
             const frame = data?.frames?.[s.id];
-            const preview = frame ? `/api/media/${frame.mediaId}/file` : s.previewAssetId ? assetUrl(s.previewAssetId) : approvedRef?.imageUrl;
+            const preview = shotImage(s);
             return (
               <div key={s.id} className={`shot-card ap-${s.approval}`}>
                 <button type="button" className="shot-open" onClick={() => setOpenShot(s.id)} title="פתח את השוט לעריכה">
@@ -344,8 +353,14 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           readOnly={readOnly}
           refsLocked={sb.status === 'superseded'}
           aspectRatio={project.brief.aspectRatio}
-          onClose={() => setOpenShot(null)}
+          onClose={() => {
+            setOpenShot(null);
+            setFullView(false);
+          }}
           onChanged={refresh}
+          imageUrl={shotImage(current)}
+          fullView={fullView}
+          onFullView={setFullView}
           onNavigate={(dir) => {
             const i = shots.findIndex((s) => s.id === current.id);
             const next = shots[i + dir];
@@ -441,6 +456,9 @@ function ShotEditor({
   onNavigate,
   hasPrev,
   hasNext,
+  imageUrl,
+  fullView,
+  onFullView,
 }: {
   projectId: string;
   shot: Shot;
@@ -455,6 +473,10 @@ function ShotEditor({
   onNavigate: (dir: -1 | 1) => void;
   hasPrev: boolean;
   hasNext: boolean;
+  /** התמונה של השוט (פריים שנוצר / תמונה שהועלתה / רפרנס מאושר) */
+  imageUrl?: string;
+  fullView: boolean;
+  onFullView: (open: boolean) => void;
 }) {
   const [f, setF] = useState<Shot>(shot);
   const [dirty, setDirty] = useState(false);
@@ -503,6 +525,18 @@ function ShotEditor({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+  // בתצוגה מלאה Esc סוגר רק את התצוגה המלאה, לא את חלון השוט (נתפס לפני המאזין של החלון)
+  const showFull = fullView && !!imageUrl;
+  useEffect(() => {
+    if (!showFull) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopImmediatePropagation();
+      onFullView(false);
+    };
+    window.addEventListener('keydown', onEsc, true);
+    return () => window.removeEventListener('keydown', onEsc, true);
+  }, [showFull, onFullView]);
   const uploadPreview = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -513,6 +547,28 @@ function ShotEditor({
 
   return (
     <Modal title={`שוט ${shot.number} מתוך ${total}`} onClose={onClose} wide>
+      {showFull &&
+        createPortal(
+        <div className="shot-fullview" role="dialog" aria-label={`שוט ${shot.number} בתצוגה מלאה`} onMouseDown={(e) => e.target === e.currentTarget && onFullView(false)}>
+          <div className="shot-fullview-bar">
+            <strong>
+              שוט {shot.number} מתוך {total}
+            </strong>
+            {shot.narration?.trim() && <span className="shot-fullview-vo">🎙 {shot.narration.trim()}</span>}
+            <button type="button" className="btn btn-sm" onClick={() => onFullView(false)} title="חזרה לעריכה (Esc)">
+              ✕ סגור
+            </button>
+          </div>
+          <img src={imageUrl} alt={`שוט ${shot.number}`} referrerPolicy="no-referrer" onMouseDown={(e) => e.stopPropagation()} />
+          <button type="button" className="shot-fullview-nav prev" onClick={() => void go(-1)} disabled={!hasPrev || act.busy} title="השוט הקודם (חץ ימינה)" aria-label="השוט הקודם">
+            →
+          </button>
+          <button type="button" className="shot-fullview-nav next" onClick={() => void go(1)} disabled={!hasNext || act.busy} title="השוט הבא (חץ שמאלה)" aria-label="השוט הבא">
+            ←
+          </button>
+        </div>,
+          document.body,
+        )}
       <div className="row between wrap gap-s modal-sticky-head">
         <div className="row gap-s">
           <button type="button" className="btn btn-sm" onClick={() => void go(-1)} disabled={!hasPrev || act.busy} title="השוט הקודם (חץ ימינה במקלדת)">
@@ -607,8 +663,15 @@ function ShotEditor({
 
         <div className="stack">
           <div className="preview-box">
-            {shot.previewAssetId ? (
-              <img src={assetUrl(shot.previewAssetId)} alt="תצוגה מקדימה" />
+            {imageUrl ? (
+              <>
+                <button type="button" className="preview-zoom" onClick={() => onFullView(true)} title="תצוגה מלאה">
+                  <img src={imageUrl} alt="תצוגה מקדימה" referrerPolicy="no-referrer" />
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => onFullView(true)}>
+                  ⛶ תצוגה מלאה
+                </button>
+              </>
             ) : (
               <div className="muted small">אין תמונה לשוט. ניתן להעלות פריים שנוצר ידנית.</div>
             )}

@@ -492,6 +492,20 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .shot-editor { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; margin-top: 12px; }
 .preview-box { border: 1px solid var(--border); border-radius: var(--r-md); padding: 10px; display: flex; flex-direction: column; gap: 8px; align-items: center; background: var(--surface-2); }
 .preview-box img { max-width: 100%; max-height: 320px; border-radius: 6px; }
+.preview-zoom { all: unset; cursor: zoom-in; display: flex; justify-content: center; max-width: 100%; }
+.preview-zoom:focus-visible { outline: 2px solid var(--accent, #7c5cff); border-radius: 6px; }
+/* תצוגה מלאה של תמונת שוט */
+.shot-fullview { position: fixed; inset: 0; z-index: 1000; background: rgba(8, 8, 12, 0.94); display: flex; align-items: center; justify-content: center; padding: 64px 72px 24px; direction: rtl; }
+.shot-fullview > img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
+.shot-fullview-bar { position: absolute; top: 0; inset-inline: 0; display: flex; align-items: center; gap: 14px; padding: 12px 18px; color: #fff; text-align: right; }
+.shot-fullview-bar .btn { margin-inline-start: auto; }
+.shot-fullview-vo { font-size: 14px; opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.shot-fullview-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 48px; height: 48px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.3); background: rgba(255, 255, 255, 0.12); color: #fff; font-size: 22px; cursor: pointer; }
+.shot-fullview-nav:hover:not(:disabled) { background: rgba(255, 255, 255, 0.25); }
+.shot-fullview-nav:disabled { opacity: 0.25; cursor: default; }
+.shot-fullview-nav.prev { right: 14px; }
+.shot-fullview-nav.next { left: 14px; }
+@media (max-width: 640px) { .shot-fullview { padding: 56px 8px 72px; } .shot-fullview-nav { top: auto; bottom: 12px; transform: none; } }
 .ref-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .ref { display: flex; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px; }
 .ref-rejected { opacity: 0.5; }
