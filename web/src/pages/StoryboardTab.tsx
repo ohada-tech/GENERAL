@@ -163,6 +163,16 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           <Tag tone={refStage.status === 'completed' ? 'ok' : 'neutral'}>רפרנסים: {refStage.detail}</Tag>
         </div>
         <div className="row gap-s">
+          {shots.length > 0 && (
+            <a
+              className="btn"
+              href={`/api/projects/${project.id}/storyboard/docx?version=${sb.version}`}
+              download
+              title="קובץ Word לשליחה ללקוח: תמונה ותיאור לכל שוט ועמודה ריקה להערות שלו. נפתח גם ב-Google Docs. בלי פרומפטים והערות פנימיות"
+            >
+              📄 ייצוא ללקוח (Word / Docs)
+            </a>
+          )}
           {sb.status === 'draft' && (
             <>
               <button className="btn" onClick={() => post(`/api/projects/${project.id}/shots`, {})} disabled={act.busy}>

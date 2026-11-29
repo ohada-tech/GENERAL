@@ -2,7 +2,9 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { validBearer } from '../auth.js';
 import { NotFoundError, type Ctx } from '../context.js';
-import { getProject, getScript } from '../db/repo.js';
+import { currentStoryboard, getAssetRow, getProject, getScript, listRefsForStoryboard, listShots, listStoryboards } from '../db/repo.js';
+import { latestMedia } from '../workflow/production.js';
+import { storyboardDocx, type StoryboardDocShot } from '../services/storyboard-docx.js';
 import fs from 'node:fs';
 import { GateError } from '../context.js';
 import * as dev from '../services/dev-chat.js';
@@ -58,6 +60,53 @@ export function registerServerOnlyRoutes(app: FastifyInstance, ctx: Ctx) {
     reply
       .header('content-type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
       .header('content-disposition', `attachment; filename="script-v${v.label}.docx"; filename*=UTF-8''${encodeURIComponent(name)}`);
+    return reply.send(buf);
+  });
+
+  // סטורי בורד כקובץ Word ללקוח: תמונה + מה קורה בכל שוט + עמודה ריקה להערות (נפתח גם ב-Google Docs)
+  app.get('/api/projects/:id/storyboard/docx', async (req, reply) => {
+    const id = (req.params as { id: string }).id;
+    const p = getProject(ctx.db, id);
+    if (!p) throw new NotFoundError('פרויקט');
+    const q = req.query as { version?: string };
+    const sb = q.version ? (listStoryboards(ctx.db, id).find((v) => String(v.version) === q.version) ?? null) : currentStoryboard(ctx.db, id);
+    if (!sb) throw new NotFoundError('סטורי בורד');
+    const shots = listShots(ctx.db, sb.id);
+    // אותה תמונה שמוצגת בסטורי בורד: פריים שנוצר, אחרת תמונה שהועלתה, אחרת רפרנס מאושר שנשמר במערכת
+    const frames = new Map<string, string>();
+    for (const m of latestMedia(ctx, id).latest.values()) if (m.kind === 'frame' && m.shotId && m.assetId) frames.set(m.shotId, m.assetId);
+    const refs = listRefsForStoryboard(ctx.db, sb.id);
+    const readImage = (assetId: string | null | undefined) => {
+      const row = assetId ? getAssetRow(ctx.db, assetId) : null;
+      const file = row?.stored_path as string | undefined;
+      if (!file || !fs.existsSync(file)) return null;
+      const data = fs.readFileSync(file);
+      const size = branding.imageSize(data);
+      return size ? { data, ...size } : null;
+    };
+    const items: StoryboardDocShot[] = shots.map((s) => {
+      const refAsset = refs
+        .filter((r) => r.shotId === s.id && r.status === 'approved' && r.imageUrl)
+        .map((r) => /\/api\/assets\/([^/]+)\/file/.exec(r.imageUrl ?? '')?.[1])
+        .find(Boolean);
+      return { shot: s, image: readImage(frames.get(s.id)) ?? readImage(s.previewAssetId) ?? readImage(refAsset) };
+    });
+    const script = getScript(ctx.db, sb.scriptVersionId);
+    const english = script ? isEnglishScript(script.content) : p.brief.language === 'en';
+    const buf = await storyboardDocx({
+      shots: items,
+      projectName: p.name,
+      clientName: p.clientName,
+      version: sb.version,
+      createdAt: sb.createdAt,
+      english,
+      brand: p.settings.brand,
+      ownerName: 'Ohad Alfi',
+    });
+    const name = `${p.name} - ${english ? 'Storyboard' : 'סטורי בורד'} v${sb.version}.docx`.replace(/[\\/:*?"<>|]+/g, ' ');
+    reply
+      .header('content-type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+      .header('content-disposition', `attachment; filename="storyboard-v${sb.version}.docx"; filename*=UTF-8''${encodeURIComponent(name)}`);
     return reply.send(buf);
   });
 

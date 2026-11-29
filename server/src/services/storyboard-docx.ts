@@ -1,0 +1,207 @@
+/**
+ * סטורי בורד כקובץ Word להצגה ללקוח: לכל שוט — תמונה, מה קורה בו, קריינות, ועמודה ריקה להערות הלקוח.
+ * נפתח גם ב-Google Docs (קובץ → פתח). בלי מידע פנימי: בלי פרומפטים, מודלים, עדשות או הערות הפקה.
+ */
+import {
+  AlignmentType,
+  BorderStyle,
+  Document,
+  Footer,
+  ImageRun,
+  Packer,
+  PageNumber,
+  Paragraph,
+  ShadingType,
+  Table,
+  TableCell,
+  TableLayoutType,
+  TableRow,
+  TextRun,
+  VerticalAlign,
+  WidthType,
+} from 'docx';
+import type { Shot } from '@apos/shared';
+import type { BrandImage } from './branding.js';
+
+const FONT = 'Arial';
+const INK = '1A1A1F';
+const MUTED = '6B6B78';
+const ACCENT = '7A5CFA';
+const HEAD_BG = 'F1EEFF';
+const NOTE_BG = 'FFFDF3';
+const LINE = 'D9D6E6';
+
+export interface StoryboardDocShot {
+  shot: Shot;
+  image: BrandImage | null;
+}
+
+const L_HE = {
+  title: 'סטורי בורד', project: 'פרויקט', client: 'לקוח', version: 'גרסה', date: 'תאריך', shots: 'שוטים', length: 'אורך משוער', seconds: 'שניות',
+  image: 'תמונה', what: 'מה קורה בשוט', narration: 'קריינות', notes: 'הערות הלקוח', sec: 'שנ׳', noImage: 'תמונה תתווסף בהמשך',
+  howTo: 'לכל שוט יש מקום להערה בעמודה "הערות הלקוח" — אפשר לכתוב ישירות בקובץ (גם ב-Google Docs) ולשלוח אלינו בחזרה.',
+  general: 'הערות כלליות ואישור', name: 'שם', approved: 'מאושר', changes: 'נדרשים שינויים', page: 'עמוד',
+};
+const L_EN: typeof L_HE = {
+  title: 'Storyboard', project: 'Project', client: 'Client', version: 'Version', date: 'Date', shots: 'Shots', length: 'Est. length', seconds: 'seconds',
+  image: 'Frame', what: 'What happens', narration: 'Narration', notes: 'Client notes', sec: 'Sec', noImage: 'Frame coming soon',
+  howTo: 'Each shot has a notes column — write directly in the file (Word or Google Docs) and send it back to us.',
+  general: 'General notes & approval', name: 'Name', approved: 'Approved', changes: 'Changes needed', page: 'Page',
+};
+
+/** רוחב התמונה בתא (פיקסלים) וגובה מקסימלי — 9:16 לא יתפוס עמוד שלם */
+const IMG_W = 190;
+const IMG_MAX_H = 250;
+
+export function imageFit(width: number, height: number) {
+  if (!width || !height) return { width: IMG_W, height: Math.round((IMG_W * 9) / 16) };
+  let w = IMG_W;
+  let h = Math.round((w * height) / width);
+  if (h > IMG_MAX_H) {
+    h = IMG_MAX_H;
+    w = Math.round((h * width) / height);
+  }
+  return { width: w, height: h };
+}
+
+export async function storyboardDocx(input: {
+  shots: StoryboardDocShot[];
+  projectName: string;
+  clientName: string;
+  version: number;
+  createdAt: string;
+  english?: boolean;
+  studio?: string;
+  brand?: 'genesis' | 'studio';
+  ownerName?: string;
+}): Promise<Buffer> {
+  const ltr = !!input.english;
+  const L = ltr ? L_EN : L_HE;
+  const align = ltr ? AlignmentType.LEFT : AlignmentType.RIGHT;
+  const run = (text: string, o: { bold?: boolean; size?: number; color?: string; italics?: boolean } = {}) =>
+    new TextRun({ text, font: FONT, rightToLeft: !ltr, bold: o.bold, italics: o.italics, size: o.size ?? 22, color: o.color ?? INK });
+  const para = (children: TextRun[] | ImageRun[], o: { after?: number; before?: number; center?: boolean } = {}) =>
+    new Paragraph({
+      bidirectional: !ltr,
+      alignment: o.center ? AlignmentType.CENTER : align,
+      spacing: { after: o.after ?? 80, before: o.before ?? 0, line: 300 },
+      children,
+    });
+  const lines = (text: string, o: { size?: number; color?: string; bold?: boolean } = {}) =>
+    (text || '—').split(/\r?\n/).map((t) => para([run(t || ' ', o)], { after: 40 }));
+  const border = { style: BorderStyle.SINGLE, size: 4, color: LINE };
+  const cell = (children: Paragraph[], widthPct: number, o: { head?: boolean; note?: boolean } = {}) =>
+    new TableCell({
+      children,
+      width: { size: widthPct, type: WidthType.PERCENTAGE },
+      verticalAlign: o.head ? VerticalAlign.CENTER : VerticalAlign.TOP,
+      margins: { top: 100, bottom: 100, left: 120, right: 120 },
+      shading: o.head ? { type: ShadingType.CLEAR, fill: HEAD_BG, color: 'auto' } : o.note ? { type: ShadingType.CLEAR, fill: NOTE_BG, color: 'auto' } : undefined,
+    });
+  const fmtDate = (iso: string) =>
+    new Date(iso).toLocaleDateString(ltr ? 'en-GB' : 'he-IL', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jerusalem' });
+
+  const total = input.shots.reduce((s, x) => s + (x.shot.durationSec || 0), 0);
+  const maker = input.brand === 'genesis' ? `Genesis · ${input.ownerName || 'Ohad Alfi'}` : (input.studio ?? 'Ohad Alfi · AI Production Studio');
+
+  const header = [
+    para([run(maker, { size: 18, color: MUTED })], { after: 200 }),
+    para([run(`${L.title} — ${input.projectName}`, { bold: true, size: 40 })], { after: 120 }),
+    para(
+      [
+        ...(input.clientName ? [run(`${L.client}: `, { bold: true, size: 20 }), run(input.clientName, { size: 20 }), run('   ·   ', { size: 20 })] : []),
+        run(`${L.version}: `, { bold: true, size: 20 }),
+        run(`v${input.version}`, { size: 20 }),
+        run(`   ·   ${L.date}: `, { bold: true, size: 20 }),
+        run(fmtDate(input.createdAt), { size: 20 }),
+        run(`   ·   ${L.shots}: `, { bold: true, size: 20 }),
+        run(String(input.shots.length), { size: 20 }),
+        ...(total ? [run(`   ·   ${L.length}: `, { bold: true, size: 20 }), run(`${Math.round(total)} ${L.seconds}`, { size: 20 })] : []),
+      ],
+      { after: 120 },
+    ),
+    para([run(L.howTo, { size: 18, color: MUTED, italics: true })], { after: 260 }),
+  ];
+
+  const W = { n: 7, image: 31, what: 34, notes: 28 };
+  const head = (t: string) => [para([run(t, { bold: true, size: 20, color: ACCENT })], { after: 0 })];
+  const headRow = new TableRow({
+    tableHeader: true,
+    children: [
+      cell(head('#'), W.n, { head: true }),
+      cell(head(L.image), W.image, { head: true }),
+      cell(head(L.what), W.what, { head: true }),
+      cell(head(L.notes), W.notes, { head: true }),
+    ],
+  });
+
+  const rows = input.shots.map(({ shot: s, image }) => {
+    const pic = image
+      ? para([new ImageRun({ type: image.type, data: image.data, transformation: imageFit(image.width, image.height) })], { center: true, after: 0 })
+      : para([run(L.noImage, { size: 18, color: MUTED, italics: true })], { center: true, after: 0 });
+    const what = [
+      ...lines(s.action, { size: 21 }),
+      ...(s.narration.trim()
+        ? [para([run(`${L.narration}:`, { bold: true, size: 18, color: ACCENT })], { before: 120, after: 20 }), ...lines(s.narration, { size: 20, color: MUTED })]
+        : []),
+    ];
+    return new TableRow({
+      cantSplit: true,
+      children: [
+        cell(
+          [
+            para([run(String(s.number), { bold: true, size: 26 })], { after: 20 }),
+            ...(s.durationSec ? [para([run(`${s.durationSec} ${L.sec}`, { size: 16, color: MUTED })])] : []),
+          ],
+          W.n,
+        ),
+        cell([pic], W.image),
+        cell(what, W.what),
+        // ריק בכוונה — הלקוח כותב כאן. כמה שורות ריקות כדי שיהיה מקום לכתוב
+        cell([para([run(' ')]), para([run(' ')]), para([run(' ')])], W.notes, { note: true }),
+      ],
+    });
+  });
+
+  const table = new Table({
+    rows: [headRow, ...rows],
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    layout: TableLayoutType.FIXED,
+    visuallyRightToLeft: !ltr,
+    borders: { top: border, bottom: border, left: border, right: border, insideHorizontal: border, insideVertical: border },
+  });
+
+  const approval = [
+    para([run(L.general, { bold: true, size: 24 })], { before: 400, after: 160 }),
+    para([run('______________________________________________________________________', { size: 20, color: MUTED })], { after: 200 }),
+    para([run('______________________________________________________________________', { size: 20, color: MUTED })], { after: 280 }),
+    para([run(`${L.name}: ____________________     ${L.date}: ____________     `, { size: 20, color: MUTED }), run(`☐ ${L.approved}   ☐ ${L.changes}`, { size: 20 })]),
+  ];
+
+  const doc = new Document({
+    creator: input.brand === 'genesis' ? 'Genesis' : maker,
+    title: `${input.projectName} — ${L.title} v${input.version}`,
+    styles: { default: { document: { run: { font: FONT, rightToLeft: !ltr } } } },
+    sections: [
+      {
+        properties: { page: { margin: { top: 900, bottom: 900, left: 800, right: 800 } } },
+        footers: {
+          default: new Footer({
+            children: [
+              new Paragraph({
+                bidirectional: !ltr,
+                alignment: AlignmentType.CENTER,
+                children: [
+                  run(`${input.projectName} · ${L.title} v${input.version} · ${L.page} `, { size: 16, color: MUTED }),
+                  new TextRun({ children: [PageNumber.CURRENT], size: 16, color: MUTED, font: FONT }),
+                ],
+              }),
+            ],
+          }),
+        },
+        children: [...header, table, ...approval],
+      },
+    ],
+  });
+  return Packer.toBuffer(doc);
+}
