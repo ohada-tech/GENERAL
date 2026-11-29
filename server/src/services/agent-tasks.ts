@@ -3,7 +3,7 @@
  * (~/.apos/agent-worker.cjs) מריץ אותה ב-Claude Code (מנוי Max, עם Chrome והסקילים שלו) ומחזיר תוצאה למסך.
  * סוגי משימות קבועים — ההוראות נבנות כאן, לא נכתבות בצ'אט.
  */
-import { VIDEO_MODELS, isFaceShot, videoModel, videoModelForShot } from '@apos/shared';
+import { VIDEO_MODELS, hfVideoRes, isFaceShot, isVideoRes, videoModel, videoModelForShot, videoResLabel, type VideoRes } from '@apos/shared';
 import type { Ctx } from '../context.js';
 import { GateError, NotFoundError } from '../context.js';
 import { uid } from '../db/db.js';
@@ -73,6 +73,8 @@ export interface AnimPlanItem {
   shotNumber: number;
   face: boolean;
   model: string;
+  /** איכות ההנפשה שתרוץ בפועל במודל (720p / 1080p / 4k) */
+  resolution: VideoRes;
 }
 type Group = 'all' | 'faces' | 'others';
 const GROUP_HE: Record<Group, string> = { all: 'כל השוטים', faces: 'שוטי פנים', others: 'שוטים בלי פנים' };
@@ -81,9 +83,10 @@ function animationPlan(
   ctx: Ctx,
   projectId: string,
   scope: 'pilot' | 'all',
-  sel: { group: Group; model?: string; faceModel?: string; otherModel?: string },
+  sel: { group: Group; model?: string; faceModel?: string; otherModel?: string; resolution?: string; faceResolution?: string; otherResolution?: string },
 ): AnimPlanItem[] {
   for (const id of [sel.model, sel.faceModel, sel.otherModel]) if (id && !VIDEO_MODELS.some((m) => m.id === id)) throw new GateError('מודל הנפשה לא מוכר', 400);
+  for (const r of [sel.resolution, sel.faceResolution, sel.otherResolution]) if (r && !isVideoRes(r)) throw new GateError('איכות הנפשה לא מוכרת', 400);
   const p = getProject(ctx.db, projectId)!;
   const sb = currentStoryboard(ctx.db, projectId);
   const shots = new Map((sb ? listShots(ctx.db, sb.id) : []).map((x) => [x.id, x]));
@@ -95,7 +98,8 @@ function animationPlan(
       const face = !!s && isFaceShot(s);
       const chosen = (face ? sel.faceModel : sel.otherModel) || sel.model;
       const m = chosen ? videoModel(chosen) : videoModelForShot(s?.animationModel ?? '', p.settings.videoModel);
-      return { shotId: i.shotId, shotNumber: i.shotNumber, face, model: m.id };
+      const res = hfVideoRes(m.id, (face ? sel.faceResolution : sel.otherResolution) || sel.resolution);
+      return { shotId: i.shotId, shotNumber: i.shotNumber, face, model: m.id, resolution: res };
     })
     .filter((i) => sel.group === 'all' || i.face === (sel.group === 'faces'));
   if (!items.length)
@@ -138,8 +142,8 @@ function buildPrompt(
       what,
       target.plan
         ? `ONLY these shots, each in the animation model Ohad chose for it (do NOT switch models): ${target.plan
-            .map((i) => `shot ${i.shotNumber} (id ${i.shotId}, ${i.face ? 'face shot' : 'no face'}) → ${modelName(i.model)}`)
-            .join('; ')}. If Unlimited is not available for a listed model, skip those shots and report it — never fall back to credits.`
+            .map((i) => `shot ${i.shotNumber} (id ${i.shotId}, ${i.face ? 'face shot' : 'no face'}) → ${modelName(i.model)} at ${videoResLabel(i.resolution)}`)
+            .join('; ')}. Set the resolution / quality in Higgsfield to the one listed for each shot. If Unlimited is not available for a listed model, skip those shots and report it — never fall back to credits. If Unlimited is not available at the listed resolution, use the highest resolution that Unlimited allows for that model and say so in your report.`
         : target.shotIds
         ? `ONLY these shots (ids): ${target.shotIds.join(', ')} — call GET /api/projects/:id/production/requests?shotIds=${target.shotIds.join(',')} to get them even if they already have a take. "feedback" is what must be fixed — fix only that and keep everything else.`
         : scope === 'pilot'
@@ -173,7 +177,21 @@ function buildPrompt(
 export function requestAgentTask(
   ctx: Ctx,
   projectId: string,
-  input: { kind?: string; stage?: string; scope?: string; note?: string; shotIds?: string[]; variants?: number; group?: string; model?: string; faceModel?: string; otherModel?: string },
+  input: {
+    kind?: string;
+    stage?: string;
+    scope?: string;
+    note?: string;
+    shotIds?: string[];
+    variants?: number;
+    group?: string;
+    model?: string;
+    faceModel?: string;
+    otherModel?: string;
+    resolution?: string;
+    faceResolution?: string;
+    otherResolution?: string;
+  },
 ) {
   const p = getProject(ctx.db, projectId);
   if (!p) throw new NotFoundError('פרויקט');
@@ -188,8 +206,20 @@ export function requestAgentTask(
   // הנפשה מותאמת באנלימיטד: קבוצת שוטים (פנים / שאר) ו/או מודל לבחירה
   const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
   const group: Group = input.group === 'faces' || input.group === 'others' ? input.group : 'all';
-  const sel = { group, model: str(input.model), faceModel: str(input.faceModel), otherModel: str(input.otherModel) };
-  const custom = kind === 'hf_unlimited' && stage === 'animation' && !input.shotIds && (group !== 'all' || !!sel.model || !!sel.faceModel || !!sel.otherModel);
+  const sel = {
+    group,
+    model: str(input.model),
+    faceModel: str(input.faceModel),
+    otherModel: str(input.otherModel),
+    resolution: str(input.resolution),
+    faceResolution: str(input.faceResolution),
+    otherResolution: str(input.otherResolution),
+  };
+  const custom =
+    kind === 'hf_unlimited' &&
+    stage === 'animation' &&
+    !input.shotIds &&
+    (group !== 'all' || !!sel.model || !!sel.faceModel || !!sel.otherModel || !!sel.resolution || !!sel.faceResolution || !!sel.otherResolution);
   const plan = custom ? animationPlan(ctx, projectId, scope, sel) : undefined;
   if (kind === 'hf_unlimited' && !input.shotIds && !plan) {
     const req = externalRequests(ctx, projectId);
@@ -198,7 +228,7 @@ export function requestAgentTask(
   }
   const id = uid();
   const at = ctx.now().toISOString();
-  const planModels = plan ? [...new Set(plan.map((i) => modelName(i.model)))].join(' + ') : '';
+  const planModels = plan ? [...new Set(plan.map((i) => `${modelName(i.model)} ${videoResLabel(i.resolution)}`))].join(' + ') : '';
   const t = plan
     ? `היגספילד אנלימיטד · הנפשה · ${GROUP_HE[group]} · ${planModels} · ${scope === 'pilot' ? 'פיילוט (שוט אחד)' : `${plan.length} שוטים`}`
     : input.shotIds

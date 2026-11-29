@@ -4,7 +4,7 @@
  * חזרה למערכת (/media/from-url). הלחיצה היא האישור לריצה — הכפתור מציג את העלות לפני.
  * מסלול אנלימיטד (דפדפן) לא רץ מכאן — רק מסלול הקרדיטים.
  */
-import { VIDEO_MODELS, hfImageCredits, hfVideoCredits, isFaceShot, videoModel, videoModelForShot, type VideoModelDef } from '@apos/shared';
+import { VIDEO_MODELS, hfImageCredits, hfVideoCredits, hfVideoParams, hfVideoRes, isFaceShot, isVideoRes, videoModel, videoModelForShot, videoResLabel, type VideoModelDef } from '@apos/shared';
 import type { Ctx } from '../context.js';
 import { GateError, NotFoundError } from '../context.js';
 import { uid } from '../db/db.js';
@@ -44,6 +44,10 @@ export interface HfRun {
   /** הנפשה מותאמת: מודל לשוטי הפנים ומודל לשאר (גוברים על model) */
   faceModel: string | null;
   otherModel: string | null;
+  /** איכות ההנפשה שנבחרה (null = 720p); לפנים / לשאר גוברות */
+  resolution: string | null;
+  faceResolution: string | null;
+  otherResolution: string | null;
 }
 
 type Row = {
@@ -66,6 +70,9 @@ type Row = {
   shot_group?: string | null;
   face_model?: string | null;
   other_model?: string | null;
+  resolution?: string | null;
+  face_resolution?: string | null;
+  other_resolution?: string | null;
 };
 const map = (r: Row): HfRun => ({
   id: r.id,
@@ -85,6 +92,9 @@ const map = (r: Row): HfRun => ({
   group: r.shot_group === 'faces' || r.shot_group === 'others' ? r.shot_group : r.faces ? 'faces' : 'all',
   faceModel: r.face_model ?? null,
   otherModel: r.other_model ?? null,
+  resolution: r.resolution ?? null,
+  faceResolution: r.face_resolution ?? null,
+  otherResolution: r.other_resolution ?? null,
 });
 
 /** שם המודל ב-CLI של היגספילד */
@@ -115,6 +125,17 @@ function pickVideoModel(sel: { model?: string | null; faceModel?: string | null;
   return chosen ? videoModel(chosen) : videoModelForShot(shot?.m ?? '', projectDefault);
 }
 
+/** איכות ההנפשה לשוט: לפי פנים / שאר ← אחת לכולם */
+function pickRes(sel: { resolution?: string | null; faceResolution?: string | null; otherResolution?: string | null }, shot: { face: boolean } | undefined) {
+  return (shot?.face ? sel.faceResolution : sel.otherResolution) || sel.resolution || null;
+}
+
+const checkRes = (v: string | undefined) => {
+  if (!v) return null;
+  if (!isVideoRes(v)) throw new GateError('איכות הנפשה לא מוכרת', 400);
+  return v;
+};
+
 function checkModel(id: string | undefined) {
   if (!id) return null;
   const m = VIDEO_MODELS.find((x) => x.id === id) ?? null;
@@ -127,7 +148,7 @@ export function requestHfRun(
   projectId: string,
   stage: HfStage,
   scope: HfScope,
-  opts: { shotIds?: string[]; variants?: number; faces?: boolean; model?: string; group?: HfGroup; faceModel?: string; otherModel?: string; custom?: boolean } = {},
+  opts: { shotIds?: string[]; variants?: number; faces?: boolean; model?: string; group?: HfGroup; faceModel?: string; otherModel?: string; custom?: boolean; resolution?: string; faceResolution?: string; otherResolution?: string } = {},
 ) {
   const p = getProject(ctx.db, projectId);
   if (!p) throw new NotFoundError('פרויקט');
@@ -141,6 +162,10 @@ export function requestHfRun(
   const model: VideoModelDef | null = checkModel(opts.model);
   const faceModel = checkModel(opts.faceModel);
   const otherModel = checkModel(opts.otherModel);
+  const resolution = checkRes(opts.resolution);
+  const faceResolution = checkRes(opts.faceResolution);
+  const otherResolution = checkRes(opts.otherResolution);
+  if ((resolution || faceResolution || otherResolution) && stage !== 'animation') throw new GateError('איכות הנפשה רלוונטית רק בשלב ההנפשה', 400);
   const active = ctx.db.prepare("SELECT 1 FROM hf_runs WHERE project_id = ? AND stage = ? AND status IN ('queued','running')").get(projectId, stage);
   if (active) throw new GateError('כבר יש הרצה פעילה בשלב הזה', 409);
   let items = pendingItems(ctx, projectId, stage, opts.shotIds);
@@ -159,13 +184,13 @@ export function requestHfRun(
     );
   if (scope === 'pilot') items = items.slice(0, 1);
   const variants = Math.max(1, Math.min(4, Math.round(opts.variants ?? 1)));
-  const sel = { model: model?.id, faceModel: faceModel?.id, otherModel: otherModel?.id };
+  const sel = { model: model?.id, faceModel: faceModel?.id, otherModel: otherModel?.id, resolution, faceResolution, otherResolution };
   const credits = Math.round(costOf(ctx, projectId, stage, items, sel) * variants * 100) / 100;
   const id = uid();
   const at = ctx.now().toISOString();
   ctx.db
     .prepare(
-      "INSERT INTO hf_runs (id, project_id, stage, scope, status, total, done, credits, error, requested_at, shot_ids, variants, faces, model, shot_group, face_model, other_model) VALUES (?, ?, ?, ?, 'queued', ?, 0, ?, '', ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO hf_runs (id, project_id, stage, scope, status, total, done, credits, error, requested_at, shot_ids, variants, faces, model, shot_group, face_model, other_model, resolution, face_resolution, other_resolution) VALUES (?, ?, ?, ?, 'queued', ?, 0, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .run(
       id,
@@ -182,27 +207,36 @@ export function requestHfRun(
       group,
       faceModel?.id ?? null,
       otherModel?.id ?? null,
+      resolution,
+      faceResolution,
+      otherResolution,
     );
   const short = (m: VideoModelDef | null) => (m ? m.label.split(' · ')[0] : 'לפי השוט');
   const what = faces ? 'הנפשת שוטי פנים' : group === 'others' ? 'הנפשת השוטים בלי פנים' : stage === 'images' ? 'תמונות' : 'הנפשה';
   const models = faceModel || otherModel ? ` · פנים: ${short(faceModel ?? model)} · שאר: ${short(otherModel ?? model)}` : model ? ` · ${short(model)}` : '';
+  const resText =
+    faceResolution || otherResolution
+      ? ` · איכות פנים: ${videoResLabel(faceResolution ?? resolution ?? '720p')} · שאר: ${videoResLabel(otherResolution ?? resolution ?? '720p')}`
+      : resolution
+        ? ` · ${videoResLabel(resolution)}`
+        : '';
   emit(ctx, {
     projectId,
     type: 'project.progress',
     actor: 'אוהד',
-    message: `▶ הרצה בהיגספילד (קרדיטים): ${what}${models} · ${scope === 'pilot' ? 'פיילוט (שוט אחד)' : `${items.length} שוטים`} · ~${credits} קרדיטים`,
-    payload: { hfRun: id, stage, scope, credits, faces, group, model: model?.id ?? null, faceModel: faceModel?.id ?? null, otherModel: otherModel?.id ?? null },
+    message: `▶ הרצה בהיגספילד (קרדיטים): ${what}${models}${resText} · ${scope === 'pilot' ? 'פיילוט (שוט אחד)' : `${items.length} שוטים`} · ~${credits} קרדיטים`,
+    payload: { hfRun: id, stage, scope, credits, faces, group, model: model?.id ?? null, faceModel: faceModel?.id ?? null, otherModel: otherModel?.id ?? null, resolution, faceResolution, otherResolution },
   });
   return map(ctx.db.prepare('SELECT * FROM hf_runs WHERE id = ?').get(id) as Row);
 }
 
-function costOf(ctx: Ctx, projectId: string, stage: HfStage, items: Array<{ shotId: string; durationSec?: number }>, sel: { model?: string; faceModel?: string; otherModel?: string }) {
+function costOf(ctx: Ctx, projectId: string, stage: HfStage, items: Array<{ shotId: string; durationSec?: number }>, sel: { model?: string; faceModel?: string; otherModel?: string; resolution?: string | null; faceResolution?: string | null; otherResolution?: string | null }) {
   const p = getProject(ctx.db, projectId)!;
   if (stage === 'images') return items.length * hfImageCredits(p.settings.imageModel);
   const shots = shotMap(ctx, projectId);
   return items.reduce((a, it) => {
     const s = shots.get(it.shotId);
-    return a + hfVideoCredits(pickVideoModel(sel, s, p.settings.videoModel).id, s?.d || 5);
+    return a + hfVideoCredits(pickVideoModel(sel, s, p.settings.videoModel).id, s?.d || 5, pickRes(sel, s));
   }, 0);
 }
 
@@ -231,6 +265,7 @@ export function nextHfRun(ctx: Ctx) {
     items: items.map((it) => {
       const s = shots.get(it.shotId);
       const vm = pickVideoModel(run, s, p.settings.videoModel);
+      const res = pickRes(run, s);
       return {
         shotId: it.shotId,
         shotNumber: it.shotNumber,
@@ -241,8 +276,9 @@ export function nextHfRun(ctx: Ctx) {
         params:
           run.stage === 'images'
             ? { aspect_ratio: aspect, ...(/nano/.test(p.settings.imageModel) ? { resolution: '2k' } : {}) }
-            : { aspect_ratio: aspect, duration: Math.max(4, Math.min(10, Math.round(s?.d || 5))) },
-        credits: run.stage === 'images' ? hfImageCredits(p.settings.imageModel) : hfVideoCredits(vm.id, s?.d || 5),
+            : { aspect_ratio: aspect, duration: Math.max(4, Math.min(10, Math.round(s?.d || 5))), ...(res ? hfVideoParams(vm.id, res) : {}) },
+        credits: run.stage === 'images' ? hfImageCredits(p.settings.imageModel) : hfVideoCredits(vm.id, s?.d || 5, res),
+        resolution: run.stage === 'animation' ? hfVideoRes(vm.id, res) : undefined,
         references: run.stage === 'images' ? refs.filter((x) => x.shotId === it.shotId).slice(0, 6).map((x) => x.imageUrl) : [],
         startImage: run.stage === 'animation' ? (it.approvedFrame?.fileUrl ?? null) : null,
         variant: variants > 1 || !!shotIds,

@@ -425,4 +425,9 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE hf_runs ADD COLUMN face_model TEXT;
   ALTER TABLE hf_runs ADD COLUMN other_model TEXT;
   `,
+  /* v24 — איכות הנפשה לבחירה (720p / 1080p / 2K / 4K), לכל הקבוצה ולפנים / שאר לחוד */ `
+  ALTER TABLE hf_runs ADD COLUMN resolution TEXT;
+  ALTER TABLE hf_runs ADD COLUMN face_resolution TEXT;
+  ALTER TABLE hf_runs ADD COLUMN other_resolution TEXT;
+  `,
 ];

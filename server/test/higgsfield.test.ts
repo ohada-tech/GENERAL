@@ -1,3 +1,4 @@
+import { hfVideoCredits, hfVideoParams, hfVideoRes } from '@apos/shared';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { currentStoryboard, getProject, listMedia, listScripts, listShots } from '../src/db/repo.js';
@@ -163,6 +164,45 @@ describe('Higgsfield mode (Claude / manual uploads)', () => {
     expect(task.prompt).toContain(`id ${shots[0].id}, face shot) → Kling 3.0`);
     expect(task.prompt).not.toContain(shots[1].id);
     expect((await app.inject({ method: 'POST', url: `/api/projects/${p.id}/agent`, payload: { kind: 'hf_unlimited', stage: 'animation', group: 'others', model: 'nope' } })).statusCode).toBe(400);
+  });
+
+  it('איכות הנפשה: 720p / 1080p / 2K / 4K — פרמטר ל-CLI, עלות, ונפילה לאיכות הנתמכת במודל', async () => {
+    expect(hfVideoRes('kling-3.0', '2k')).toBe('1080p');
+    expect(hfVideoRes('seedance-2-mini', '4k')).toBe('720p');
+    expect(hfVideoParams('kling-3.0', '4k')).toEqual({ mode: '4k' });
+    expect(hfVideoCredits('seedance-2', 5, '1080p')).toBe(60);
+    expect(hfVideoCredits('kling-3.0', 5)).toBe(8.75);
+    const ctx = makeCtx();
+    const { p, shots } = await readyProject(ctx);
+    for (const s of shots) cmd.updateShot(ctx, s.id, { character: '', imagePrompt: 'Product on a table', animationPrompt: 'slow push in', action: 'product', shotType: 'wide' });
+    cmd.updateShot(ctx, shots[0].id, { character: 'Dana, 30, the customer' });
+    for (const s of shots) cmd.setShotApproval(ctx, s.id, 'approved');
+    cmd.approveStoryboard(ctx, p.id);
+    const png = sampleMedia().png;
+    for (const s of shots) prod.addExternalMedia(ctx, p.id, { kind: 'frame', shotId: s.id, data: png, mime: 'image/png', filename: 'f.png', source: 'higgsfield-unlimited' });
+    prod.approveStage(ctx, p.id, 'images');
+    const app = await buildApp(ctx);
+    const url = `/api/projects/${p.id}/production/animation/hf-run`;
+    expect((await app.inject({ method: 'POST', url, payload: { scope: 'all', custom: true, group: 'all', resolution: '8k' } })).statusCode).toBe(400);
+    const r = (
+      await app.inject({
+        method: 'POST',
+        url,
+        payload: { scope: 'all', custom: true, group: 'all', faceModel: 'seedance-2', otherModel: 'kling-3.0', faceResolution: '1080p', otherResolution: '4k' },
+      })
+    ).json();
+    expect(r).toMatchObject({ faceResolution: '1080p', otherResolution: '4k' });
+    const expected = shots.reduce((a, s, i) => a + (i === 0 ? hfVideoCredits('seedance-2', s.durationSec || 5, '1080p') : hfVideoCredits('kling-3.0', s.durationSec || 5, '4k')), 0);
+    expect(r.credits).toBe(Math.round(expected * 100) / 100);
+    const next = (await app.inject({ url: '/api/hf/next' })).json();
+    const byShot = Object.fromEntries(next.items.map((i: { shotId: string }) => [i.shotId, i]));
+    expect(byShot[shots[0].id].params).toMatchObject({ resolution: '1080p' });
+    expect(byShot[shots[1].id].params).toMatchObject({ mode: '4k' });
+    // אנלימיטד: האיכות עוברת להוראות ל-Claude
+    await app.inject({ method: 'POST', url: `/api/hf/runs/${r.id}`, payload: { done: 0, status: 'failed', error: 'test' } });
+    await app.inject({ method: 'POST', url: `/api/projects/${p.id}/agent`, payload: { kind: 'hf_unlimited', stage: 'animation', scope: 'all', group: 'others', model: 'kling-3.0', resolution: '2k' } });
+    const task = (await app.inject({ url: '/api/agent/next' })).json();
+    expect(task.prompt).toContain('→ Kling 3.0 at 1080p');
   });
 
   it('משימה ל-Claude מכפתור: אנלימיטד פיילוט ובדיקת איכות, העובד מקבל הוראות ומדווח', async () => {

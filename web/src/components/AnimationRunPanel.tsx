@@ -1,9 +1,24 @@
 /**
  * שלב ההנפשה — הנפשה מותאמת אישית: הכל יחד, או חלוקה לשוטי פנים ולשאר השוטים.
- * לכל קבוצה בוחרים מסלול (אנלימיטד = Claude בדפדפן, 0 קרדיטים / קרדיטים = ה-CLI במחשב) ומודל הנפשה.
+ * לכל קבוצה בוחרים מסלול (אנלימיטד = Claude בדפדפן, 0 קרדיטים / קרדיטים = ה-CLI במחשב), מודל הנפשה ואיכות (720p–4K).
  * עובד בכל פרויקט היגספילד, בלי קשר למסלול שנבחר לפרויקט. קרדיטים — אישור בלחיצה שנייה עם העלות.
  */
-import { VIDEO_MODELS, hfCostLabel, hfVideoCredits, isFaceShot, videoModelForShot, type Media, type Shot } from '@apos/shared';
+import {
+  DEFAULT_VIDEO_RES,
+  VIDEO_MODELS,
+  VIDEO_RESOLUTIONS,
+  hfCostLabel,
+  hfVideoCredits,
+  hfVideoRes,
+  isFaceShot,
+  isVideoRes,
+  videoModel,
+  videoModelForShot,
+  videoResLabel,
+  type Media,
+  type Shot,
+  type VideoRes,
+} from '@apos/shared';
 import { useState } from 'react';
 import { api, useAction } from '../lib/api';
 import { Icon } from './Icon';
@@ -15,6 +30,8 @@ interface GroupCfg {
   route: Route;
   /** '' = לפי ההמלצה בכל שוט */
   model: string;
+  /** איכות ההנפשה */
+  res: VideoRes;
 }
 interface Cfg {
   mode: 'all' | 'split';
@@ -28,15 +45,19 @@ const ROUTES = new Set<Route>(['unlimited', 'credits']);
 const MODELS = new Set(VIDEO_MODELS.map((m) => m.id));
 
 function fix(g: Partial<GroupCfg> | undefined, d: GroupCfg): GroupCfg {
-  return { route: g?.route && ROUTES.has(g.route) ? g.route : d.route, model: g?.model === '' || (g?.model && MODELS.has(g.model)) ? g.model : d.model };
+  return {
+    route: g?.route && ROUTES.has(g.route) ? g.route : d.route,
+    model: g?.model === '' || (g?.model && MODELS.has(g.model)) ? g.model : d.model,
+    res: isVideoRes(g?.res) ? g.res : d.res,
+  };
 }
 
 function load(defaultRoute: Route): Cfg {
   const d: Cfg = {
     mode: 'all',
-    all: { route: defaultRoute, model: '' },
-    faces: { route: 'credits', model: 'seedance-2' },
-    others: { route: 'unlimited', model: 'kling-3.0' },
+    all: { route: defaultRoute, model: '', res: DEFAULT_VIDEO_RES },
+    faces: { route: 'credits', model: 'seedance-2', res: DEFAULT_VIDEO_RES },
+    others: { route: 'unlimited', model: 'kling-3.0', res: DEFAULT_VIDEO_RES },
   };
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<Cfg> | null;
@@ -83,7 +104,15 @@ export function AnimationRunPanel(props: {
   const modelFor = (g: Group, s: Shot) => cfg[g].model || videoModelForShot(s.animationModel ?? '', 'kling-3.0').id;
   const creditsOf = (g: Group, scope: 'pilot' | 'all') => {
     const list = shotsOf(g);
-    return (scope === 'pilot' ? list.slice(0, 1) : list).reduce((a, s) => a + hfVideoCredits(modelFor(g, s), s.durationSec || 5), 0);
+    return (scope === 'pilot' ? list.slice(0, 1) : list).reduce((a, s) => a + hfVideoCredits(modelFor(g, s), s.durationSec || 5, cfg[g].res), 0);
+  };
+  /** כשהאיכות שנבחרה לא קיימת במודל — באיזו איכות זה ירוץ בפועל */
+  const resNote = (g: Group) => {
+    const want = cfg[g].res;
+    const off = [...new Set(shotsOf(g).map((s) => modelFor(g, s)))]
+      .map((m) => ({ m, r: hfVideoRes(m, want) }))
+      .filter((x) => x.r !== want);
+    return off.length ? off.map((x) => `${videoModel(x.m).label.split(' · ')[0]} ירוץ ב-${videoResLabel(x.r)}`).join(' · ') : '';
   };
   const byRoute = (r: Route) => groups.filter((g) => cfg[g].route === r);
   const credit = byRoute('credits');
@@ -94,8 +123,14 @@ export function AnimationRunPanel(props: {
   /** גוף הבקשה לקבוצות שרצות באותו מסלול: קבוצה אחת — group + model; שתיהן — מודל לפנים ומודל לשאר */
   const body = (list: Group[]) =>
     list.length === 1
-      ? { group: list[0], model: cfg[list[0]].model || undefined }
-      : { group: 'all', faceModel: cfg.faces.model || undefined, otherModel: cfg.others.model || undefined };
+      ? { group: list[0], model: cfg[list[0]].model || undefined, resolution: cfg[list[0]].res }
+      : {
+          group: 'all',
+          faceModel: cfg.faces.model || undefined,
+          otherModel: cfg.others.model || undefined,
+          faceResolution: cfg.faces.res,
+          otherResolution: cfg.others.res,
+        };
 
   const launch = (scope: 'pilot' | 'all') =>
     act.run(async () => {
@@ -155,6 +190,14 @@ export function AnimationRunPanel(props: {
                 </option>
               ))}
             </select>
+            <select aria-label={`איכות · ${GROUP_HE[g]}`} title="איכות ההנפשה" value={cfg[g].res} disabled={!list.length} onChange={(e) => setGroup(g, { res: e.target.value as VideoRes })}>
+              {VIDEO_RESOLUTIONS.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+            {list.length > 0 && resNote(g) && <span className="small muted">{resNote(g)}</span>}
             {list.length > 0 && cfg[g].route === 'credits' && <span className="small muted">~{hfCostLabel(creditsOf(g, 'all'))}</span>}
             {!list.length && <span className="small muted">אין שוטים שמחכים</span>}
           </div>

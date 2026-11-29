@@ -427,7 +427,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/api/projects/:id/production/:stage/hf-run', async (req, reply) => {
     const stage = (req.params as any).stage;
     if (stage !== 'images' && stage !== 'animation') throw new GateError('אפשר להריץ בהיגספילד רק תמונות או הנפשה', 400);
-    const b = (req.body ?? {}) as { scope?: string; faces?: boolean; model?: string; group?: string; faceModel?: string; otherModel?: string; custom?: boolean };
+    const b = (req.body ?? {}) as { scope?: string; faces?: boolean; model?: string; group?: string; faceModel?: string; otherModel?: string; custom?: boolean; resolution?: string; faceResolution?: string; otherResolution?: string };
     const scope = b.scope === 'pilot' ? 'pilot' : 'all';
     const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
     reply.code(201);
@@ -439,6 +439,9 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       faceModel: str(b.faceModel),
       otherModel: str(b.otherModel),
       custom: !!b.custom,
+      resolution: str(b.resolution),
+      faceResolution: str(b.faceResolution),
+      otherResolution: str(b.otherResolution),
     });
   });
   // העובד המקומי (~/.apos/hf-worker.cjs)
@@ -515,7 +518,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     return agent.requestAgentTask(
       ctx,
       (req.params as any).id,
-      (req.body ?? {}) as { kind?: string; stage?: string; scope?: string; note?: string; group?: string; model?: string; faceModel?: string; otherModel?: string },
+      (req.body ?? {}) as { kind?: string; stage?: string; scope?: string; note?: string; group?: string; model?: string; faceModel?: string; otherModel?: string; resolution?: string; faceResolution?: string; otherResolution?: string },
     );
   });
   app.post('/api/agent/:tid/cancel', async (req) => agent.cancelTask(ctx, (req.params as any).tid));

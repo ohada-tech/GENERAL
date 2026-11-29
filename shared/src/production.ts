@@ -170,7 +170,45 @@ export const HF_USD_PER_CREDIT = 0.04;
 export const HF_IMAGE_CREDITS: Record<string, number> = { 'nano-banana-2': 2, 'nano-banana-pro': 2, 'seedream-5-lite': 1 };
 export const HF_VIDEO_CREDITS_PER_5S: Record<string, number> = { 'kling-3.0': 8.75, 'seedance-2': 22.5, 'seedance-2-mini': 5 };
 export const hfImageCredits = (modelId: string) => HF_IMAGE_CREDITS[modelId] ?? 2;
-export const hfVideoCredits = (modelId: string, seconds: number) => Math.round((HF_VIDEO_CREDITS_PER_5S[modelId] ?? 8.75) * Math.max(1, seconds / 5) * 100) / 100;
+/** איכות ההנפשה שאוהד בוחר בפאנל ההנפשה */
+export type VideoRes = '720p' | '1080p' | '2k' | '4k';
+export const VIDEO_RESOLUTIONS: Array<{ id: VideoRes; label: string }> = [
+  { id: '720p', label: '720p' },
+  { id: '1080p', label: '1080p' },
+  { id: '2k', label: '2K' },
+  { id: '4k', label: '4K' },
+];
+export const DEFAULT_VIDEO_RES: VideoRes = '720p';
+export const isVideoRes = (v: unknown): v is VideoRes => VIDEO_RESOLUTIONS.some((r) => r.id === v);
+/**
+ * רזולוציות שכל מודל תומך בהן ב-CLI של היגספילד, העלות ל-5 שניות והפרמטר שנשלח
+ * (`higgsfield model get` + `generate cost`, 29.11.2026). Kling 3.0 — לפי mode (std=720p, pro=1080p, 4k);
+ * Seedance 2.0 — 720p/1080p/4k; Mini — 720p בלבד. 2K לא קיים באף אחד מהם.
+ */
+export const HF_VIDEO_RES: Record<string, Partial<Record<VideoRes, { credits5s: number; params: Record<string, string> }>>> = {
+  'kling-3.0': { '720p': { credits5s: 8.75, params: { mode: 'std' } }, '1080p': { credits5s: 10, params: { mode: 'pro' } }, '4k': { credits5s: 30, params: { mode: '4k' } } },
+  'seedance-2': {
+    '720p': { credits5s: 22.5, params: { resolution: '720p' } },
+    '1080p': { credits5s: 60, params: { resolution: '1080p' } },
+    '4k': { credits5s: 110, params: { resolution: '4k' } },
+  },
+  'seedance-2-mini': { '720p': { credits5s: 5, params: { resolution: '720p' } } },
+};
+/** הרזולוציה שבאמת תרוץ במודל: הנבחרת אם נתמכת, אחרת הגבוהה ביותר שמתחתיה, אחרת הנמוכה שנתמכת */
+export function hfVideoRes(modelId: string, wanted?: string | null): VideoRes {
+  const table = HF_VIDEO_RES[modelId] ?? HF_VIDEO_RES['kling-3.0'];
+  const order = VIDEO_RESOLUTIONS.map((r) => r.id);
+  const want = isVideoRes(wanted) ? wanted : DEFAULT_VIDEO_RES;
+  if (table[want]) return want;
+  const below = order.slice(0, order.indexOf(want)).reverse().find((r) => table[r]);
+  return below ?? order.find((r) => table[r]) ?? DEFAULT_VIDEO_RES;
+}
+export const hfVideoParams = (modelId: string, res?: string | null) => ({ ...(HF_VIDEO_RES[modelId] ?? HF_VIDEO_RES['kling-3.0'])[hfVideoRes(modelId, res)]?.params });
+export const videoResLabel = (res: string) => VIDEO_RESOLUTIONS.find((r) => r.id === res)?.label ?? res;
+export const hfVideoCredits = (modelId: string, seconds: number, res?: string | null) => {
+  const per5 = (HF_VIDEO_RES[modelId] ?? HF_VIDEO_RES['kling-3.0'])[hfVideoRes(modelId, res)]?.credits5s ?? HF_VIDEO_CREDITS_PER_5S[modelId] ?? 8.75;
+  return Math.round(per5 * Math.max(1, seconds / 5) * 100) / 100;
+};
 /** "54 קרדיטים ($2.16)" */
 export const hfCostLabel = (credits: number) => `${Math.round(credits * 10) / 10} קרדיטים ($${(credits * HF_USD_PER_CREDIT).toFixed(2)})`;
 export const videoModel = (id: string) => VIDEO_MODELS.find((m) => m.id === id) ?? VIDEO_MODELS[0];
