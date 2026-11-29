@@ -13,7 +13,7 @@ import {
   type ShotFields,
   type Storyboard,
 } from '@apos/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ConfirmButton, Empty, ErrorBox, Field, InlineError, Loading, ModeTag, Modal, StatusBadge, Tag } from '../components/ui';
 import { api, assetUrl, isCloud, useAction, useApi } from '../lib/api';
@@ -346,6 +346,13 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           aspectRatio={project.brief.aspectRatio}
           onClose={() => setOpenShot(null)}
           onChanged={refresh}
+          onNavigate={(dir) => {
+            const i = shots.findIndex((s) => s.id === current.id);
+            const next = shots[i + dir];
+            if (next) setOpenShot(next.id);
+          }}
+          hasPrev={shots.findIndex((s) => s.id === current.id) > 0}
+          hasNext={shots.findIndex((s) => s.id === current.id) < shots.length - 1}
         />
       )}
     </div>
@@ -431,6 +438,9 @@ function ShotEditor({
   aspectRatio,
   onClose,
   onChanged,
+  onNavigate,
+  hasPrev,
+  hasNext,
 }: {
   projectId: string;
   shot: Shot;
@@ -441,6 +451,10 @@ function ShotEditor({
   aspectRatio: string;
   onClose: () => void;
   onChanged: () => Promise<void>;
+  /** מעבר לשוט הקודם (-1) או הבא (+1) בלי לסגור את החלון */
+  onNavigate: (dir: -1 | 1) => void;
+  hasPrev: boolean;
+  hasNext: boolean;
 }) {
   const [f, setF] = useState<Shot>(shot);
   const [dirty, setDirty] = useState(false);
@@ -466,7 +480,29 @@ function ShotEditor({
       setDirty(false);
       await onChanged();
     }
+    return !!r;
   };
+  // מעבר בין שוטים: שינויים שלא נשמרו נשמרים קודם, ואם השמירה נכשלה נשארים בשוט
+  const go = async (dir: -1 | 1) => {
+    if (act.busy || (dir === -1 ? !hasPrev : !hasNext)) return;
+    if (dirty && !readOnly && !(await save())) return;
+    onNavigate(dir);
+  };
+  const goRef = useRef(go);
+  goRef.current = go;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      e.preventDefault();
+      // מימין לשמאל: חץ שמאלה = השוט הבא, חץ ימינה = הקודם
+      void goRef.current(e.key === 'ArrowLeft' ? 1 : -1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const uploadPreview = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -479,6 +515,12 @@ function ShotEditor({
     <Modal title={`שוט ${shot.number} מתוך ${total}`} onClose={onClose} wide>
       <div className="row between wrap gap-s modal-sticky-head">
         <div className="row gap-s">
+          <button type="button" className="btn btn-sm" onClick={() => void go(-1)} disabled={!hasPrev || act.busy} title="השוט הקודם (חץ ימינה במקלדת)">
+            → הקודם
+          </button>
+          <button type="button" className="btn btn-sm" onClick={() => void go(1)} disabled={!hasNext || act.busy} title="השוט הבא (חץ שמאלה במקלדת)">
+            הבא ←
+          </button>
           <StatusBadge status={approvalTone(shot.approval)} label={SHOT_APPROVAL_LABELS[shot.approval]} />
           {shot.revisionNote && <span className="small warn-text">↺ {shot.revisionNote}</span>}
           {dirty && <Tag tone="warn">לא נשמר</Tag>}
@@ -498,10 +540,10 @@ function ShotEditor({
         )}
         {!readOnly && (
           <div className="row gap-s">
-            <button className="btn btn-sm" onClick={() => run(() => api.post(`/api/shots/${shot.id}/move`, { direction: 'up' }))} disabled={shot.number === 1 || act.busy}>
+            <button className="btn btn-sm" onClick={() => run(() => api.post(`/api/shots/${shot.id}/move`, { direction: 'up' }))} disabled={shot.number === 1 || act.busy} title="הזז את השוט מקום אחד אחורה בסדר">
               ↑
             </button>
-            <button className="btn btn-sm" onClick={() => run(() => api.post(`/api/shots/${shot.id}/move`, { direction: 'down' }))} disabled={shot.number === total || act.busy}>
+            <button className="btn btn-sm" onClick={() => run(() => api.post(`/api/shots/${shot.id}/move`, { direction: 'down' }))} disabled={shot.number === total || act.busy} title="הזז את השוט מקום אחד קדימה בסדר">
               ↓
             </button>
             <ConfirmButton
