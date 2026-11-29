@@ -200,10 +200,14 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       fixing: [...cmd.activeShotFixes(ctx, id)],
       // נפתח לעריכה אחרי אישור: "סגור עריכה" משאיר את התמונות של שוטים שלא השתנו
       editingAfterApproval: prod.storyboardEditingAfterApproval(ctx, id),
+      // הסטורי בורד מבוסס על תסריט ישן — לכפתור "סטורי בורד מחדש לתסריט המעודכן"
+      scriptRefresh: cmd.storyboardScriptRefresh(ctx, id),
     };
   });
   app.post('/api/projects/:id/storyboard/generate', async (req) =>
-    cmd.requestStoryboardGeneration(ctx, (req.params as any).id),
+    cmd.requestStoryboardGeneration(ctx, (req.params as any).id, {
+      fromLatestScript: !!((req.body ?? {}) as { fromLatestScript?: boolean }).fromLatestScript,
+    }),
   );
   app.post('/api/projects/:id/storyboard/approve', async (req) =>
     cmd.approveStoryboard(ctx, (req.params as any).id, ((req.body ?? {}) as Body).note ?? ''),

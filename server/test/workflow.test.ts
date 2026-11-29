@@ -93,6 +93,12 @@ describe('Script stage', () => {
     expect(stage(ctx, p.id, 'script').status).toBe('completed');
     expect(listJobs(ctx.db, p.id).filter((j) => j.type === 'storyboard.generate')).toHaveLength(0);
     expect(() => cmd.requestStoryboardGeneration(ctx, p.id)).toThrow(/אישור לקוח/);
+    // הכפתור "סטורי בורד מחדש לתסריט המעודכן" מסתפק באישור פנימי
+    cmd.requestStoryboardGeneration(ctx, p.id, { fromLatestScript: true });
+    const manual = listJobs(ctx.db, p.id).filter((j) => j.type === 'storyboard.generate');
+    expect(manual).toHaveLength(1);
+    expect(manual[0].payload.allowInternalApproved).toBe(true);
+    ctx.db.prepare("DELETE FROM jobs WHERE type = 'storyboard.generate'").run();
 
     cmd.recordClientApproval(ctx, v.id, { approvedBy: 'דנה' });
     expect(stage(ctx, p.id, 'script').status).toBe('completed');

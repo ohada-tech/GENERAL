@@ -574,16 +574,38 @@ function latestClientApprovedScript(ctx: Ctx, projectId: string) {
   return latest;
 }
 
-export function requestStoryboardGeneration(ctx: Ctx, projectId: string) {
+/**
+ * הסטורי בורד הנוכחי מבוסס על גרסת תסריט קודמת — מה הגרסה האחרונה ואפשר כבר לבנות ממנה סטורי בורד חדש.
+ * "סופי" = הגרסה האחרונה אושרה (פנימית או ע"י הלקוח). null כשאין סטורי בורד או שהוא כבר על הגרסה האחרונה.
+ */
+export function storyboardScriptRefresh(ctx: Ctx, projectId: string) {
+  const sb = currentStoryboard(ctx.db, projectId);
+  const latest = listScripts(ctx.db, projectId)[0];
+  if (!sb || !latest || sb.scriptVersionId === latest.id) return null;
+  const ready = latest.status === 'internal_approved' || latest.status === 'client_approved';
+  return { scriptVersionId: latest.id, label: latest.label, status: latest.status, ready };
+}
+
+/**
+ * fromLatestScript: כפתור "סטורי בורד מחדש לתסריט המעודכן" — מספיק שהגרסה האחרונה אושרה פנימית
+ * (אוהד מעדכן תסריט סופי אחרי שהסטורי בורד כבר נבנה, ולא תמיד מחכה לסימון אישור לקוח).
+ */
+export function requestStoryboardGeneration(ctx: Ctx, projectId: string, opts: { fromLatestScript?: boolean } = {}) {
   const p = mustProject(ctx, projectId);
   if (p.pipelineState === 'stopped') throw new GateError('ה-Pipeline עצור. הפעל אותו מחדש כדי להריץ משימות.');
-  const script = latestClientApprovedScript(ctx, projectId);
+  let script = latestClientApprovedScript(ctx, projectId);
+  if (!script && opts.fromLatestScript) {
+    const latest = listScripts(ctx.db, projectId)[0];
+    if (latest?.status === 'internal_approved') script = latest;
+    else if (latest) throw new GateError(`תסריט v${latest.label} עוד לא אושר. אשר אותו קודם, ואז צור ממנו סטורי בורד`);
+  }
   if (!script) throw new GateError('יש לקבל אישור לקוח על הגרסה האחרונה של התסריט לפני יצירת סטורי בורד');
+  const s = script;
   return tx(ctx.db, () =>
     enqueueJob(ctx, {
       projectId,
       type: 'storyboard.generate',
-      payload: { scriptVersionId: script.id },
+      payload: { scriptVersionId: s.id, ...(s.status !== 'client_approved' ? { allowInternalApproved: true } : {}) },
       idempotencyKey: `storyboard.generate:manual:${uid()}`,
       actor: owner(ctx),
     }),

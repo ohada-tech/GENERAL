@@ -34,6 +34,8 @@ interface StoryboardData {
   fixing?: string[];
   /** נפתח לעריכה אחרי שאושר — "סגור עריכה" משאיר את התמונות של שוטים שלא השתנו */
   editingAfterApproval?: boolean;
+  /** הסטורי בורד מבוסס על תסריט ישן: הגרסה האחרונה, והאם אפשר כבר לבנות ממנה (אושרה) */
+  scriptRefresh?: { scriptVersionId: string; label: string; status: string; ready: boolean } | null;
 }
 
 const approvalTone = (a: string) => (a === 'approved' ? 'completed' : a === 'needs_revision' ? 'needs_revision' : 'waiting_internal');
@@ -236,7 +238,34 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
         </div>
       )}
       {sb.status !== 'superseded' && <ImagesStageBar p={prod} detail={detail} />}
-      {sbStage.detail.includes('גרסת תסריט קודמת') && <div className="notice warn">{sbStage.detail}</div>}
+      {data?.scriptRefresh && sb.status !== 'superseded' ? (
+        <div className="notice warn row gap-s wrap" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>
+            הסטורי בורד הזה (v{sb.version}) נבנה מגרסת תסריט קודמת. הגרסה האחרונה היא <strong>v{data.scriptRefresh.label}</strong>
+            {data.scriptRefresh.ready
+              ? '. אפשר לבנות ממנה סטורי בורד חדש: הגרסה הנוכחית ותמונותיה נשמרות בהיסטוריה, והתמונות החדשות נוצרות כשמאשרים את הסטורי בורד החדש.'
+              : ' ועוד לא אושרה. אשר אותה במסך התסריט, ואז יופיע כאן הכפתור.'}
+          </span>
+          {data.scriptRefresh.ready ? (
+            <ConfirmButton
+              className="btn btn-primary"
+              confirmLabel={`בטוח? לחץ שוב ליצירה מ-v${data.scriptRefresh.label}`}
+              disabled={act.busy || running}
+              onConfirm={async () => {
+                await post(`/api/projects/${project.id}/storyboard/generate`, { fromLatestScript: true });
+              }}
+            >
+              🔄 צור סטורי בורד מחדש לתסריט v{data.scriptRefresh.label}
+            </ConfirmButton>
+          ) : (
+            <Link className="btn" to={`/projects/${project.id}/script`}>
+              למסך התסריט
+            </Link>
+          )}
+        </div>
+      ) : (
+        sbStage.detail.includes('גרסת תסריט קודמת') && <div className="notice warn">{sbStage.detail}</div>
+      )}
 
       {shots.length === 0 ? (
         <Empty title="אין שוטים בגרסה הזו" />

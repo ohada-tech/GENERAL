@@ -277,7 +277,9 @@ const storyboardGenerate: JobHandler<StoryboardRun> = {
     const scriptVersionId = String(job.payload.scriptVersionId ?? '');
     const script = getScript(ctx.db, scriptVersionId);
     if (!script) throw new GateError('גרסת התסריט לא נמצאה');
-    if (script.status !== 'client_approved') {
+    // allowInternalApproved: נוצר מהכפתור "סטורי בורד מחדש לתסריט המעודכן" — מספיק אישור פנימי
+    const internalOk = !!job.payload.allowInternalApproved && script.status === 'internal_approved';
+    if (script.status !== 'client_approved' && !internalOk) {
       throw new GateError('לא ניתן ליצור סטורי בורד לפני אישור לקוח על התסריט');
     }
     const project = getProject(ctx.db, job.projectId)!;
