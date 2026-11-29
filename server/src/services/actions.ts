@@ -6,7 +6,7 @@
 import type { Ctx } from '../context.js';
 import { GateError, NotFoundError } from '../context.js';
 import { getMedia, getProject, getShot } from '../db/repo.js';
-import { latestMedia, regenerateItem } from '../workflow/production.js';
+import { latestMedia, regenerateItem, stalePreviewShots } from '../workflow/production.js';
 import { requestAgentTask } from './agent-tasks.js';
 import { requestHfRun } from './hf-runs.js';
 
@@ -54,7 +54,11 @@ export function regenerateFixedShots(ctx: Ctx, projectId: string, shotIds: strin
   const done: string[] = [];
   let error = '';
   const at = ctx.now().toISOString();
+  // שוט שהתמונה שלו בסטורי בורד היא תמונה שהועלתה לשוט (בלי טייק) — תמונה חדשה דרך Claude בהיגספילד
+  const stale = stalePreviewShots(ctx, projectId);
+  const previews = shotIds.filter((id) => stale.has(id));
   for (const id of shotIds) {
+    if (stale.has(id)) continue;
     const shot = getShot(ctx.db, id);
     const m = latest.get(`frame:${id}`);
     if (!shot || !m || m.status === 'generating') continue;
@@ -75,14 +79,31 @@ export function regenerateFixedShots(ctx: Ctx, projectId: string, shotIds: strin
     }
     done.push(id);
   }
-  if (!done.length || p.settings.generator !== 'higgsfield') return { count: done.length, dispatched: done.length > 0, error };
-  try {
-    dispatch(ctx, projectId, 'images', done, 1, 'השוטים תוקנו בסטורי בורד — צור תמונה חדשה מהפרומפט המתוקן');
-    return { count: done.length, dispatched: true, error };
-  } catch (e) {
-    // למשל הרצה אחרת של תמונות כבר בתור — הטייקים סומנו לתיקון ויילקחו בהרצה הבאה
-    return { count: done.length, dispatched: false, error: e instanceof Error ? e.message : String(e) };
+  let dispatched = done.length > 0 && p.settings.generator !== 'higgsfield';
+  if (done.length && p.settings.generator === 'higgsfield') {
+    try {
+      dispatch(ctx, projectId, 'images', done, 1, 'השוטים תוקנו בסטורי בורד — צור תמונה חדשה מהפרומפט המתוקן');
+      dispatched = true;
+    } catch (e) {
+      // למשל הרצה אחרת של תמונות כבר בתור — הטייקים סומנו לתיקון ויילקחו בהרצה הבאה
+      error ||= e instanceof Error ? e.message : String(e);
+    }
   }
+  if (previews.length) {
+    if (p.settings.generator !== 'higgsfield') {
+      error ||= 'תמונות הסטורי בורד שהועלו לשוטים נוצרות מחדש רק בהיגספילד — העלה תמונה חדשה לשוט';
+    } else {
+      try {
+        // תמיד באנלימיטד: זו תמונת סטורי בורד, לא טייק הפקה — אין סיבה לבזבז קרדיטים
+        requestAgentTask(ctx, projectId, { kind: 'hf_unlimited', stage: 'images', shotIds: previews, preview: true, note: 'השוטים תוקנו לפי ההערות — תמונה חדשה לסטורי בורד' });
+        done.push(...previews);
+        dispatched = true;
+      } catch (e) {
+        error ||= e instanceof Error ? e.message : String(e);
+      }
+    }
+  }
+  return { count: done.length, dispatched, error };
 }
 
 /** "וריאציות": עוד כמה טייקים לאותו שוט, בלי לדחות את הקיים — ואז משווים ובוחרים */

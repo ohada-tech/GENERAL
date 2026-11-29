@@ -121,7 +121,7 @@ function buildPrompt(
   stage: AgentStage,
   scope: 'pilot' | 'all',
   note: string,
-  target: { shotIds?: string[]; variants?: number; plan?: AnimPlanItem[] } = {},
+  target: { shotIds?: string[]; variants?: number; plan?: AnimPlanItem[]; preview?: boolean } = {},
 ) {
   const p = getProject(ctx.db, projectId)!;
   const api = `API base: ${process.env.PUBLIC_URL || 'https://ai-production-ap.onrender.com'} — every request needs the header "Authorization: Bearer <token>", token = contents of ~/.apos-operator-token (strip whitespace; never print it).`;
@@ -131,6 +131,22 @@ function buildPrompt(
     'Follow the standing rules in ~/.claude/CLAUDE.md and the relevant skills (video-qc, ai-video-director, ai-engine-selection) — they are part of this job.',
     note ? `Ohad's note for this run: ${note}` : '',
   ];
+  if (kind === 'hf_unlimited' && target.preview && target.shotIds?.length) {
+    // סטורי בורד בטיוטה: התמונה של השוט היא תמונה שהועלתה לשוט (previewAssetId), לא טייק של הפקה
+    const ids = target.shotIds.join(', ');
+    return [
+      ...common,
+      "TASK: the storyboard is still a draft. These shots were corrected (Claude rewrote their prompts from Ohad's notes), but the image on each shot is the OLD one. Make a NEW storyboard image for each of them in Higgsfield (higgsfield.ai) in Ohad's Chrome, UNLIMITED ONLY.",
+      `ONLY these shots (ids): ${ids}. GET /api/projects/:id/storyboard → "shots": for each listed shot use its corrected "imagePrompt" (plus character / wardrobe / composition), and "revisionNote" is what Ohad asked to change. Download the current image (GET /api/assets/<previewAssetId>/file with the auth header) and use it as a reference: change ONLY what the note asks for and keep everything else (characters, faces, framing, light, style) — Ohad said the rest is good. Use the approved references in "references" for that shot when there are any.`,
+      `Model: Nano Banana Pro at 2K unless the project says otherwise (project imageModel: ${p.settings.imageModel}). Aspect ratio = the project's (GET /api/projects/:id → brief.aspectRatio).`,
+      'HARD RULES: before every click on Generate, read the button — it must say "Unlimited". NEVER click a button that shows credits. If Unlimited is not available for this model, stop and report it.',
+      'For each result: QA it at full resolution (anatomy, hands, faces/eyes, text letter by letter, the note was really fixed). Then upload it: POST /api/projects/:id/assets?kind=shot_image (multipart field "file") → {id}, and set it on the shot: PATCH /api/shots/<shotId> {"previewAssetId": <id>}. Do NOT use /media endpoints (the storyboard is not approved yet) and do not change any other shot field.',
+      'Close the Chrome tabs you opened when done.',
+      'FINAL ANSWER (it is shown to Ohad in the system): Hebrew, short — which shots got a new image, what changed in each, and anything that blocked you.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
   if (kind === 'hf_unlimited') {
     const what =
       stage === 'images'
@@ -191,6 +207,8 @@ export function requestAgentTask(
     resolution?: string;
     faceResolution?: string;
     otherResolution?: string;
+    /** תמונות סטורי בורד בטיוטה (previewAssetId) לשוטים שתוקנו — לא טייקים של הפקה */
+    preview?: boolean;
   },
 ) {
   const p = getProject(ctx.db, projectId);
@@ -231,12 +249,14 @@ export function requestAgentTask(
   const planModels = plan ? [...new Set(plan.map((i) => `${modelName(i.model)} ${videoResLabel(i.resolution)}`))].join(' + ') : '';
   const t = plan
     ? `היגספילד אנלימיטד · הנפשה · ${GROUP_HE[group]} · ${planModels} · ${scope === 'pilot' ? 'פיילוט (שוט אחד)' : `${plan.length} שוטים`}`
+    : input.preview && input.shotIds
+    ? `היגספילד אנלימיטד · תמונות סטורי בורד · תיקון (${input.shotIds.length} שוטים)`
     : input.shotIds
     ? `היגספילד אנלימיטד · ${STAGE_HE[stage]} · ${(input.variants ?? 1) > 1 ? `${input.variants} וריאציות` : 'תיקון'} (${input.shotIds.length} שוטים)`
     : title(kind, stage, scope);
   ctx.db
     .prepare("INSERT INTO agent_tasks (id, project_id, kind, stage, scope, title, prompt, status, log, result, requested_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', '', '', ?)")
-    .run(id, projectId, kind, stage, scope, t, buildPrompt(ctx, projectId, kind, stage, scope, String(input.note ?? '').slice(0, 500), { shotIds: input.shotIds, variants: input.variants, plan }), at);
+    .run(id, projectId, kind, stage, scope, t, buildPrompt(ctx, projectId, kind, stage, scope, String(input.note ?? '').slice(0, 500), { shotIds: input.shotIds, variants: input.variants, plan, preview: !!input.preview }), at);
   emit(ctx, { projectId, type: 'project.progress', actor: 'אוהד', message: `▶ נשלח ל-Claude: ${t}`, payload: { agentTask: id } });
   return getTask(ctx, id);
 }

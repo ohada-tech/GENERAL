@@ -122,6 +122,36 @@ export function outdatedFrameShots(ctx: Ctx, projectId: string): Set<string> {
   return out;
 }
 
+/**
+ * שוטים בסטורי בורד בטיוטה שהתמונה שלהם היא תמונה שהועלתה לשוט (previewAssetId, בלי טייק של הפקה),
+ * והשוט תוקן אחרי שהיא הועלתה — Claude שינה אותו לפי הערה, או שהפרומפט/התיאור נערכו. התמונה כבר לא מראה את השוט.
+ */
+const NON_VISUAL_FIELDS = new Set(['previewAssetId', 'narration', 'durationSec']);
+export function stalePreviewShots(ctx: Ctx, projectId: string): Set<string> {
+  const out = new Set<string>();
+  const sb = currentStoryboard(ctx.db, projectId);
+  if (!sb || sb.status !== 'draft') return out;
+  const { latest } = latestMedia(ctx, projectId);
+  const changedAfter = ctx.db.prepare(
+    "SELECT type, payload FROM events WHERE project_id = ? AND type IN ('shot.revised','shot.updated') AND json_extract(payload, '$.shotId') = ? AND created_at > ?",
+  );
+  for (const s of listShots(ctx.db, sb.id)) {
+    if (!s.previewAssetId) continue;
+    const m = latest.get(`frame:${s.id}`);
+    if (m && m.status !== 'failed' && m.status !== 'rejected') continue; // יש טייק — outdatedFrameShots מטפל
+    const asset = ctx.db.prepare('SELECT created_at FROM assets WHERE id = ?').get(s.previewAssetId) as { created_at: string } | undefined;
+    if (!asset) continue;
+    const rows = changedAfter.all(projectId, s.id, asset.created_at) as Array<{ type: string; payload: string }>;
+    const stale = rows.some((r) => {
+      if (r.type === 'shot.revised') return true;
+      const fields = (JSON.parse(r.payload).fields ?? []) as string[];
+      return fields.some((f) => !NON_VISUAL_FIELDS.has(f));
+    });
+    if (stale) out.add(s.id);
+  }
+  return out;
+}
+
 function approvedShots(ctx: Ctx, projectId: string): Shot[] {
   const sb = currentStoryboard(ctx.db, projectId);
   if (!sb) return [];

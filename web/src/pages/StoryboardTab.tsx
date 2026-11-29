@@ -35,6 +35,8 @@ interface StoryboardData {
   fixing?: string[];
   /** נפתח לעריכה אחרי שאושר — "סגור עריכה" משאיר את התמונות של שוטים שלא השתנו */
   editingAfterApproval?: boolean;
+  /** שוטים שתוקנו אחרי שהועלתה להם תמונה — התמונה בסטורי בורד ישנה */
+  previewOutdated?: string[];
   /** הסטורי בורד מבוסס על תסריט ישן: הגרסה האחרונה, והאם אפשר כבר לבנות ממנה (אושרה) */
   scriptRefresh?: { scriptVersionId: string; label: string; status: string; ready: boolean } | null;
 }
@@ -80,14 +82,17 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
   const approvedCount = shots.filter((s) => s.approval === 'approved').length;
   const fixing = new Set(data?.fixing ?? []);
   const needsRevision = shots.filter((s) => s.approval === 'needs_revision');
+  // התמונה של השוט לא מראה את התיקון: טייק שנוצר לפני התיקון, או תמונה שהועלתה לשוט לפני התיקון
+  const previewOutdated = new Set(data?.previewOutdated ?? []);
+  const imgOutdated = (id: string) => !!data?.frames?.[id]?.outdated || previewOutdated.has(id);
   // "✨ תקן וייצר מחדש": שוטים עם הערה שלא טופלה + שוטים שכבר תוקנו ומחכים לתמונה חדשה
   const fixTargets = shots.filter(
-    (s) => !fixing.has(s.id) && ((s.approval === 'needs_revision' && !!s.revisionNote) || (s.approval !== 'needs_revision' && !!data?.frames?.[s.id]?.outdated)),
+    (s) => !fixing.has(s.id) && ((s.approval === 'needs_revision' && !!s.revisionNote) || (s.approval !== 'needs_revision' && imgOutdated(s.id))),
   );
-  const fixWithImages = fixTargets.some((s) => !!data?.frames?.[s.id]);
+  const fixWithImages = fixTargets.some((s) => !!data?.frames?.[s.id] || !!s.previewAssetId);
   const editing = !!data?.editingAfterApproval && sb?.status === 'draft';
   // שוטים שעוד אין להם תמונה, או שהתמונה שלהם ישנה כי השוט תוקן — רק להם תיווצר תמונה באישור
-  const outdatedCount = shots.filter((s) => data?.frames?.[s.id]?.outdated).length;
+  const outdatedCount = shots.filter((s) => imgOutdated(s.id)).length;
   const needImage = shots.filter((s) => {
     const f = data?.frames?.[s.id];
     return !f || f.status === 'failed' || f.status === 'rejected' || !!f.outdated;
@@ -237,11 +242,20 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
               {' '}
               <strong>
                 {outdatedCount === 1 ? 'שוט אחד תוקן ומחכה' : `${outdatedCount} שוטים תוקנו ומחכים`} לתמונה חדשה (
-                {shots.filter((s) => data?.frames?.[s.id]?.outdated).map((s) => `#${s.number}`).join(', ')}). לחץ "✨ תקן וייצר מחדש" — התמונה
+                {shots.filter((s) => imgOutdated(s.id)).map((s) => `#${s.number}`).join(', ')}). לחץ "✨ תקן וייצר מחדש" — התמונה
                 החדשה תיווצר מהפרומפט המתוקן, בלי לאשר כל שוט לחוד.
               </strong>
             </>
           )}
+        </div>
+      )}
+      {!editing && sb.status === 'draft' && outdatedCount > 0 && (
+        <div className="notice warn">
+          <strong>
+            {outdatedCount === 1 ? 'שוט אחד תוקן' : `${outdatedCount} שוטים תוקנו`} לפי ההערות (
+            {shots.filter((s) => imgOutdated(s.id)).map((s) => `#${s.number}`).join(', ')}), אבל התמונה שמוצגת עדיין הישנה.
+          </strong>{' '}
+          התיקון כבר נמצא בתיאור ובפרומפט של השוט. לחץ "✨ תקן וייצר מחדש" כדי ש-Claude ייצר תמונה חדשה לפי התיקון בהיגספילד (אנלימיטד) ויחליף אותה כאן.
         </div>
       )}
       {sb.status !== 'superseded' && <ImagesStageBar p={prod} detail={detail} />}
@@ -287,7 +301,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                 <button type="button" className="shot-open" onClick={() => setOpenShot(s.id)} title="פתח את השוט לעריכה">
                 <div className={`shot-thumb ar-${project.brief.aspectRatio.replace(':', 'x') || '16x9'}`}>
                   {preview ? <img src={preview} alt={`שוט ${s.number}`} loading="lazy" referrerPolicy="no-referrer" /> : <span>שוט {s.number}</span>}
-                  {frame?.outdated && (
+                  {imgOutdated(s.id) && (
                     <span className="shot-thumb-flag" title="השוט תוקן אחרי שהתמונה נוצרה. תמונה חדשה לפי התיקון תיווצר בלחיצה על &quot;✨ תקן וייצר מחדש&quot;">
                       ⟳ תמונה ישנה · ✨ תקן וייצר מחדש
                     </span>

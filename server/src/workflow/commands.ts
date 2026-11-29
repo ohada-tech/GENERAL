@@ -40,7 +40,7 @@ import {
 } from '../db/repo.js';
 import { emit } from './events.js';
 import { enqueueJob } from './queue.js';
-import { frameSignature, latestMedia, outdatedFrameShots } from './production.js';
+import { frameSignature, latestMedia, outdatedFrameShots, stalePreviewShots } from './production.js';
 import { regenerateFixedShots } from '../services/actions.js';
 
 const ts = (ctx: Ctx) => ctx.now().toISOString();
@@ -833,7 +833,7 @@ export function fixAndRegenerate(ctx: Ctx, projectId: string) {
   const shots = listShots(ctx.db, sb.id);
   const busy = activeShotFixes(ctx, projectId);
   const toFix = shots.filter((s) => s.approval === 'needs_revision' && s.revisionNote.trim() && !busy.has(s.id));
-  const outdated = outdatedFrameShots(ctx, projectId);
+  const outdated = new Set([...outdatedFrameShots(ctx, projectId), ...stalePreviewShots(ctx, projectId)]);
   const ready = shots.filter((s) => outdated.has(s.id) && !busy.has(s.id) && s.approval !== 'needs_revision');
   if (!toFix.length && !ready.length) throw new GateError('אין שוטים עם הערה שמחכים לתיקון או לתמונה חדשה', 409);
   const batch = uid();
@@ -856,7 +856,7 @@ export function finishFixBatch(ctx: Ctx, projectId: string, batch: string, excep
     .prepare("SELECT id, status, payload FROM jobs WHERE project_id = ? AND type = 'shot.revise' AND json_extract(payload, '$.batch') = ?")
     .all(projectId, batch) as Array<{ id: string; status: string; payload: string }>;
   if (rows.some((r) => r.id !== exceptJobId && (r.status === 'queued' || r.status === 'running'))) return null;
-  const outdated = outdatedFrameShots(ctx, projectId);
+  const outdated = new Set([...outdatedFrameShots(ctx, projectId), ...stalePreviewShots(ctx, projectId)]);
   const ids = [...new Set(rows.map((r) => String(JSON.parse(r.payload)?.shotId ?? '')))].filter((id) => {
     const s = getShot(ctx.db, id);
     return !!s && s.approval === 'approved' && outdated.has(id);

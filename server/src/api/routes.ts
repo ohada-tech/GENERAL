@@ -196,6 +196,8 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
           // outdated: השוט שונה אחרי שהתמונה נוצרה — תמונה חדשה תיווצר ב"סגור עריכה"
           .map((m) => [m.shotId!, { mediaId: m.id, status: m.status, version: m.version, outdated: outdated.has(m.shotId!) }]),
       ),
+      // שוטים שתוקנו אחרי שהועלתה להם תמונה — התמונה בסטורי בורד ישנה
+      previewOutdated: [...prod.stalePreviewShots(ctx, id)],
       // שוטים ש-Claude מתקן עכשיו לפי ההערה
       fixing: [...cmd.activeShotFixes(ctx, id)],
       // נפתח לעריכה אחרי אישור: "סגור עריכה" משאיר את התמונות של שוטים שלא השתנו

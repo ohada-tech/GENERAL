@@ -104,4 +104,50 @@ describe('✨ תקן וייצר מחדש', () => {
     expect(listMedia(ctx.db, p.id, 'frame')).toHaveLength(0);
     expect(ctx.kie.created).toHaveLength(0);
   });
+  it('תמונה שהועלתה לשוט בטיוטה, ואז תיקון לפי הערה → התמונה מסומנת ישנה ו"תקן וייצר מחדש" שולח תמונת סטורי בורד חדשה', async () => {
+    const ctx = makeCtx();
+    const p = projectWithBrief(ctx);
+    cmd.updateProject(ctx, p.id, { settings: { generator: 'higgsfield' } });
+    cmd.completeBrief(ctx, p.id);
+    await drain(ctx);
+    const v = listScripts(ctx.db, p.id)[0];
+    cmd.approveScriptInternal(ctx, v.id);
+    cmd.recordClientApproval(ctx, v.id, { approvedBy: 'לקוח' });
+    await drain(ctx);
+    withClaude(ctx);
+    const shots = listShots(ctx.db, currentStoryboard(ctx.db, p.id)!.id);
+    const upload = (shotId: string) => {
+      const aid = `a-${shotId}-${ctx.clock.t}`;
+      ctx.db
+        .prepare("INSERT INTO assets (id, project_id, filename, stored_path, mime, size, kind, created_at) VALUES (?, ?, 'x.jpg', '/x', 'image/jpeg', 1, 'shot_image', ?)")
+        .run(aid, p.id, ctx.now().toISOString());
+      cmd.updateShot(ctx, shotId, { previewAssetId: aid });
+    };
+    upload(shots[0].id);
+    upload(shots[1].id);
+    expect(prod.stalePreviewShots(ctx, p.id).size).toBe(0);
+
+    ctx.advance(60);
+    cmd.requestShotFix(ctx, shots[0].id, 'עם הפנים לתור');
+    await drain(ctx);
+    expect([...prod.stalePreviewShots(ctx, p.id)]).toEqual([shots[0].id]);
+    const app = await buildApp(ctx);
+    const sb = (await app.inject({ method: 'GET', url: `/api/projects/${p.id}/storyboard` })).json();
+    expect(sb.previewOutdated).toEqual([shots[0].id]);
+
+    const r = cmd.fixAndRegenerate(ctx, p.id);
+    expect(r).toMatchObject({ fixing: 0, regenerating: 1, dispatched: true });
+    const tasks = agentTasks(ctx, p.id);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0].title).toContain('סטורי בורד');
+    expect(tasks[0].prompt).toContain(shots[0].id);
+    expect(tasks[0].prompt).not.toContain(shots[1].id);
+    expect(tasks[0].prompt).toContain('previewAssetId');
+    expect(ctx.kie.created).toHaveLength(0);
+
+    // Claude העלה תמונה חדשה לשוט — היא כבר לא ישנה
+    ctx.advance(60);
+    upload(shots[0].id);
+    expect(prod.stalePreviewShots(ctx, p.id).size).toBe(0);
+  });
 });
