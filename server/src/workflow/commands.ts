@@ -40,7 +40,8 @@ import {
 } from '../db/repo.js';
 import { emit } from './events.js';
 import { enqueueJob } from './queue.js';
-import { frameSignature, latestMedia } from './production.js';
+import { frameSignature, latestMedia, outdatedFrameShots } from './production.js';
+import { regenerateFixedShots } from '../services/actions.js';
 
 const ts = (ctx: Ctx) => ctx.now().toISOString();
 const owner = (ctx: Ctx) => ctx.config.ownerName;
@@ -783,7 +784,7 @@ export function approveAllShots(ctx: Ctx, projectId: string) {
  * אוהד כותב תיקון על שוט: ההערה נשמרת (השוט "דורש תיקון") ו-Claude מתקן אותו מיד ברקע —
  * תיאור, פרומפט תמונה, פרומפט הנפשה ושאר השדות הוויזואליים. הקריינות לא משתנה (היא של התסריט / ChatGPT).
  */
-export function requestShotFix(ctx: Ctx, shotId: string, note: string, opts: { apply?: boolean } = {}) {
+export function requestShotFix(ctx: Ctx, shotId: string, note: string, opts: { apply?: boolean; batch?: string } = {}) {
   const shot = setShotApproval(ctx, shotId, 'needs_revision', note);
   const p = mustProject(ctx, shot.projectId);
   const apply = opts.apply !== false && p.pipelineState !== 'stopped';
@@ -792,7 +793,8 @@ export function requestShotFix(ctx: Ctx, shotId: string, note: string, opts: { a
         enqueueJob(ctx, {
           projectId: shot.projectId,
           type: 'shot.revise',
-          payload: { shotId, note: shot.revisionNote },
+          // batch: חלק מ"תקן וייצר מחדש" — אחרי התיקון השוט מאושר ונוצרת לו תמונה חדשה
+          payload: { shotId, note: shot.revisionNote, ...(opts.batch ? { batch: opts.batch } : {}) },
           idempotencyKey: `shot.revise:${shotId}:${uid()}`,
           actor: owner(ctx),
         }),
@@ -818,6 +820,62 @@ export function applyShotFixes(ctx: Ctx, projectId: string) {
   return { queued };
 }
 
+/**
+ * "✨ תקן וייצר מחדש" — פעולה אחת לכל ההערות על השוטים:
+ * שוט עם הערה שלא טופלה → Claude מתקן אותו, השוט מאושר ונוצרת לו תמונה חדשה מהפרומפט המתוקן (כשכל התיקונים בסבב נגמרים).
+ * שוט שכבר תוקן ומחכה לתמונה חדשה → מאושר ונשלח לתמונה חדשה מיד.
+ */
+export function fixAndRegenerate(ctx: Ctx, projectId: string) {
+  const sb = currentStoryboard(ctx.db, projectId);
+  if (!sb || sb.status !== 'draft') throw new GateError('אין סטורי בורד פתוח לעריכה');
+  const p = mustProject(ctx, projectId);
+  if (p.pipelineState === 'stopped') throw new GateError('ה-Pipeline עצור. הפעל אותו מחדש כדי להריץ משימות.');
+  const shots = listShots(ctx.db, sb.id);
+  const busy = activeShotFixes(ctx, projectId);
+  const toFix = shots.filter((s) => s.approval === 'needs_revision' && s.revisionNote.trim() && !busy.has(s.id));
+  const outdated = outdatedFrameShots(ctx, projectId);
+  const ready = shots.filter((s) => outdated.has(s.id) && !busy.has(s.id) && s.approval !== 'needs_revision');
+  if (!toFix.length && !ready.length) throw new GateError('אין שוטים עם הערה שמחכים לתיקון או לתמונה חדשה', 409);
+  const batch = uid();
+  for (const s of toFix) requestShotFix(ctx, s.id, s.revisionNote, { batch });
+  for (const s of ready) if (s.approval !== 'approved') setShotApproval(ctx, s.id, 'approved');
+  const regen = ready.length ? regenerateFixedShots(ctx, projectId, ready.map((s) => s.id)) : { count: 0, dispatched: false, error: '' };
+  emit(ctx, {
+    projectId,
+    type: 'project.progress',
+    actor: owner(ctx),
+    message: `✨ תקן וייצר מחדש: ${toFix.length ? `Claude מתקן שוטים ${toFix.map((s) => s.number).join(', ')}` : ''}${toFix.length && ready.length ? ' · ' : ''}${ready.length ? `תמונה חדשה לשוטים ${ready.map((s) => s.number).join(', ')}` : ''}`,
+    payload: { batch, fixing: toFix.map((s) => s.id), regenerating: ready.map((s) => s.id) },
+  });
+  return { fixing: toFix.length, regenerating: regen.count, dispatched: regen.dispatched, error: regen.error };
+}
+
+/** סוף תיקון של שוט בסבב "תקן וייצר מחדש": כשאין עוד תיקונים פתוחים בסבב — תמונה חדשה לכל השוטים שתוקנו בו */
+export function finishFixBatch(ctx: Ctx, projectId: string, batch: string, exceptJobId: string) {
+  const rows = ctx.db
+    .prepare("SELECT id, status, payload FROM jobs WHERE project_id = ? AND type = 'shot.revise' AND json_extract(payload, '$.batch') = ?")
+    .all(projectId, batch) as Array<{ id: string; status: string; payload: string }>;
+  if (rows.some((r) => r.id !== exceptJobId && (r.status === 'queued' || r.status === 'running'))) return null;
+  const outdated = outdatedFrameShots(ctx, projectId);
+  const ids = [...new Set(rows.map((r) => String(JSON.parse(r.payload)?.shotId ?? '')))].filter((id) => {
+    const s = getShot(ctx.db, id);
+    return !!s && s.approval === 'approved' && outdated.has(id);
+  });
+  if (!ids.length) return null;
+  const r = regenerateFixedShots(ctx, projectId, ids, 'Claude');
+  const nums = ids.map((id) => getShot(ctx.db, id)?.number).filter(Boolean).join(', ');
+  emit(ctx, {
+    projectId,
+    type: 'project.progress',
+    actor: 'Claude',
+    message: r.count
+      ? `השוטים ${nums} תוקנו ונשלחו לתמונה חדשה${r.error ? ` (${r.error})` : ''}`
+      : `השוטים ${nums} תוקנו, אבל התמונה החדשה לא נשלחה: ${r.error || 'אין תמונה קודמת'}`,
+    payload: { batch, shots: ids },
+  });
+  return r;
+}
+
 /** שוטים ש-Claude מתקן עכשיו (משימת shot.revise בתור או רצה) */
 export function activeShotFixes(ctx: Ctx, projectId: string): Set<string> {
   const rows = ctx.db
@@ -832,10 +890,14 @@ export function approveStoryboard(ctx: Ctx, projectId: string, note = '') {
   if (sb.status === 'approved') throw new GateError('הסטורי בורד כבר אושר');
   const shots = listShots(ctx.db, sb.id);
   if (shots.length === 0) throw new GateError('אין שוטים בסטורי בורד');
-  const notApproved = shots.filter((s) => s.approval !== 'approved');
-  if (notApproved.length) {
-    throw new GateError(`יש לאשר את כל השוטים לפני אישור הסטורי בורד (חסרים: ${notApproved.map((s) => s.number).join(', ')})`);
+  // אין צורך לאשר כל שוט לחוד: אישור הסטורי בורד מאשר את כל השוטים. חוסם רק שוט עם הערת תיקון שעוד לא טופלה
+  const unfixed = shots.filter((s) => s.approval === 'needs_revision');
+  if (unfixed.length) {
+    throw new GateError(
+      `יש שוטים עם הערת תיקון שעוד לא טופלה (${unfixed.map((s) => s.number).join(', ')}). לחץ "✨ תקן וייצר מחדש" או אשר אותם כמו שהם`,
+    );
   }
+  const pendingShots = shots.filter((s) => s.approval !== 'approved');
   // נסגר אחרי עריכה: רק לשוטים שהתוכן הוויזואלי שלהם השתנה צריך תמונה (וקליפ) חדשים
   const reopened = ctx.db
     .prepare(
@@ -845,6 +907,10 @@ export function approveStoryboard(ctx: Ctx, projectId: string, note = '') {
   const snapshot = reopened ? ((JSON.parse(reopened.payload).snapshot ?? null) as Record<string, string> | null) : null;
   const changed = snapshot ? shots.filter((s) => snapshot[s.id] !== undefined && snapshot[s.id] !== frameSignature(s)) : [];
   return tx(ctx.db, () => {
+    if (pendingShots.length) {
+      const ok = ctx.db.prepare("UPDATE shots SET approval = 'approved', updated_at = ? WHERE id = ?");
+      for (const s of pendingShots) ok.run(ts(ctx), s.id);
+    }
     if (changed.length) {
       const { latest } = latestMedia(ctx, projectId);
       const redo = ctx.db.prepare("UPDATE media SET status = 'rejected', note = ?, updated_at = ? WHERE id = ? AND status IN ('ready','approved')");

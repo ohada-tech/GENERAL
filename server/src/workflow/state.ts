@@ -217,7 +217,8 @@ export function computeProjectState(input: StateInput): ProjectState {
       actions.push({
         kind: 'approval',
         stage: 'storyboard',
-        label: `בדוק ואשר שוטים (${shots.length - approvedShots} ממתינים)`,
+        // אישור הסטורי בורד מאשר גם את השוטים שלא סומנו — אין צורך לאשר כל שוט לחוד
+        label: 'אשר את הסטורי בורד',
         tab: 'storyboard',
       });
     }

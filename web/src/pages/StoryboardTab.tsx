@@ -79,7 +79,12 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
   const readOnly = !sb || sb.status !== 'draft';
   const approvedCount = shots.filter((s) => s.approval === 'approved').length;
   const fixing = new Set(data?.fixing ?? []);
-  const unfixed = shots.filter((s) => s.approval === 'needs_revision' && s.revisionNote && !fixing.has(s.id)).length;
+  const needsRevision = shots.filter((s) => s.approval === 'needs_revision');
+  // "✨ תקן וייצר מחדש": שוטים עם הערה שלא טופלה + שוטים שכבר תוקנו ומחכים לתמונה חדשה
+  const fixTargets = shots.filter(
+    (s) => !fixing.has(s.id) && ((s.approval === 'needs_revision' && !!s.revisionNote) || (s.approval !== 'needs_revision' && !!data?.frames?.[s.id]?.outdated)),
+  );
+  const fixWithImages = fixTargets.some((s) => !!data?.frames?.[s.id]);
   const editing = !!data?.editingAfterApproval && sb?.status === 'draft';
   // שוטים שעוד אין להם תמונה, או שהתמונה שלהם ישנה כי השוט תוקן — רק להם תיווצר תמונה באישור
   const outdatedCount = shots.filter((s) => data?.frames?.[s.id]?.outdated).length;
@@ -158,28 +163,30 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
               <button className="btn" onClick={() => post(`/api/projects/${project.id}/shots`, {})} disabled={act.busy}>
                 + שוט
               </button>
-              {approvedCount < shots.length && (
+              {fixTargets.length > 0 && (
                 <button
-                  className="btn"
+                  className="btn btn-primary"
                   disabled={act.busy}
-                  onClick={() => {
-                    void post(`/api/projects/${project.id}/shots/approve-all`, {});
-                  }}
-                  title="מאשר בבת אחת את כל השוטים, ואז אפשר לאשר את הסטורי בורד ולהתקדם לתמונות"
+                  onClick={() => void post(`/api/projects/${project.id}/shots/fix-and-regenerate`, {})}
+                  title={
+                    fixWithImages
+                      ? 'בלחיצה אחת: Claude מתקן כל שוט לפי ההערה שכתבת עליו, התיקון מאושר, ותמונה חדשה נוצרת מהפרומפט המתוקן. הקריינות לא משתנה.'
+                      : 'Claude מתקן כל שוט לפי ההערה שכתבת עליו (תיאור, פרומפט תמונה והנפשה) והתיקון מאושר. הקריינות לא משתנה.'
+                  }
                 >
-                  <Icon n="check" /> אשר את כל השוטים ({shots.length - approvedCount})
+                  ✨ {fixWithImages ? 'תקן וייצר מחדש' : 'תקן לפי ההערות'} ({fixTargets.length})
                 </button>
               )}
               <button
-                className="btn btn-primary"
+                className={fixTargets.length > 0 ? 'btn' : 'btn btn-primary'}
                 onClick={() => post(`/api/projects/${project.id}/storyboard/approve`, {})}
-                disabled={act.busy || shots.length === 0 || approvedCount !== shots.length}
+                disabled={act.busy || shots.length === 0 || needsRevision.length > 0 || fixing.size > 0}
                 title={
-                  approvedCount !== shots.length
-                    ? 'יש לאשר את כל השוטים קודם'
+                  needsRevision.length > 0 || fixing.size > 0
+                    ? 'יש שוטים עם הערות שעוד לא תוקנו — לחץ "✨ תקן" קודם'
                     : editing
                       ? 'סוגר את העריכה. התמונות שכבר נוצרו נשארות; רק שוט ששינית בו את התמונה יצטרך תמונה חדשה'
-                      : 'אישור לפני יצירת התמונות'
+                      : 'מאשר את כל השוטים ואת הסטורי בורד, לפני יצירת התמונות. אין צורך לאשר כל שוט לחוד'
                 }
               >
                 {editing ? '🔒 סגור עריכה' : '✓ אשר סטורי בורד'}
@@ -189,16 +196,6 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                     : ` ← יתחיל ${needImage} תמונות (~$${(needImage * imageModel(project.settings.imageModel).credits * KIE_USD_PER_CREDIT).toFixed(2)})`
                   : ''}
               </button>
-              {unfixed > 0 && (
-                <button
-                  className="btn"
-                  disabled={act.busy}
-                  onClick={() => void post(`/api/projects/${project.id}/shots/apply-fixes`, {})}
-                  title="Claude מתקן כל שוט לפי ההערה שכתבת עליו (תיאור, פרומפט תמונה והנפשה). הקריינות לא משתנה."
-                >
-                  ✨ תקן לפי ההערות ({unfixed})
-                </button>
-              )}
               {project.settings.generator === 'higgsfield' && <HfRouteToggle project={project} onChanged={refresh} />}
             </>
           )}
@@ -240,8 +237,8 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
               {' '}
               <strong>
                 {outdatedCount === 1 ? 'שוט אחד תוקן ומחכה' : `${outdatedCount} שוטים תוקנו ומחכים`} לתמונה חדשה (
-                {shots.filter((s) => data?.frames?.[s.id]?.outdated).map((s) => `#${s.number}`).join(', ')}). התיקון משנה את הפרומפט מיד; התמונה עצמה
-                נוצרת כשמאשרים את השוטים ולוחצים "🔒 סגור עריכה".
+                {shots.filter((s) => data?.frames?.[s.id]?.outdated).map((s) => `#${s.number}`).join(', ')}). לחץ "✨ תקן וייצר מחדש" — התמונה
+                החדשה תיווצר מהפרומפט המתוקן, בלי לאשר כל שוט לחוד.
               </strong>
             </>
           )}
@@ -291,8 +288,8 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                 <div className={`shot-thumb ar-${project.brief.aspectRatio.replace(':', 'x') || '16x9'}`}>
                   {preview ? <img src={preview} alt={`שוט ${s.number}`} loading="lazy" referrerPolicy="no-referrer" /> : <span>שוט {s.number}</span>}
                   {frame?.outdated && (
-                    <span className="shot-thumb-flag" title="השוט תוקן אחרי שהתמונה נוצרה. תמונה חדשה לפי התיקון תיווצר בלחיצה על &quot;סגור עריכה&quot;">
-                      ⟳ תמונה ישנה · חדשה בסגירת העריכה
+                    <span className="shot-thumb-flag" title="השוט תוקן אחרי שהתמונה נוצרה. תמונה חדשה לפי התיקון תיווצר בלחיצה על &quot;✨ תקן וייצר מחדש&quot;">
+                      ⟳ תמונה ישנה · ✨ תקן וייצר מחדש
                     </span>
                   )}
                 </div>

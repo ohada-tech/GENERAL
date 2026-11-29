@@ -147,7 +147,7 @@ describe('Script stage', () => {
 });
 
 describe('Storyboard stage', () => {
-  it('creates shots after client approval; approval requires every shot approved', async () => {
+  it('creates shots after client approval; approving the storyboard approves every shot, blocked only by unfixed notes', async () => {
     const ctx = makeCtx();
     const { p } = await toClientApprovedScript(ctx);
     await drain(ctx);
@@ -155,12 +155,14 @@ describe('Storyboard stage', () => {
     const shots = listShots(ctx.db, sb.id);
     expect(shots.length).toBeGreaterThan(0);
     expect(stage(ctx, p.id, 'storyboard').status).toBe('waiting_internal');
-    expect(() => cmd.approveStoryboard(ctx, p.id)).toThrow(/לאשר את כל השוטים/);
 
     cmd.setShotApproval(ctx, shots[0].id, 'needs_revision', 'זווית אחרת');
     expect(stage(ctx, p.id, 'storyboard').status).toBe('needs_revision');
-    for (const s of shots) cmd.setShotApproval(ctx, s.id, 'approved');
+    expect(() => cmd.approveStoryboard(ctx, p.id)).toThrow(/הערת תיקון/);
+    cmd.setShotApproval(ctx, shots[0].id, 'approved');
+    // שאר השוטים עדיין "ממתינים" — האישור של הסטורי בורד מאשר אותם
     cmd.approveStoryboard(ctx, p.id);
+    expect(listShots(ctx.db, sb.id).every((s) => s.approval === 'approved')).toBe(true);
     expect(stage(ctx, p.id, 'storyboard').status).toBe('completed');
     expect(() => cmd.updateShot(ctx, shots[0].id, { imagePrompt: 'x' })).toThrow(/פתח אותו מחדש/);
   });

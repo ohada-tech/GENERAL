@@ -11,6 +11,7 @@ import { SHOT_REVISE_JSON_SCHEMA, shotReviseSystemPrompt, shotReviseUserPrompt }
 import type { GenResult, ScriptDraft, TextProvider } from '../providers/types.js';
 import { ProviderError } from '../providers/types.js';
 import { emit } from '../workflow/events.js';
+import { finishFixBatch } from '../workflow/commands.js';
 import { MEDIA_HANDLERS } from './media.js';
 import { applyDistilled, DISTILL_SCHEMA, distillPrompts, lessonsFor, type LessonArea } from '../services/learning.js';
 import { playbookFor } from '../services/knowledge.js';
@@ -416,12 +417,15 @@ const shotRevise: JobHandler<ShotReviseRun> = {
     const sb = getStoryboard(ctx.db, shot.storyboardId);
     // אוהד כתב הערה חדשה בזמן הריצה, אישר, או שהסטורי בורד ננעל — לא דורסים
     if (sb?.status !== 'draft' || shot.approval !== 'needs_revision' || shot.revisionNote.trim() !== r.note) {
+      closeFixBatch(ctx, job);
       return { shotId: r.shotId, skipped: 'stale' };
     }
     const ts = ctx.now().toISOString();
+    // בסבב "תקן וייצר מחדש" אוהד כבר אישר את התיקון בלחיצה — השוט מאושר ומקבל תמונה חדשה
+    const batch = String(job.payload.batch ?? '');
     ctx.db
-      .prepare("UPDATE shots SET fields = ?, approval = 'pending', updated_at = ? WHERE id = ?")
-      .run(json(r.fields), ts, r.shotId);
+      .prepare('UPDATE shots SET fields = ?, approval = ?, updated_at = ? WHERE id = ?')
+      .run(json(r.fields), batch ? 'approved' : 'pending', ts, r.shotId);
     emit(ctx, {
       projectId: job.projectId,
       type: 'shot.revised',
@@ -429,9 +433,28 @@ const shotRevise: JobHandler<ShotReviseRun> = {
       message: `שוט ${shot.number} תוקן לפי ההערה "${r.note}"${r.changed.length ? `: ${r.changed.join(' · ')}` : ''}`,
       payload: { shotId: r.shotId, note: r.note, changed: r.changed },
     });
+    closeFixBatch(ctx, job);
     return { shotId: r.shotId, changed: r.changed };
   },
+  // תיקון אחד נכשל — שאר השוטים בסבב עדיין מקבלים תמונה חדשה
+  onFinalFail: (ctx, job) => closeFixBatch(ctx, job),
 };
+
+function closeFixBatch(ctx: Ctx, job: Job) {
+  const batch = String(job.payload.batch ?? '');
+  if (!batch) return;
+  try {
+    finishFixBatch(ctx, job.projectId, batch, job.id);
+  } catch (e) {
+    emit(ctx, {
+      projectId: job.projectId,
+      type: 'project.progress',
+      actor: 'Claude',
+      message: `השוטים תוקנו, אבל התמונות החדשות לא נשלחו: ${e instanceof Error ? e.message : String(e)}`,
+      payload: { batch },
+    });
+  }
+}
 
 export const HANDLERS: Record<JobType, JobHandler<any>> = {
   'script.generate': scriptGenerate,

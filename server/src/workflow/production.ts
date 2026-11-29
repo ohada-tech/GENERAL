@@ -281,7 +281,12 @@ function createItem(
       version,
       it.kind === 'final' ? 'ffmpeg' : 'kie',
       prompt,
-      json({ estCredits: it.credits, ...(extra.params ?? {}) }),
+      // shotSignature: התמונה נוצרה מהשוט כפי שהוא עכשיו — כדי שלא תסומן "ישנה" ולא תידחה בסגירת העריכה
+      json({
+        estCredits: it.credits,
+        ...(it.kind === 'frame' && shot && extra.prompt === undefined ? { shotSignature: frameSignature(shot) } : {}),
+        ...(extra.params ?? {}),
+      }),
       extra.note ?? '',
       ts(ctx),
       ts(ctx),
@@ -361,7 +366,8 @@ export function startStage(ctx: Ctx, projectId: string, stage: ProductionStage, 
 }
 
 /** יצירה מחדש של פריט אחד, עם הערה אופציונלית (למשל "הדמות צריכה לחייך"). */
-export function regenerateItem(ctx: Ctx, mediaId: string, feedback = '', actor = ctx.config.ownerName) {
+/** freshPrompt: הפרומפט נבנה מחדש מהשוט כפי שהוא עכשיו (אחרי תיקון של השוט), לא מהגרסה הקודמת */
+export function regenerateItem(ctx: Ctx, mediaId: string, feedback = '', actor = ctx.config.ownerName, opts: { freshPrompt?: boolean } = {}) {
   const m = getMedia(ctx.db, mediaId);
   if (!m) throw new NotFoundError('פריט');
   const project = mustProject(ctx, m.projectId);
@@ -397,7 +403,13 @@ export function regenerateItem(ctx: Ctx, mediaId: string, feedback = '', actor =
       ctx,
       project,
       { kind: m.kind, shotId: m.shotId, credits },
-      { prompt: m.kind === 'frame' || m.kind === 'clip' ? m.prompt : undefined, params: feedback ? { feedback } : {}, note: feedback, actor },
+      {
+        prompt: (m.kind === 'frame' || m.kind === 'clip') && !opts.freshPrompt ? m.prompt : undefined,
+        // בפרומפט חדש מהשוט התיקון כבר בפנים — לא משכתבים אותו שוב לפי ההערה
+        params: feedback && !opts.freshPrompt ? { feedback } : {},
+        note: feedback,
+        actor,
+      },
     );
     emit(ctx, {
       projectId: m.projectId,

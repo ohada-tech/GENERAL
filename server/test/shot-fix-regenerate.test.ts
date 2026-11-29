@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import { buildApp } from '../src/app.js';
+import { currentStoryboard, getShot, listMedia, listScripts, listShots } from '../src/db/repo.js';
+import { drain } from '../src/jobs/worker.js';
+import * as cmd from '../src/workflow/commands.js';
+import * as prod from '../src/workflow/production.js';
+import { makeCtx, projectWithBrief, sampleMedia } from './helpers.js';
+
+/** Claude מזויף: מחזיר את השוט עם פרומפט תמונה חדש */
+function withClaude(ctx: ReturnType<typeof makeCtx>) {
+  (ctx.providers.text.claude as any).json = async (_n: string, _s: object, _sys: string, user: string) => {
+    const cur = JSON.parse(user.split('— CURRENT (JSON):\n')[1].split('\n\nDIRECTOR')[0]);
+    return { data: { shot: { ...cur, imagePrompt: `fixed: ${cur.imagePrompt}` }, changed: ['פרומפט חדש'] }, model: 'claude-test' };
+  };
+}
+
+/** פרויקט היגספילד עם תמונה לכל שוט, והסטורי בורד נפתח מחדש לעריכה */
+async function editingWithImages(ctx: ReturnType<typeof makeCtx>) {
+  const p = projectWithBrief(ctx);
+  cmd.updateProject(ctx, p.id, { settings: { generator: 'higgsfield' } });
+  cmd.completeBrief(ctx, p.id);
+  await drain(ctx);
+  const v = listScripts(ctx.db, p.id)[0];
+  cmd.approveScriptInternal(ctx, v.id);
+  cmd.recordClientApproval(ctx, v.id, { approvedBy: 'לקוח' });
+  await drain(ctx);
+  cmd.approveStoryboard(ctx, p.id);
+  const shots = listShots(ctx.db, currentStoryboard(ctx.db, p.id)!.id);
+  const png = sampleMedia().png;
+  for (const s of shots) prod.addExternalMedia(ctx, p.id, { kind: 'frame', shotId: s.id, data: png, mime: 'image/png', filename: 'f.png', source: 'higgsfield-unlimited' });
+  cmd.reopenStoryboard(ctx, p.id);
+  return { p, shots };
+}
+
+const agentTasks = (ctx: ReturnType<typeof makeCtx>, projectId: string) =>
+  ctx.db.prepare("SELECT title, prompt FROM agent_tasks WHERE project_id = ? AND kind = 'hf_unlimited'").all(projectId) as Array<{ title: string; prompt: string }>;
+
+describe('✨ תקן וייצר מחדש', () => {
+  it('הערות על שוטים → Claude מתקן, השוטים מאושרים, ותמונה חדשה נשלחת להיגספילד בהרצה אחת', async () => {
+    const ctx = makeCtx();
+    const { p, shots } = await editingWithImages(ctx);
+    withClaude(ctx);
+    cmd.requestShotFix(ctx, shots[0].id, 'זווית נמוכה', { apply: false });
+    cmd.requestShotFix(ctx, shots[1].id, 'בלי חתימה', { apply: false });
+
+    const app = await buildApp(ctx);
+    const r = (await app.inject({ method: 'POST', url: `/api/projects/${p.id}/shots/fix-and-regenerate` })).json();
+    expect(r.fixing).toBe(2);
+    await drain(ctx);
+
+    for (const s of [shots[0], shots[1]]) {
+      const after = getShot(ctx.db, s.id)!;
+      expect(after.approval).toBe('approved');
+      expect(after.imagePrompt).toMatch(/^fixed:/);
+    }
+    // הטייק הישן סומן לתיקון, והשוטים מחכים לתמונה חדשה מהפרומפט המתוקן
+    const waiting = prod.externalRequests(ctx, p.id).images as Array<{ shotId: string; prompt: string; feedback: string }>;
+    expect(waiting.map((w) => w.shotId).sort()).toEqual([shots[0].id, shots[1].id].sort());
+    expect(waiting.every((w) => w.prompt.startsWith('fixed:'))).toBe(true);
+    // הרצה אחת לשני השוטים, לא אחת לכל שוט
+    const tasks = agentTasks(ctx, p.id);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0].prompt).toContain(shots[0].id);
+    expect(tasks[0].prompt).toContain(shots[1].id);
+    // שאר השוטים לא נגעו
+    expect(listMedia(ctx.db, p.id, 'frame').filter((m) => m.status === 'rejected')).toHaveLength(2);
+  });
+
+  it('שוט שכבר תוקן ומחכה לתמונה חדשה נשלח מיד, וסגירת העריכה לא דורשת לאשר כל שוט', async () => {
+    const ctx = makeCtx();
+    const { p, shots } = await editingWithImages(ctx);
+    withClaude(ctx);
+    cmd.requestShotFix(ctx, shots[2].id, 'בלובי של בניין');
+    await drain(ctx);
+    expect(getShot(ctx.db, shots[2].id)!.approval).toBe('pending');
+    expect([...prod.outdatedFrameShots(ctx, p.id)]).toEqual([shots[2].id]);
+
+    const r = cmd.fixAndRegenerate(ctx, p.id);
+    expect(r).toMatchObject({ fixing: 0, regenerating: 1, dispatched: true });
+    expect(getShot(ctx.db, shots[2].id)!.approval).toBe('approved');
+    expect(agentTasks(ctx, p.id)).toHaveLength(1);
+    expect(() => cmd.fixAndRegenerate(ctx, p.id)).toThrow(/אין שוטים/);
+
+    // סגירת העריכה כששאר השוטים "ממתינים" — עוברת ומאשרת אותם
+    cmd.approveStoryboard(ctx, p.id);
+    expect(listShots(ctx.db, currentStoryboard(ctx.db, p.id)!.id).every((s) => s.approval === 'approved')).toBe(true);
+  });
+
+  it('סטורי בורד ראשון בלי תמונות — רק מתקן ומאשר, בלי ליצור כלום', async () => {
+    const ctx = makeCtx();
+    const p = projectWithBrief(ctx);
+    cmd.completeBrief(ctx, p.id);
+    await drain(ctx);
+    const v = listScripts(ctx.db, p.id)[0];
+    cmd.approveScriptInternal(ctx, v.id);
+    cmd.recordClientApproval(ctx, v.id, { approvedBy: 'לקוח' });
+    await drain(ctx);
+    withClaude(ctx);
+    const shots = listShots(ctx.db, currentStoryboard(ctx.db, p.id)!.id);
+    cmd.requestShotFix(ctx, shots[0].id, 'כרטיס סיום', { apply: false });
+    expect(cmd.fixAndRegenerate(ctx, p.id).fixing).toBe(1);
+    await drain(ctx);
+    expect(getShot(ctx.db, shots[0].id)!.approval).toBe('approved');
+    expect(listMedia(ctx.db, p.id, 'frame')).toHaveLength(0);
+    expect(ctx.kie.created).toHaveLength(0);
+  });
+});

@@ -231,6 +231,8 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     return { ...r.shot, fixJobId: r.jobId };
   });
   app.post('/api/projects/:id/shots/apply-fixes', async (req) => cmd.applyShotFixes(ctx, (req.params as any).id));
+  // "✨ תקן וייצר מחדש": Claude מתקן את השוטים עם הערות, הם מאושרים ומקבלים תמונה חדשה — בלחיצה אחת
+  app.post('/api/projects/:id/shots/fix-and-regenerate', async (req) => cmd.fixAndRegenerate(ctx, (req.params as any).id));
 
   /* ---------- references ---------- */
   app.post('/api/shots/:sid/references', async (req, reply) => {

@@ -5,7 +5,7 @@
  */
 import type { Ctx } from '../context.js';
 import { GateError, NotFoundError } from '../context.js';
-import { getMedia, getProject } from '../db/repo.js';
+import { getMedia, getProject, getShot } from '../db/repo.js';
 import { latestMedia, regenerateItem } from '../workflow/production.js';
 import { requestAgentTask } from './agent-tasks.js';
 import { requestHfRun } from './hf-runs.js';
@@ -40,6 +40,49 @@ export function fixQaFailures(ctx: Ctx, projectId: string, stage: Stage) {
   if (!failed.length) throw new GateError('אין טייקים שנפסלו בבדיקת האיכות', 409);
   for (const m of failed) regenerateItem(ctx, m.id, (m.params as { qa?: { note?: string } }).qa?.note ?? 'תיקון לפי בדיקת האיכות');
   return { count: failed.length, ...dispatch(ctx, projectId, stage, failed.map((m) => m.shotId!)) };
+}
+
+/**
+ * שוטים שתוקנו בסטורי בורד (Claude שינה את הפרומפט) → תמונה חדשה לכל אחד, מהפרומפט המתוקן.
+ * רק לשוט שכבר יש לו תמונה (בסטורי בורד ראשון התמונות נוצרות באישור). קליפ שנוצר מהתמונה הישנה מסומן להחלפה.
+ * KIE: נוצרת תמונה חדשה מיד. Higgsfield: הטייק הישן מסומן לתיקון והשוטים נשלחים להרצה במסלול של הפרויקט.
+ */
+export function regenerateFixedShots(ctx: Ctx, projectId: string, shotIds: string[], actor = ctx.config.ownerName) {
+  const p = getProject(ctx.db, projectId);
+  if (!p) throw new NotFoundError('פרויקט');
+  const { latest } = latestMedia(ctx, projectId);
+  const done: string[] = [];
+  let error = '';
+  const at = ctx.now().toISOString();
+  for (const id of shotIds) {
+    const shot = getShot(ctx.db, id);
+    const m = latest.get(`frame:${id}`);
+    if (!shot || !m || m.status === 'generating') continue;
+    const note = shot.revisionNote.trim() || 'השוט תוקן';
+    try {
+      regenerateItem(ctx, m.id, note, actor, { freshPrompt: true });
+    } catch (e) {
+      // KIE לא מחובר / חריגה מהתקציב — לא נוגעים בשוט הזה, ממשיכים לאחרים
+      error ||= e instanceof Error ? e.message : String(e);
+      continue;
+    }
+    const clip = latest.get(`clip:${id}`);
+    if (clip && (clip.status === 'ready' || clip.status === 'approved')) {
+      ctx.db
+        .prepare("UPDATE media SET status = 'rejected', note = ?, updated_at = ? WHERE id = ?")
+        .run('התמונה של השוט תוקנה — צריך קליפ חדש', at, clip.id);
+      ctx.db.prepare("UPDATE stage_gates SET approved_at = NULL, approved_by = NULL WHERE project_id = ? AND stage = 'animation'").run(projectId);
+    }
+    done.push(id);
+  }
+  if (!done.length || p.settings.generator !== 'higgsfield') return { count: done.length, dispatched: done.length > 0, error };
+  try {
+    dispatch(ctx, projectId, 'images', done, 1, 'השוטים תוקנו בסטורי בורד — צור תמונה חדשה מהפרומפט המתוקן');
+    return { count: done.length, dispatched: true, error };
+  } catch (e) {
+    // למשל הרצה אחרת של תמונות כבר בתור — הטייקים סומנו לתיקון ויילקחו בהרצה הבאה
+    return { count: done.length, dispatched: false, error: e instanceof Error ? e.message : String(e) };
+  }
 }
 
 /** "וריאציות": עוד כמה טייקים לאותו שוט, בלי לדחות את הקיים — ואז משווים ובוחרים */
