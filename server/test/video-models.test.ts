@@ -1,4 +1,4 @@
-import { ANIMATION_MODEL_OPTIONS, clipDuration, videoModel, videoModelForShot } from '@apos/shared';
+import { ANIMATION_MODEL_OPTIONS, clipDuration, isCodeMotionShot, videoModel, videoModelForShot } from '@apos/shared';
 import { describe, expect, it } from 'vitest';
 import { storyboardSystemPrompt } from '../src/providers/prompts.js';
 
@@ -24,9 +24,14 @@ describe('video models', () => {
     expect(clipDuration(videoModel('seedance-2'), 20)).toBe(15);
   });
 
-  it('every storyboard option except manual maps to its own model', () => {
-    const ids = ANIMATION_MODEL_OPTIONS.filter((o) => o !== 'ידני / אחר').map((o) => videoModelForShot(o, 'kling-3.0').id);
+  it('every storyboard option except manual and code motion maps to its own model', () => {
+    const ids = ANIMATION_MODEL_OPTIONS.filter((o) => o !== 'ידני / אחר' && o !== 'מושן גרפיק בקוד').map((o) => videoModelForShot(o, 'kling-3.0').id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('code motion shots never go to a video model queue', () => {
+    expect(isCodeMotionShot({ animationModel: 'מושן גרפיק בקוד' })).toBe(true);
+    expect(isCodeMotionShot({ imageModel: 'Nano Banana 2', animationModel: 'Kling 3.0' })).toBe(false);
   });
 
   it('storyboard prompt recommends only current models', () => {
