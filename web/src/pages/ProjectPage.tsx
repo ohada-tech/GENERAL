@@ -94,6 +94,9 @@ export function ProjectPage({ health }: { health: Health | null }) {
   const head = useRef<HTMLDivElement>(null);
   const sticky = useStickyBar(head, !!data);
 
+  // מעבר מפרויקט לפרויקט (פעמון, התראה, קישור): הקומפוננטה נשארת, ולרגע יש עדיין את הנתונים של הקודם.
+  // בלי הבדיקה הזו ההפניה לשלב הייתה מחזירה לפרויקט הקודם
+  if (data && data.project.id !== id) return <Loading />;
   if (loading && !data) return <Loading />;
   if (error && !data) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return null;
