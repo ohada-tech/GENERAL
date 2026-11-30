@@ -132,20 +132,14 @@ export function ColorPicker({ value, onChange }: { value: string; onChange: (hex
 /** ריבוע צבע שנפתח לבוחר צבע קטן */
 export function ColorField({ value, onChange, title }: { value: string; onChange: (hex: string) => void; title?: string }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const off = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    window.addEventListener('pointerdown', off);
-    return () => window.removeEventListener('pointerdown', off);
-  }, [open]);
   return (
-    <div className="pe-colorfield" ref={ref} title={title}>
+    <div className="pe-colorfield" title={title}>
       <button type="button" className="pe-swatch-btn" style={{ background: value }} onClick={() => setOpen((o) => !o)} aria-label={title ?? 'צבע'} />
+      {/* מחוץ לפאנל, כדי שבוחר הצבע לא ייחתך (Fill/Stroke ב-Properties, אפקטים) */}
       {open && (
-        <div className="pe-pop">
+        <Popover className="pe-pop" onClose={() => setOpen(false)}>
           <ColorPicker value={value} onChange={onChange} />
-        </div>
+        </Popover>
       )}
     </div>
   );
@@ -282,49 +276,62 @@ export function Ico({ n, size = 18 }: { n: string; size?: number }) {
 }
 
 /**
- * תפריט נפתח מעל כפתור, שמוצג מחוץ לפאנל (position: fixed בתוך .pe-app) — כך הוא לא נחתך בקצה הפאנל,
- * ונשאר כולו בתוך החלון: נפתח מעל הכפתור (או מתחתיו כשאין מקום), צמוד לצד שבו יש מקום.
+ * חלון קופץ ליד הכפתור שפתח אותו (תפריט, בוחר צבע), שמוצג מחוץ לפאנל (position: fixed בתוך .pe-app):
+ * כך הוא לא נחתך בקצה הפאנל, ונשאר כולו בתוך החלון — בצד שבו יש מקום.
  */
-export function DropMenu({ onClose, children, up = true }: { onClose: () => void; children: ReactNode; up?: boolean }) {
+export function Popover({ onClose, children, up = false, className }: { onClose: () => void; children: ReactNode; up?: boolean; className: string }) {
   const mark = useRef<HTMLSpanElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const [host, setHost] = useState<HTMLElement | null>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
   useLayoutEffect(() => {
     const anchor = mark.current?.parentElement;
-    if (!anchor) return;
-    setHost(anchor.closest('.pe-app') as HTMLElement | null ?? document.body);
+    if (anchor) setHost((anchor.closest('.pe-app') as HTMLElement | null) ?? document.body);
   }, []);
   useLayoutEffect(() => {
-    const anchor = mark.current?.parentElement, m = menu.current;
-    if (!anchor || !m) return;
-    const a = anchor.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight, vw = window.innerWidth, vh = window.innerHeight, g = 8;
-    // צמוד לקצה הימני של הכפתור, ואם אין מקום — לשמאלי; ובכל מקרה בתוך החלון
-    let left = a.right - w;
-    if (left < g) left = a.left;
-    left = Math.max(g, Math.min(left, vw - w - g));
-    let top = up ? a.top - h - 6 : a.bottom + 6;
-    if (top < g) top = a.bottom + 6;
-    if (top + h > vh - g) top = Math.max(g, a.top - h - 6);
-    setPos({ left, top });
+    const place = () => {
+      const anchor = mark.current?.parentElement, m = box.current;
+      if (!anchor || !m) return;
+      const a = anchor.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight, vw = window.innerWidth, vh = window.innerHeight, g = 8;
+      // צמוד לקצה הימני של הכפתור, ואם אין מקום — לשמאלי; ובכל מקרה בתוך החלון
+      let left = a.right - w;
+      if (left < g) left = a.left;
+      left = Math.max(g, Math.min(left, vw - w - g));
+      const above = a.top - h - 6, below = a.bottom + 6;
+      let top = up ? (above >= g ? above : below) : (below + h <= vh - g ? below : above);
+      top = Math.max(g, Math.min(top, vh - h - g));
+      setPos({ left, top });
+    };
+    place();
+    // הפאנל נגלל או החלון משנה גודל — החלון הקופץ זז עם הכפתור
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
   }, [host, up]);
   useEffect(() => {
     const off = (e: PointerEvent) => {
       const t = e.target as Node;
-      if (menu.current?.contains(t) || mark.current?.parentElement?.contains(t)) return;
-      onClose();
+      if (box.current?.contains(t) || mark.current?.parentElement?.contains(t)) return;
+      close.current();
     };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close.current(); } };
     window.addEventListener('pointerdown', off, true);
     window.addEventListener('keydown', esc, true);
     return () => { window.removeEventListener('pointerdown', off, true); window.removeEventListener('keydown', esc, true); };
-  }, [onClose]);
+  }, []);
   return (
     <span ref={mark} style={{ display: 'none' }}>
       {host && createPortal(
-        <div ref={menu} className="pe-dropmenu fixed" style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999 }}>{children}</div>,
+        <div ref={box} className={`${className} fixed`} style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999 }}>{children}</div>,
         host,
       )}
     </span>
   );
+}
+
+/** תפריט מעל כפתור בתחתית פאנל (Layer Style, שכבת התאמה, Paths) */
+export function DropMenu({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  return <Popover className="pe-dropmenu" up onClose={onClose}>{children}</Popover>;
 }

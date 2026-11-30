@@ -156,6 +156,8 @@
 .pe-swatch-btn { width: 26px; height: 22px; border: 0; box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), 0 0 0 1px rgba(0,0,0,.4), 0 1px 2px rgba(0,0,0,.3); border-radius: 6px; padding: 0; }
 .pe-pop { position: absolute; z-index: 120; top: 100%; inset-inline-start: 0; margin-top: 6px; background: var(--pe-glass-strong); -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8); border-radius: 14px; padding: 12px; box-shadow: var(--pe-hi), var(--pe-shadow-pop); animation: pe-pop-in 140ms var(--pe-ease); }
 .pe-options .pe-pop { position: fixed; top: 84px; inset-inline-start: auto; }
+/* Popover: בוחר צבע מחוץ לפאנל, במקום שחושב ליד הכפתור */
+.pe-pop.fixed { position: fixed; top: auto; inset-inline-start: auto; right: auto; margin-top: 0; z-index: 400; }
 .pe-link { background: none; border: 0; color: var(--pe-fg3); display: grid; place-items: center; border-radius: 6px; }
 .pe-link:hover { color: var(--pe-fg); }
 .pe-link.on { color: var(--pe-acc); }
@@ -273,8 +275,9 @@
 .pe-fgbg-mini .fg { left: 0; top: 0; z-index: 2; }
 .pe-fgbg-mini .bg { left: 12px; top: 13px; }
 .pe-fgbg-mini .on { box-shadow: 0 0 0 2px #fff, 0 0 0 4.5px var(--pe-acc), 0 2px 6px rgba(0,0,0,.4); }
-.pe-color-panel .pe-picker { width: 222px; }
-.pe-color-panel .pe-picker-sq { width: 188px; height: 120px; }
+/* בפאנל צר הבוחר מתכווץ לרוחב הפאנל — פס הגוון לא נחתך */
+.pe-color-panel .pe-picker { width: 100%; max-width: 222px; }
+.pe-color-panel .pe-picker-sq { flex: 1; min-width: 0; width: auto; height: 120px; }
 .pe-color-panel .pe-picker-hue { height: 120px; }
 
 .pe-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(22px, 1fr)); gap: 6px; direction: ltr; }
