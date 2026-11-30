@@ -1,0 +1,18 @@
+{
+  "id": "/photoedit",
+  "name": "PHOTOEDIT",
+  "short_name": "PHOTOEDIT",
+  "description": "עורך עיצובים בסגנון פוטושופ — AI Production AP",
+  "lang": "he",
+  "start_url": "/photoedit",
+  "scope": "/photoedit",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "background_color": "#111216",
+  "theme_color": "#111216",
+  "icons": [
+    { "src": "/icons/pe-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/pe-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/pe-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -16,6 +16,15 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png" />
     <script>
+      // PHOTOEDIT מותקן כאפליקציה נפרדת (אייקון וחלון משלו) — מחליפים את ה-manifest לפני שהדפדפן קורא אותו
+      if (location.pathname.indexOf('/photoedit') === 0) {
+        document.querySelector('link[rel="manifest"]').href = '/photoedit.webmanifest';
+        document.querySelector('link[rel="apple-touch-icon"]').href = '/icons/pe-apple-touch.png';
+        document.querySelector('meta[name="apple-mobile-web-app-title"]').content = 'PHOTOEDIT';
+        document.querySelectorAll('link[rel="icon"]').forEach(function (l) { l.href = '/icons/pe-192.png'; l.removeAttribute('sizes'); });
+      }
+    </script>
+    <script>
       // מחיל את ערכת הצבעים השמורה לפני הציור הראשון — בלי הבזק של ערכה שגויה
       try {
         // ברירת מחדל: אוטומטי לפי השעה — כהה מ-20:00 עד 07:00 (כמו lib/theme.ts)

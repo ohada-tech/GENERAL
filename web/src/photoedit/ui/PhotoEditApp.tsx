@@ -2,6 +2,7 @@
  * PHOTOEDIT — מסך העורך המלא בתוך AI Production AP (נתיב /photoedit).
  * ?project=<id> מקשר מסמכים חדשים לפרויקט ומציג את התמונות שלו; ?doc=<id> פותח מסמך שמור; ?image=<url> פותח תמונה כמסמך.
  */
+import { canPromptInstall, isInstalledApp, onInstallChange, promptInstall } from '../../lib/install';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ADJUSTMENTS, FILTERS } from '../adjust';
@@ -298,10 +299,19 @@ function MenuBar({ ed, projectId, projectName }: { ed: Editor; projectId: string
         {projectName && <Link to={`/projects/${projectId}`} className="pe-proj-chip" title="חזרה לפרויקט">↩ {projectName}</Link>}
         {st && <span className={`pe-save-state ${st.saveError ? 'err' : ''}`}>{st.saving ? 'שומר…' : st.saveError ? 'השמירה נכשלה' : ed.isDirty(st) ? (st.doc.serverId ? 'שינויים לא שמורים' : 'לא נשמר עדיין · Ctrl+S') : 'נשמר בענן ✓'}</span>}
         {ed.cloudOk === false && <span className="pe-save-state err" title="אין חיבור לשרת המערכת — העבודה נשמרת רק בדפדפן">מצב מקומי</span>}
+        <InstallPE />
         <button type="button" className="pe-small-btn" title="מסך מלא (F)" onClick={() => ed.toggleFullscreen()}>⛶</button>
       </div>
     </div>
   );
+}
+
+/** התקנת PHOTOEDIT כאפליקציה נפרדת (חלון ואייקון משלו). מופיע רק כשהדפדפן מאפשר התקנה */
+function InstallPE() {
+  const [, force] = useState(0);
+  useEffect(() => onInstallChange(() => force((n) => n + 1)), []);
+  if (isInstalledApp() || !canPromptInstall()) return null;
+  return <button type="button" className="pe-small-btn" dir="rtl" title="התקנת PHOTOEDIT כאפליקציה במחשב" onClick={() => void promptInstall()}>⬇ התקנה</button>;
 }
 
 /* ======================= סרגל כלים ======================= */
