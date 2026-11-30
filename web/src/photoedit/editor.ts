@@ -62,7 +62,7 @@ export interface ToolOpts {
   lasso: { mode: 'free' | 'poly' | 'magnetic'; feather: number; width: number; contrast: number; frequency: number };
   wand: { mode: 'wand' | 'quick'; tolerance: number; contiguous: boolean; allLayers: boolean };
   quick: { size: number; mode: 'new' | 'add' | 'sub'; allLayers: boolean; autoEnhance: boolean };
-  gradient: { mode: 'gradient' | 'bucket'; type: 'linear' | 'radial'; reverse: boolean; opacity: number; tolerance: number; contiguous: boolean };
+  gradient: { mode: 'gradient' | 'bucket'; type: 'linear' | 'radial'; reverse: boolean; /** fgbg = קדמי→רקע, fgclear = קדמי→שקוף (כמו הפריסט של פוטושופ) */ preset: 'fgbg' | 'fgclear'; opacity: number; tolerance: number; contiguous: boolean };
   shape: { kind: ShapeKind; fill: Fill; strokeOn: boolean; strokeColor: string; strokeWidth: number; radius: number; sides: number };
   text: TextStyle;
   move: { autoSelect: boolean; showTransform: boolean; autoGroup: boolean };
@@ -90,7 +90,7 @@ export class Editor {
     lasso: { mode: 'free', feather: 0, width: 10, contrast: 10, frequency: 57 },
     wand: { mode: 'wand', tolerance: 32, contiguous: true, allLayers: true },
     quick: { size: 30, mode: 'new', allLayers: true, autoEnhance: true },
-    gradient: { mode: 'gradient', type: 'linear', reverse: false, opacity: 1, tolerance: 32, contiguous: true },
+    gradient: { mode: 'gradient', type: 'linear', reverse: false, preset: 'fgbg', opacity: 1, tolerance: 32, contiguous: true },
     shape: { kind: 'rect', fill: { type: 'solid', color: '#ff3b30', color2: '#ffcc00', angle: 90 }, strokeOn: false, strokeColor: '#000000', strokeWidth: 4, radius: 0, sides: 5 },
     text: defaultTextStyle(),
     move: { autoSelect: true, showTransform: true, autoGroup: false },

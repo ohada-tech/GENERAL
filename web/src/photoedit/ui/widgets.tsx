@@ -1,5 +1,6 @@
 /** רכיבי ממשק קטנים: שדה מספר עם גרירה על התווית (כמו בפוטושופ), סליידר, בוחר צבע HSB, אייקונים. */
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { Editor } from '../editor';
 import { clamp, hexToRgb, hsvToRgb, rgbToHex, rgbToHsv } from '../model';
 
@@ -277,5 +278,53 @@ export function Ico({ n, size = 18 }: { n: string; size?: number }) {
     <svg width={size} height={size} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: 'block', flex: 'none' }}>
       {P[n] ?? null}
     </svg>
+  );
+}
+
+/**
+ * תפריט נפתח מעל כפתור, שמוצג מחוץ לפאנל (position: fixed בתוך .pe-app) — כך הוא לא נחתך בקצה הפאנל,
+ * ונשאר כולו בתוך החלון: נפתח מעל הכפתור (או מתחתיו כשאין מקום), צמוד לצד שבו יש מקום.
+ */
+export function DropMenu({ onClose, children, up = true }: { onClose: () => void; children: ReactNode; up?: boolean }) {
+  const mark = useRef<HTMLSpanElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const anchor = mark.current?.parentElement;
+    if (!anchor) return;
+    setHost(anchor.closest('.pe-app') as HTMLElement | null ?? document.body);
+  }, []);
+  useLayoutEffect(() => {
+    const anchor = mark.current?.parentElement, m = menu.current;
+    if (!anchor || !m) return;
+    const a = anchor.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight, vw = window.innerWidth, vh = window.innerHeight, g = 8;
+    // צמוד לקצה הימני של הכפתור, ואם אין מקום — לשמאלי; ובכל מקרה בתוך החלון
+    let left = a.right - w;
+    if (left < g) left = a.left;
+    left = Math.max(g, Math.min(left, vw - w - g));
+    let top = up ? a.top - h - 6 : a.bottom + 6;
+    if (top < g) top = a.bottom + 6;
+    if (top + h > vh - g) top = Math.max(g, a.top - h - 6);
+    setPos({ left, top });
+  }, [host, up]);
+  useEffect(() => {
+    const off = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (menu.current?.contains(t) || mark.current?.parentElement?.contains(t)) return;
+      onClose();
+    };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('pointerdown', off, true);
+    window.addEventListener('keydown', esc, true);
+    return () => { window.removeEventListener('pointerdown', off, true); window.removeEventListener('keydown', esc, true); };
+  }, [onClose]);
+  return (
+    <span ref={mark} style={{ display: 'none' }}>
+      {host && createPortal(
+        <div ref={menu} className="pe-dropmenu fixed" style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999 }}>{children}</div>,
+        host,
+      )}
+    </span>
   );
 }

@@ -10,7 +10,7 @@ import { Editor } from '../editor';
 import { loadGoogleFonts } from '../fonts';
 import { cloud, recovery, deserialize, type CloudDoc, type RecoveryEntry } from '../io';
 import { pretty } from '../shortcuts';
-import { pointerDown, pointerMove, pointerUp, TOOLS, type PtrEvt, type ToolId } from '../tools';
+import { gradStops, pointerDown, pointerMove, pointerUp, TOOLS, type PtrEvt, type ToolId } from '../tools';
 import { Dialogs, PRESETS, ProjectImages, useCloudDocs } from './dialogs';
 import { AdjustmentsPanel, AlignPanel, CharacterPanel, ColorPanel, FontSelect, HistoryPanel, LayersPanel, ParagraphPanel, PropertiesPanel, SwatchesPanel, TransformPanel, applyTextStyle } from './panels';
 import { Check, ColorField, Ico, Num, Seg, useEditor } from './widgets';
@@ -533,7 +533,8 @@ function OptionsBar({ ed }: { ed: Editor }) {
         <Seg value={g.mode} onChange={(v) => { g.mode = v; up(); }} options={[['gradient', 'Gradient'], ['bucket', 'Paint Bucket']]} />
         {g.mode === 'gradient' ? (
           <>
-            <span className="pe-gradbar" style={{ background: `linear-gradient(90deg, ${g.reverse ? ed.bg : ed.fg}, ${g.reverse ? ed.fg : ed.bg})` }} title="מהצבע הקדמי לצבע הרקע" />
+            <span className="pe-gradbar" style={{ background: `linear-gradient(90deg, ${gradStops(ed)[g.reverse ? 1 : 0]}, ${gradStops(ed)[g.reverse ? 0 : 1]}), repeating-conic-gradient(#888 0 25%, #ccc 0 50%) 0 0 / 8px 8px` }} title={g.preset === 'fgclear' ? 'מהצבע הקדמי לשקוף' : 'מהצבע הקדמי לצבע הרקע'} />
+            <Seg value={g.preset} onChange={(v) => { g.preset = v; up(); }} options={[['fgbg', 'FG → BG'], ['fgclear', 'FG → שקוף']]} />
             <Seg value={g.type} onChange={(v) => { g.type = v; up(); }} options={[['linear', 'Linear'], ['radial', 'Radial']]} />
             <Check label="Reverse" checked={g.reverse} onChange={(v) => { g.reverse = v; up(); }} />
           </>
@@ -605,6 +606,7 @@ function Viewport({ ed }: { ed: Editor }) {
   const ry = useRef<HTMLCanvasElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
+  const lastClick = useRef<{ t: number; x: number; y: number; n: number; b: number } | null>(null);
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
   const [dropping, setDropping] = useState(false);
 
@@ -685,7 +687,11 @@ function Viewport({ ed }: { ed: Editor }) {
             setCtx(null);
             (e.target as HTMLElement).setPointerCapture(e.pointerId);
             pressed.current = true;
-            pointerDown(ed, evt(e));
+            // ב-pointerdown הדפדפן תמיד מוסר detail=0 — סופרים לחיצות בעצמנו (דאבל-קליק: Crop, לאסו פוליגוני, עריכת טקסט)
+            const now = performance.now(), lc = lastClick.current;
+            const n = lc && now - lc.t < 500 && Math.abs(e.clientX - lc.x) < 6 && Math.abs(e.clientY - lc.y) < 6 && e.button === lc.b ? lc.n + 1 : 1;
+            lastClick.current = { t: now, x: e.clientX, y: e.clientY, n, b: e.button };
+            pointerDown(ed, { ...evt(e), clicks: n });
           }}
           onPointerMove={(e) => { const ev = evt(e); pointerMove(ed, ev, pressed.current); if (!pressed.current) setCursor(ev); ed.redraw(false); }}
           onPointerUp={(e) => { if (!pressed.current) return; pressed.current = false; pointerUp(ed, evt(e)); setCursor(evt(e)); const ta = ed.textArea; if (ta) setTimeout(() => ta.focus(), 0); }}
@@ -697,7 +703,14 @@ function Viewport({ ed }: { ed: Editor }) {
         {dropping && <div className="pe-drop-hint">שחרר כדי להוסיף כשכבה</div>}
       </div>
       {ctx && (
-        <div className="pe-context" style={{ left: ctx.x, top: ctx.y }} onPointerLeave={() => setCtx(null)}>
+        <div className="pe-context" style={{ left: ctx.x, top: ctx.y }} onPointerLeave={() => setCtx(null)}
+          ref={(el) => {
+            // תפריט ליד קצה המסך נפתח לכיוון שיש בו מקום, ולא נחתך
+            if (!el) return;
+            const r = el.getBoundingClientRect(), g = 8;
+            if (r.right > window.innerWidth - g) el.style.left = `${Math.max(g, ctx.x - r.width)}px`;
+            if (r.bottom > window.innerHeight - g) el.style.top = `${Math.max(g, Math.min(ctx.y - r.height, window.innerHeight - r.height - g))}px`;
+          }}>
           <MenuList ed={ed} close={() => setCtx(null)} items={ft ? [
             { label: 'היפוך אופקי', en: 'Flip Horizontal', act: () => ed.flip(true) },
             { label: 'היפוך אנכי', en: 'Flip Vertical', act: () => ed.flip(false) },

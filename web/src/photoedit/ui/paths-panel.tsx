@@ -10,7 +10,7 @@ import { mapSubs, toSvgD } from '../paths';
 import {
   currentTarget, docSubs, loadPathAsSelection, pathsOf, renamePath, resolveTarget, savePath, setActivePath, type Target,
 } from '../path-doc';
-import { Ico, Num, Seg, useEditor } from './widgets';
+import { DropMenu, Ico, Num, Seg, useEditor } from './widgets';
 
 function PathThumb({ subs, w, h }: { subs: SubPath[]; w: number; h: number }) {
   const W = 40, H = 30;
@@ -89,7 +89,7 @@ export function PathsPanel({ ed }: { ed: Editor }) {
         <div className="pe-menu-anchor">
           <button type="button" title="תפריט Paths" onClick={() => setMenu(!menu)}><Ico n="pathMenu" /></button>
           {menu && (
-            <div className="pe-dropmenu up" onMouseLeave={() => setMenu(false)}>
+            <DropMenu onClose={() => setMenu(false)}>
               {([
                 ['Save Path · שמירת נתיב', 'path.save', !cur || (cur.kind === 'path' && !cur.path!.work)],
                 ['Duplicate Path · שכפול נתיב', 'path.save', !cur || (cur.kind === 'path' && !!cur.path!.work)],
@@ -104,7 +104,7 @@ export function PathsPanel({ ed }: { ed: Editor }) {
               ] as Array<[string, string, boolean]>).map(([label, cmd, dis]) => (
                 <button key={label} type="button" disabled={dis} onClick={() => { setMenu(false); ed.run(cmd); }}>{label}</button>
               ))}
-            </div>
+            </DropMenu>
           )}
         </div>
         <button type="button" title="Fill path with foreground color · מילוי הנתיב בצבע הקדמי" disabled={!cur} onClick={() => ed.run('path.fill')}><Ico n="fillPath" /></button>

@@ -162,6 +162,11 @@ const MoveTool: Tool = {
   },
   down(ed, e) {
     const d = ed.doc!;
+    // כמו בפוטושופ: דאבל-קליק על שכבת טקסט עם כלי ההזזה פותח אותה לעריכה
+    if (e.clicks >= 2 && !ed.live.freeTransform && !ed.live.textEdit) {
+      const t = ed.textAt(e.doc);
+      if (t && !t.locked) { ed.beginTextEdit(t, false); return; }
+    }
     const h = hitHandle(ed, e.screen);
     if (h) {
       // Ctrl+גרירה / מצב Edit > Transform: הפינות זזות בנפרד (שכבה אחת)
@@ -1089,8 +1094,9 @@ const GradientTool: Tool = {
     if (!l && !ed.st!.qmask) return;
     const c = newCanvas(d.width, d.height), x = c.getContext('2d')!;
     const g = o.type === 'linear' ? x.createLinearGradient(line.a.x, line.a.y, line.b.x, line.b.y) : x.createRadialGradient(line.a.x, line.a.y, 0, line.a.x, line.a.y, dist(line.a, line.b));
-    g.addColorStop(0, o.reverse ? ed.bg : ed.fg);
-    g.addColorStop(1, o.reverse ? ed.fg : ed.bg);
+    const [c0, c1] = gradStops(ed);
+    g.addColorStop(0, o.reverse ? c1 : c0);
+    g.addColorStop(1, o.reverse ? c0 : c1);
     x.globalAlpha = o.opacity;
     x.fillStyle = g;
     x.fillRect(0, 0, d.width, d.height);
@@ -1108,6 +1114,13 @@ const GradientTool: Tool = {
     handleDot(x, a, 6); handleDot(x, b, 6);
   },
 };
+
+/** צבעי הקצוות של מעבר הצבע לפי הפריסט: קדמי→רקע, או קדמי→שקוף (אותו צבע באלפא 0, בלי שוליים אפורים) */
+export function gradStops(ed: Editor): [string, string] {
+  const o = ed.opts.gradient;
+  if (o.preset === 'fgclear') { const [r, g, b] = hexToRgb(ed.fg); return [ed.fg, `rgba(${r},${g},${b},0)`]; }
+  return [ed.fg, ed.bg];
+}
 
 /* ======================= Text ======================= */
 

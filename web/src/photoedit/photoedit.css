@@ -227,8 +227,9 @@
 .pe-stage { position: relative; min-height: 0; grid-row: 2; }
 .pe-tabs { grid-row: 1; }
 
-.pe-viewport { position: absolute; inset: 0; display: grid; grid-template-columns: 0 1fr; grid-template-rows: 0 1fr; }
-.pe-viewport.rulers { grid-template-columns: 18px 1fr; grid-template-rows: 18px 1fr; }
+/* minmax(0,1fr): בלי זה הקנבס של הסרגל האנכי מגדיל את השורה בכל ציור, והקנבס גדל לעשרות אלפי פיקסלים (HOLLO 29.11) */
+.pe-viewport { position: absolute; inset: 0; display: grid; grid-template-columns: 0 minmax(0, 1fr); grid-template-rows: 0 minmax(0, 1fr); }
+.pe-viewport.rulers { grid-template-columns: 18px minmax(0, 1fr); grid-template-rows: 18px minmax(0, 1fr); }
 .pe-viewport:not(.rulers) .pe-ruler-x, .pe-viewport:not(.rulers) .pe-ruler-y, .pe-viewport:not(.rulers) .pe-ruler-corner { display: none; }
 .pe-ruler-corner { background: #17181d; box-shadow: inset -1px -1px 0 rgba(255,255,255,.06); }
 .pe-ruler-x { width: 100%; height: 18px; box-shadow: 0 1px 0 rgba(255,255,255,.06); cursor: row-resize; }
@@ -325,6 +326,8 @@
 .pe-menu-anchor { position: relative; }
 .pe-dropmenu { position: absolute; z-index: 120; right: 0; min-width: 240px; background: var(--pe-glass-strong); -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8); border-radius: 12px; padding: 5px; box-shadow: var(--pe-hi), var(--pe-shadow-pop); animation: pe-pop-in 140ms var(--pe-ease); }
 .pe-dropmenu.up { bottom: 100%; margin-bottom: 6px; }
+/* DropMenu: מחוץ לפאנל, כדי שלא ייחתך בקצה שלו */
+.pe-dropmenu.fixed { position: fixed; right: auto; z-index: 400; max-height: calc(100vh - 16px); overflow-y: auto; }
 .pe-dropmenu button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 5px 9px; border-radius: 6px; }
 .pe-app .pe-dropmenu button:active { transform: none; }
 .pe-dropmenu button:hover { background: var(--pe-acc); color: #fff; }

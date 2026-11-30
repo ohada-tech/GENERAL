@@ -10,7 +10,7 @@ import { drawThumb, layerBounds, localBox } from '../render';
 import { layoutText } from '../text';
 import { maskToSelection, moveMask, setMaskProp, toggleMaskView } from '../select-cmds';
 import { historySource, setHistorySource } from '../tools-paint';
-import { Check, ColorField, ColorPicker, Ico, Num, Seg, Slider, useEditor } from './widgets';
+import { Check, ColorField, ColorPicker, DropMenu, Ico, Num, Seg, Slider, useEditor } from './widgets';
 import { ArtboardProps } from './artboard-ui';
 import { isArtboard } from '../artboards';
 import { setActivePath } from '../path-doc';
@@ -109,7 +109,14 @@ export function LayersPanel({ ed }: { ed: Editor }) {
               setDrop(null);
             }}
             onClick={(e) => onRowClick(e, l)}
-            onDoubleClick={() => setRenaming(l.id)}
+            onDoubleClick={(e) => {
+              // כמו בפוטושופ: דאבל-קליק על התמונה הממוזערת של טקסט = עריכת הטקסט; של שכבת התאמה = ההגדרות שלה; על השם = שינוי שם
+              if ((e.target as HTMLElement).closest('.pe-thumb')) {
+                if (l.type === 'text' && !l.locked) { ed.selectLayer(l.id); ed.beginTextEdit(l, false); return; }
+                if (l.type === 'adjust') { ed.selectLayer(l.id); ed.openPanel('Properties'); return; }
+              }
+              setRenaming(l.id);
+            }}
           >
             <button type="button" className={`pe-eye ${l.visible ? '' : 'off'}`} title="הצג/הסתר (Alt+לחיצה = רק השכבה הזו)"
               onClick={(e) => {
@@ -172,24 +179,24 @@ export function LayersPanel({ ed }: { ed: Editor }) {
         <div className="pe-menu-anchor">
           <button type="button" title="Layer Style" onClick={() => setMenu(menu === 'fx' ? null : 'fx')} disabled={!a || a.type === 'adjust'}><Ico n="fx" /></button>
           {menu === 'fx' && a && (
-            <div className="pe-dropmenu up" onMouseLeave={() => setMenu(null)}>
+            <DropMenu onClose={() => setMenu(null)}>
               {(['shadow', 'stroke', 'glow', 'overlay'] as const).map((k) => (
                 <button key={k} type="button" onClick={() => { a.fx[k].on = true; touch(a); ed.commit('Layer Style'); setMenu(null); ed.openPanel('Properties'); }}>
                   {{ shadow: 'Drop Shadow · צל', stroke: 'Stroke · קו מתאר', glow: 'Outer Glow · זוהר', overlay: 'Color Overlay · שכבת צבע' }[k]}
                 </button>
               ))}
-            </div>
+            </DropMenu>
           )}
         </div>
         <button type="button" title="הוספת מסכה — עם בחירה: מהבחירה (Alt = מסתירה את הבחירה) · בלי בחירה: חושפת הכול (Alt = מסתירה הכול)" onClick={(e) => ed.run(st.doc.selection ? (e.altKey ? 'layer.maskHideSel' : 'layer.maskRevealSel') : (e.altKey ? 'layer.maskHideAll' : 'layer.maskRevealAll'))} disabled={!a}><Ico n="mask" /></button>
         <div className="pe-menu-anchor">
           <button type="button" title="שכבת התאמה חדשה" onClick={() => setMenu(menu === 'adjust' ? null : 'adjust')}><Ico n="adjust" /></button>
           {menu === 'adjust' && (
-            <div className="pe-dropmenu up" onMouseLeave={() => setMenu(null)}>
+            <DropMenu onClose={() => setMenu(null)}>
               {ADJUSTMENTS.map((d) => (
                 <button key={d.kind} type="button" onClick={() => { ed.addAdjustLayer(d.kind); setMenu(null); ed.openPanel('Properties'); }}>{d.en} · {d.name}</button>
               ))}
-            </div>
+            </DropMenu>
           )}
         </div>
         <button type="button" title="קבוצה חדשה (Ctrl+G)" onClick={() => { if (ed.topSelected().length) ed.run('layer.group'); else { ed.insert(makeGroup([], 'קבוצה')); ed.commit('קבוצה חדשה'); } }}><Ico n="folder" /></button>
