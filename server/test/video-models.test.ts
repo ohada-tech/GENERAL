@@ -17,6 +17,7 @@ describe('video models', () => {
     // Seedance 2.5 / Draft: storyboard options; automated runs use Seedance 2.0 until their IDs are verified
     expect(videoModelForShot('Seedance 2.5', 'kling-3.0').id).toBe('seedance-2');
     expect(videoModelForShot('Seedance 2.5 Draft', 'kling-3.0').id).toBe('seedance-2');
+    expect(videoModelForShot('Kling 4', 'kling-3.0').id).toBe('kling-3.0');
     expect(videoModelForShot('Hailuo 2.3', 'kling-2.6').id).toBe('kling-3.0');
     expect(videoModel('hailuo-2.3').id).toBe('kling-3.0');
   });
@@ -28,8 +29,8 @@ describe('video models', () => {
   });
 
   it('every storyboard option except manual and code motion maps to its own model', () => {
-    // Seedance 2.5 (+ Draft) deliberately share Seedance 2.0 in automated runs until their model IDs are verified
-    const ids = ANIMATION_MODEL_OPTIONS.filter((o) => o !== 'ידני / אחר' && o !== 'מושן גרפיק בקוד' && !/seedance 2\.5/i.test(o)).map((o) => videoModelForShot(o, 'kling-3.0').id);
+    // Kling 4 and Seedance 2.5 (+ Draft) deliberately share Kling 3.0 / Seedance 2.0 in automated runs until their model IDs are verified
+    const ids = ANIMATION_MODEL_OPTIONS.filter((o) => o !== 'ידני / אחר' && o !== 'מושן גרפיק בקוד' && !/seedance 2\.5|kling 4/i.test(o)).map((o) => videoModelForShot(o, 'kling-3.0').id);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
