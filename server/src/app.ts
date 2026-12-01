@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
@@ -11,6 +13,17 @@ import { REPO_ROOT } from './config.js';
 import { GateError, type Ctx } from './context.js';
 import { registerAuth } from './auth.js';
 import { tidyAttention } from './services/attention.js';
+
+/** מה-boot-log שה-index כותב: כמה הפעלות ב-24 שעות, האחרונות, והקריסה האחרונה */
+function bootInfo(dataDir: string) {
+  try {
+    const b = JSON.parse(readFileSync(join(dataDir, 'boot-log.json'), 'utf8')) as { boots: string[]; crashes: Array<{ at: string; error: string }> };
+    const day = Date.now() - 86_400_000;
+    return { boots24h: b.boots.filter((t) => Date.parse(t) > day).length, lastBoots: b.boots.slice(-5), lastCrash: b.crashes.at(-1) ?? null };
+  } catch {
+    return null;
+  }
+}
 
 export async function buildApp(ctx: Ctx, opts: { logger?: boolean; serveWeb?: boolean } = {}) {
   const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 5 * 1024 * 1024 });
@@ -42,7 +55,10 @@ export async function buildApp(ctx: Ctx, opts: { logger?: boolean; serveWeb?: bo
   });
 
   // בדיקת חיים לשרת הענן (ללא נתונים, ללא התחברות)
-  app.get('/healthz', async () => ({ ok: true }));
+  // uptime ו-rss: לזהות קריסות/הפעלות חוזרות וזיכרון שנגמר בלי גישה ללוגים
+  app.get('/healthz', async () => ({ ok: true, up: Math.round(process.uptime()), rssMb: Math.round(process.memoryUsage().rss / 1048576), heapMb: Math.round(process.memoryUsage().heapUsed / 1048576), boots24h: bootInfo(ctx.config.dataDir)?.boots24h ?? null, lastCrashAt: bootInfo(ctx.config.dataDir)?.lastCrash?.at ?? null }));
+  // הפירוט המלא (כולל טקסט השגיאה) רק אחרי התחברות
+  app.get('/api/admin/boot', async () => bootInfo(ctx.config.dataDir));
   registerAuth(app, ctx.config);
   await registerRoutes(app, ctx);
   registerServerOnlyRoutes(app, ctx);

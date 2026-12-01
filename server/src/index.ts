@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { loadBridgeMode } from './services/bridge.js';
 import { buildApp } from './app.js';
@@ -19,6 +20,37 @@ if (!localOnly && !config.auth.password) {
   console.error('  Set APP_PASSWORD in the environment and restart.\n');
   process.exit(1);
 }
+// קופסה שחורה: כל הפעלה וכל קריסה נרשמות בדיסק (/data/boot-log.json) ומוצגות ב-/healthz — בלי צורך בלוגים של Render
+const bootLog = path.join(config.dataDir, 'boot-log.json');
+const readBoot = (): { boots: string[]; crashes: Array<{ at: string; error: string }> } => {
+  try {
+    return JSON.parse(fs.readFileSync(bootLog, 'utf8'));
+  } catch {
+    return { boots: [], crashes: [] };
+  }
+};
+const writeBoot = (b: ReturnType<typeof readBoot>) => {
+  try {
+    fs.writeFileSync(bootLog, JSON.stringify({ boots: b.boots.slice(-30), crashes: b.crashes.slice(-10) }));
+  } catch {}
+};
+{
+  const b = readBoot();
+  b.boots.push(new Date().toISOString());
+  writeBoot(b);
+}
+const recordCrash = (kind: string, err: unknown) => {
+  const b = readBoot();
+  b.crashes.push({ at: new Date().toISOString(), error: `${kind}: ${err instanceof Error ? `${err.message}
+${err.stack ?? ''}` : String(err)}`.slice(0, 2000) });
+  writeBoot(b);
+  console.error('[fatal]', kind, err);
+};
+process.on('uncaughtException', (err) => {
+  recordCrash('uncaughtException', err);
+  process.exit(1);
+});
+process.on('unhandledRejection', (err) => recordCrash('unhandledRejection', err));
 loadSecrets(config);
 const db = openDb(path.join(config.dataDir, 'production.db'));
 const ctx: Ctx = { db, config, providers: createProviders(config), now: () => new Date() };
