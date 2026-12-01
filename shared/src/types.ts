@@ -217,6 +217,8 @@ export interface StageState {
   detail: string;
   milestones: Milestone[];
   blockedReason: string | null;
+  /** יש כבר תוצרים בשלב (תמונות/קליפים שנוצרו) גם אם הסטטוס עוד "לא התחיל" כי שלב קודם לא אושר */
+  worked?: boolean;
 }
 
 export interface ActionItem {

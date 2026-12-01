@@ -120,10 +120,11 @@ function ShareLine({ share, waiting, nudge: canNudge, onNudge }: { share: NonNul
 }
 
 function Track({ p }: { p: ProjectSummary }) {
+  const here = resumeStage(p.state.stages);
   return (
-    <div className="t-track" aria-label={`שלב ${STAGE_BY_KEY[p.state.currentStage].number} מתוך 9`}>
+    <div className="t-track" aria-label={`שלב ${STAGE_BY_KEY[here].number} מתוך 9`}>
       {p.state.stages.map((s) => (
-        <i key={s.key} title={STAGE_BY_KEY[s.key].label} className={s.status === 'completed' ? 'on' : s.key === p.state.currentStage ? 'now' : ''} />
+        <i key={s.key} title={STAGE_BY_KEY[s.key].label} className={s.status === 'completed' ? 'on' : s.key === here ? 'now' : ''} />
       ))}
     </div>
   );

@@ -2,7 +2,7 @@
  * ראש עמוד הפרויקט (AP 1.0): כרטיס עם תמונת השער, השם, הסטטוס, טבעת התקדמות
  * וכפתור אחד גדול לפעולה הבאה — ומסילת שלבים אחת בצד במקום פס שלבים + באנר + לשוניות.
  */
-import { STAGE_BY_KEY, STATUS_LABELS, type ProjectState, type StageKey } from '@apos/shared';
+import { resumeStage, STAGE_BY_KEY, STATUS_LABELS, type ProjectState, type StageKey } from '@apos/shared';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { assetUrl } from '../lib/api';
@@ -139,7 +139,7 @@ export function StageRail({
           const def = STAGE_BY_KEY[s.key];
           const to = stageTab[s.key] ?? 'overview';
           const here = tab === to;
-          const now = s.key === state.currentStage;
+          const now = s.key === resumeStage(state.stages);
           return (
             <li key={s.key}>
               <Link

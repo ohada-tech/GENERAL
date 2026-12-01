@@ -16,6 +16,12 @@ describe('resumeStage — opening a project lands where it stopped', () => {
   it('last started stage completed → the next one', () => {
     expect(resumeStage(mk({ brief: 'completed', script: 'completed', storyboard: 'completed', references: 'completed' }))).toBe('images');
   });
+  it('clips already made while images are not approved → animation, not the storyboard', () => {
+    const st = mk({ brief: 'completed', script: 'completed', storyboard: 'completed', references: 'completed' }).map((s) =>
+      s.key === 'animation' ? { ...s, worked: true } : s,
+    );
+    expect(resumeStage(st)).toBe('animation');
+  });
   it('everything done except an earlier stage → the furthest stage', () => {
     const all = Object.fromEntries(STAGE_KEYS.map((k) => [k, 'completed']));
     expect(resumeStage(mk({ ...all, script: 'waiting_internal' }))).toBe('delivery');

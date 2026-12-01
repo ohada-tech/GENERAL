@@ -159,10 +159,11 @@ export type PipelineState = 'active' | 'paused' | 'stopped';
  * אלא הנקודה הכי רחוקה שהעבודה הגיעה אליה: השלב האחרון שהתחיל.
  * אם הוא כבר הושלם — השלב שאחריו (שם זה מחכה עכשיו).
  */
-export function resumeStage(stages: Array<{ key: StageKey; status: string }>): StageKey {
+export function resumeStage(stages: Array<{ key: StageKey; status: string; worked?: boolean }>): StageKey {
   let last = -1;
   stages.forEach((s, i) => {
-    if (s.status !== 'not_started') last = i;
+    // worked: כבר יש תוצרים בשלב (למשל קליפים) גם כשהסטטוס "לא התחיל" כי שלב קודם לא אושר
+    if (s.status !== 'not_started' || s.worked) last = i;
   });
   if (last === -1) return stages[0]?.key ?? 'brief';
   if (stages[last].status === 'completed' && last + 1 < stages.length) return stages[last + 1].key;

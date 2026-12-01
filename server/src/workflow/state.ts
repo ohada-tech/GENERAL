@@ -305,6 +305,8 @@ export function computeProjectState(input: StateInput): ProjectState {
           tab: 'production',
         });
       }
+      // יש כבר תוצרים בשלב — הפרויקט נפתח כאן גם אם השלב הקודם עוד לא אושר
+      if (created > 0) stages[key].worked = true;
       prevDone = ps.approved;
     }
     if (!prod) {
