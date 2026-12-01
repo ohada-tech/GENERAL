@@ -316,7 +316,7 @@ function StageCard(props: {
       : ` ← יתחיל ${TITLE[next.stage].title}${next.fullEstimate.usd > 0 ? ` (~${usd(next.fullEstimate.usd)})` : ''}`;
 
   return (
-    <section className={`card prod-stage ${approved ? 'prod-done' : ''}`}>
+    <section id={`stage-${v.stage}`} className={`card prod-stage ${approved ? 'prod-done' : ''}`}>
       <div className="row between wrap gap-s">
         <div>
           <h2>

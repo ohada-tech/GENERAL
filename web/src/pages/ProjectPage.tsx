@@ -10,7 +10,7 @@ import {
   type StageKey,
 } from '@apos/shared';
 import { useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { Health } from '../App';
 import { ProjectHero, StageRail } from '../components/ProjectHero';
 import { ProjectTimerButton } from '../components/TimerWidget';
@@ -84,6 +84,8 @@ const STAGE_TAB: Partial<Record<StageKey, string>> = {
   editing: 'production',
   delivery: 'production',
 };
+/** שלבים שמוצגים ככרטיס (id="stage-<key>") באמצע לשונית משותפת */
+const SCROLL_STAGES = new Set<StageKey>(['images', 'animation', 'audio', 'editing', 'delivery']);
 
 export function ProjectPage({ health }: { health: Health | null }) {
   const { id, tab: tabParam } = useParams();
@@ -94,6 +96,28 @@ export function ProjectPage({ health }: { health: Health | null }) {
   const [confirmStop, setConfirmStop] = useState(false);
   const head = useRef<HTMLDivElement>(null);
   const sticky = useStickyBar(head, !!data);
+  // ?at=<שלב>: אחרי הפתיחה גוללים לכרטיס של השלב שבו הפרויקט עומד (הנפשה / סאונד / עריכה / מסירה / תמונות),
+  // כי כמה שלבים חולקים לשונית אחת. גוללים פעם אחת ומורידים את הפרמטר, כדי שהרענון לא יקפיץ שוב.
+  const [search, setSearch] = useSearchParams();
+  const at = search.get('at');
+  useEffect(() => {
+    if (!at) return;
+    let tries = 0;
+    const t = setInterval(() => {
+      const el = document.getElementById(`stage-${at}`);
+      if (!el && ++tries < 50) return;
+      clearInterval(t);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setSearch(
+        (s) => {
+          s.delete('at');
+          return s;
+        },
+        { replace: true },
+      );
+    }, 150);
+    return () => clearInterval(t);
+  }, [at, tab, setSearch]);
 
   // מעבר מפרויקט לפרויקט (פעמון, התראה, קישור): הקומפוננטה נשארת, ולרגע יש עדיין את הנתונים של הקודם.
   // בלי הבדיקה הזו ההפניה לשלב הייתה מחזירה לפרויקט הקודם
@@ -105,8 +129,12 @@ export function ProjectPage({ health }: { health: Health | null }) {
   // כניסה לפרויקט בלי לשונית (מהדשבורד): פותחים ישר בשלב שבו הפרויקט נמצא — תסריט, סטורי בורד, הפקה...
   // פרויקט שנמסר — לסקירה
   if (!tabParam) {
-    const here = state.overallStatus === 'completed' ? 'overview' : (STAGE_TAB[resumeStage(state.stages)] ?? 'overview');
-    return <Navigate replace to={`/projects/${project.id}/${here}`} />;
+    if (state.overallStatus === 'completed') return <Navigate replace to={`/projects/${project.id}/overview`} />;
+    const stage = resumeStage(state.stages);
+    const here = STAGE_TAB[stage] ?? 'overview';
+    // שלבים שיש להם כרטיס משלהם בתוך הלשונית — פותחים ישר עליו ולא בראש העמוד
+    const scroll = SCROLL_STAGES.has(stage) ? `?at=${stage}` : '';
+    return <Navigate replace to={`/projects/${project.id}/${here}${scroll}`} />;
   }
 
   const setPipeline = async (action: 'pause' | 'resume' | 'stop') => {

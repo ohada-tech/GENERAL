@@ -597,6 +597,8 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .small-progress { height: 8px; }
 .small-progress .progress-fill { height: 100%; }
 .prod-stage.prod-done { opacity: 0.92; }
+/* פתיחת פרויקט גוללת לכרטיס השלב — שלא יסתתר מתחת לסרגל העליון והסרגל הדביק */
+.prod-stage[id] { scroll-margin-top: calc(var(--topbar-h, 60px) + var(--sticky-bar-h, 0px) + 16px); }
 .media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
 .media-grid.kind-voiceover, .media-grid.kind-music { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
 .media-grid.kind-final { grid-template-columns: minmax(0, 340px); }
