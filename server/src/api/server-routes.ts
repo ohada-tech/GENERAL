@@ -66,6 +66,13 @@ export function registerServerOnlyRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   // סטורי בורד כקובץ Word ללקוח: תמונה + מה קורה בכל שוט + עמודה ריקה להערות (נפתח גם ב-Google Docs)
+  // ייצוא Word אחד בכל רגע: לחיצות חוזרות מחכות בתור ולא בונות קבצים במקביל בזיכרון (512MB בשרת)
+  let docxQueue: Promise<unknown> = Promise.resolve();
+  const oneAtATime = <T>(fn: () => Promise<T>): Promise<T> => {
+    const next = docxQueue.then(fn, fn);
+    docxQueue = next.catch(() => undefined);
+    return next;
+  };
   app.get('/api/projects/:id/storyboard/docx', async (req, reply) => {
     const id = (req.params as { id: string }).id;
     const p = getProject(ctx.db, id);
@@ -84,6 +91,11 @@ export function registerServerOnlyRoutes(app: FastifyInstance, ctx: Ctx) {
       const row = assetId ? getAssetRow(ctx.db, assetId) : null;
       return docImage(row?.stored_path as string | undefined, thumbs, assetId ?? '');
     };
+    const english = (() => {
+      const script = getScript(ctx.db, sb.scriptVersionId);
+      return script ? isEnglishScript(script.content) : p.brief.language === 'en';
+    })();
+    const buf = await oneAtATime(async () => {
     const items: StoryboardDocShot[] = [];
     for (const s of shots) {
       const refAsset = refs
@@ -92,9 +104,7 @@ export function registerServerOnlyRoutes(app: FastifyInstance, ctx: Ctx) {
         .find(Boolean);
       items.push({ shot: s, image: (await readImage(frames.get(s.id))) ?? (await readImage(s.previewAssetId)) ?? (await readImage(refAsset)) });
     }
-    const script = getScript(ctx.db, sb.scriptVersionId);
-    const english = script ? isEnglishScript(script.content) : p.brief.language === 'en';
-    const buf = await storyboardDocx({
+    return storyboardDocx({
       shots: items,
       projectName: p.name,
       clientName: p.clientName,
@@ -103,6 +113,7 @@ export function registerServerOnlyRoutes(app: FastifyInstance, ctx: Ctx) {
       english,
       brand: p.settings.brand,
       ownerName: 'Ohad Alfi',
+    });
     });
     const name = `${p.name} - ${english ? 'Storyboard' : 'סטורי בורד'} v${sb.version}.docx`.replace(/[\\/:*?"<>|]+/g, ' ');
     reply
