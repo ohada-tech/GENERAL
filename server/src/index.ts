@@ -31,7 +31,7 @@ const readBoot = (): { boots: string[]; crashes: Array<{ at: string; error: stri
 };
 const writeBoot = (b: ReturnType<typeof readBoot>) => {
   try {
-    fs.writeFileSync(bootLog, JSON.stringify({ boots: b.boots.slice(-30), crashes: b.crashes.slice(-10) }));
+    fs.writeFileSync(bootLog, JSON.stringify({ ...b, boots: b.boots.slice(-30), crashes: b.crashes.slice(-10) }));
   } catch {}
 };
 {

@@ -17,9 +17,9 @@ import { tidyAttention } from './services/attention.js';
 /** מה-boot-log שה-index כותב: כמה הפעלות ב-24 שעות, האחרונות, והקריסה האחרונה */
 function bootInfo(dataDir: string) {
   try {
-    const b = JSON.parse(readFileSync(join(dataDir, 'boot-log.json'), 'utf8')) as { boots: string[]; crashes: Array<{ at: string; error: string }> };
+    const b = JSON.parse(readFileSync(join(dataDir, 'boot-log.json'), 'utf8')) as { boots: string[]; crashes: Array<{ at: string; error: string }>; mem?: unknown[] };
     const day = Date.now() - 86_400_000;
-    return { boots24h: b.boots.filter((t) => Date.parse(t) > day).length, lastBoots: b.boots.slice(-5), lastCrash: b.crashes.at(-1) ?? null };
+    return { boots24h: b.boots.filter((t) => Date.parse(t) > day).length, lastBoots: b.boots.slice(-5), lastCrash: b.crashes.at(-1) ?? null, mem: (b as { mem?: unknown[] }).mem ?? [] };
   } catch {
     return null;
   }
@@ -28,6 +28,30 @@ function bootInfo(dataDir: string) {
 export async function buildApp(ctx: Ctx, opts: { logger?: boolean; serveWeb?: boolean } = {}) {
   const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 5 * 1024 * 1024 });
   await app.register(multipart, { limits: { fileSize: 500 * 1024 * 1024, files: 10 } });
+  // זיכרון: כשהשרת מתקרב לתקרה (512MB ב-Render) — נרשם מה רץ באותו רגע (בקשות פתוחות), כדי למצוא מה בולע זיכרון
+  const inflight = new Map<string, { url: string; at: number }>();
+  app.addHook('onRequest', async (req) => {
+    inflight.set(req.id, { url: `${req.method} ${req.url.split('?')[0]}`, at: Date.now() });
+  });
+  app.addHook('onResponse', async (req) => {
+    inflight.delete(req.id);
+  });
+  if (opts.serveWeb) {
+    let lastSnap = 0;
+    const timer = setInterval(() => {
+      const m = process.memoryUsage();
+      if (m.rss < 280 * 1048576 || Date.now() - lastSnap < 5000) return;
+      lastSnap = Date.now();
+      try {
+        const file = join(ctx.config.dataDir, 'boot-log.json');
+        const b = JSON.parse(readFileSync(file, 'utf8'));
+        const snap = { at: new Date().toISOString(), up: Math.round(process.uptime()), rssMb: Math.round(m.rss / 1048576), heapMb: Math.round(m.heapUsed / 1048576), extMb: Math.round(m.external / 1048576), bufMb: Math.round(m.arrayBuffers / 1048576), inflight: [...inflight.values()].map((r) => `${r.url} (${Math.round((Date.now() - r.at) / 1000)}s)`).slice(0, 15), jobs: (ctx.db.prepare("SELECT type FROM jobs WHERE status = 'running'").all() as Array<{ type: string }>).map((j) => j.type) };
+        b.mem = [...(b.mem ?? []), snap].slice(-12);
+        fs.writeFileSync(file, JSON.stringify(b));
+      } catch {}
+    }, 1000);
+    timer.unref();
+  }
   // גוף JSON ריק בפעולות POST (למשל "אשר") מתפרש כאובייקט ריק
   app.removeContentTypeParser('application/json');
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
@@ -56,7 +80,7 @@ export async function buildApp(ctx: Ctx, opts: { logger?: boolean; serveWeb?: bo
 
   // בדיקת חיים לשרת הענן (ללא נתונים, ללא התחברות)
   // uptime ו-rss: לזהות קריסות/הפעלות חוזרות וזיכרון שנגמר בלי גישה ללוגים
-  app.get('/healthz', async () => ({ ok: true, up: Math.round(process.uptime()), rssMb: Math.round(process.memoryUsage().rss / 1048576), heapMb: Math.round(process.memoryUsage().heapUsed / 1048576), boots24h: bootInfo(ctx.config.dataDir)?.boots24h ?? null, lastCrashAt: bootInfo(ctx.config.dataDir)?.lastCrash?.at ?? null }));
+  app.get('/healthz', async () => ({ ok: true, up: Math.round(process.uptime()), rssMb: Math.round(process.memoryUsage().rss / 1048576), heapMb: Math.round(process.memoryUsage().heapUsed / 1048576), boots24h: bootInfo(ctx.config.dataDir)?.boots24h ?? null, lastCrashAt: bootInfo(ctx.config.dataDir)?.lastCrash?.at ?? null, extMb: Math.round(process.memoryUsage().external / 1048576) }));
   // הפירוט המלא (כולל טקסט השגיאה) רק אחרי התחברות
   app.get('/api/admin/boot', async () => bootInfo(ctx.config.dataDir));
   registerAuth(app, ctx.config);
