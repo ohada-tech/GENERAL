@@ -6,6 +6,8 @@ import { currentStoryboard, getAssetRow, getProject, getScript, listRefsForStory
 import { latestMedia } from '../workflow/production.js';
 import { storyboardDocx, type StoryboardDocShot } from '../services/storyboard-docx.js';
 import fs from 'node:fs';
+import path from 'node:path';
+import { docImage } from '../services/doc-images.js';
 import { GateError } from '../context.js';
 import * as dev from '../services/dev-chat.js';
 import * as feedback from '../services/client-feedback.js';
@@ -76,21 +78,20 @@ export function registerServerOnlyRoutes(app: FastifyInstance, ctx: Ctx) {
     const frames = new Map<string, string>();
     for (const m of latestMedia(ctx, id).latest.values()) if (m.kind === 'frame' && m.shotId && m.assetId) frames.set(m.shotId, m.assetId);
     const refs = listRefsForStoryboard(ctx.db, sb.id);
-    const readImage = (assetId: string | null | undefined) => {
+    // תמונה מוקטנת (JPEG ~640px, נשמרת בדיסק) ולא המקור — פריימים מלאים של 20 שוטים הפילו את השרת מחוסר זיכרון
+    const thumbs = path.join(ctx.config.dataDir, 'cache', 'doc-images');
+    const readImage = async (assetId: string | null | undefined) => {
       const row = assetId ? getAssetRow(ctx.db, assetId) : null;
-      const file = row?.stored_path as string | undefined;
-      if (!file || !fs.existsSync(file)) return null;
-      const data = fs.readFileSync(file);
-      const size = branding.imageSize(data);
-      return size ? { data, ...size } : null;
+      return docImage(row?.stored_path as string | undefined, thumbs, assetId ?? '');
     };
-    const items: StoryboardDocShot[] = shots.map((s) => {
+    const items: StoryboardDocShot[] = [];
+    for (const s of shots) {
       const refAsset = refs
         .filter((r) => r.shotId === s.id && r.status === 'approved' && r.imageUrl)
         .map((r) => /\/api\/assets\/([^/]+)\/file/.exec(r.imageUrl ?? '')?.[1])
         .find(Boolean);
-      return { shot: s, image: readImage(frames.get(s.id)) ?? readImage(s.previewAssetId) ?? readImage(refAsset) };
-    });
+      items.push({ shot: s, image: (await readImage(frames.get(s.id))) ?? (await readImage(s.previewAssetId)) ?? (await readImage(refAsset)) });
+    }
     const script = getScript(ctx.db, sb.scriptVersionId);
     const english = script ? isEnglishScript(script.content) : p.brief.language === 'en';
     const buf = await storyboardDocx({

@@ -43,6 +43,57 @@ interface StoryboardData {
   scriptRefresh?: { scriptVersionId: string; label: string; status: string; ready: boolean } | null;
 }
 
+/** הורדת הסטורי בורד כ-Word: מראה שהקובץ בהכנה (תמונות של 20 שוטים לוקחות כמה שניות) ושגיאה ברורה אם נכשל */
+function StoryboardDocxButton({ url }: { url: string }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const download = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await fetch(url);
+      if (!res.ok) {
+        const t = await res.text().catch(() => '');
+        let msg = `שגיאה ${res.status}`;
+        try {
+          msg = (JSON.parse(t) as { error?: string }).error ?? msg;
+        } catch {
+          if (res.status === 502 || res.status === 503) msg = 'השרת עולה מחדש — נסה שוב בעוד דקה';
+        }
+        throw new Error(msg);
+      }
+      const cd = res.headers.get('content-disposition') ?? '';
+      const star = /filename\*=UTF-8''([^;]+)/i.exec(cd)?.[1];
+      const name = star ? decodeURIComponent(star) : 'storyboard.docx';
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    } catch (e) {
+      setErr(e instanceof Error && e.message !== 'Failed to fetch' ? e.message : 'אין חיבור לשרת — נסה שוב');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button
+        className="btn"
+        onClick={download}
+        disabled={busy}
+        title="קובץ Word לשליחה ללקוח: לכל שוט התמונה, מה קורה בו, הקריינות בצד ועמודה ריקה להערות. נפתח גם ב-Google Docs. בלי פרומפטים והערות פנימיות"
+      >
+        {busy ? <span className="spinner" /> : '📄'} {busy ? 'מכין את הקובץ…' : 'ייצוא ללקוח (Word / Docs)'}
+      </button>
+      {err && <span className="small" style={{ color: 'var(--danger, #c0392b)' }}>{err}</span>}
+    </>
+  );
+}
+
 const approvalTone = (a: string) => (a === 'approved' ? 'completed' : a === 'needs_revision' ? 'needs_revision' : 'waiting_internal');
 
 export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
@@ -169,16 +220,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           <Tag tone={refStage.status === 'completed' ? 'ok' : 'neutral'}>רפרנסים: {refStage.detail}</Tag>
         </div>
         <div className="row gap-s">
-          {shots.length > 0 && (
-            <a
-              className="btn"
-              href={`/api/projects/${project.id}/storyboard/docx?version=${sb.version}`}
-              download
-              title="קובץ Word לשליחה ללקוח: תמונה ותיאור לכל שוט ועמודה ריקה להערות שלו. נפתח גם ב-Google Docs. בלי פרומפטים והערות פנימיות"
-            >
-              📄 ייצוא ללקוח (Word / Docs)
-            </a>
-          )}
+          {shots.length > 0 && <StoryboardDocxButton url={`/api/projects/${project.id}/storyboard/docx?version=${sb.version}`} />}
           {sb.status === 'draft' && (
             <>
               <button className="btn" onClick={() => post(`/api/projects/${project.id}/shots`, {})} disabled={act.busy}>

@@ -10,6 +10,7 @@ import {
   ImageRun,
   Packer,
   PageNumber,
+  PageOrientation,
   Paragraph,
   ShadingType,
   Table,
@@ -39,7 +40,7 @@ export interface StoryboardDocShot {
 const L_HE = {
   title: 'סטורי בורד', project: 'פרויקט', client: 'לקוח', version: 'גרסה', date: 'תאריך', shots: 'שוטים', length: 'אורך משוער', seconds: 'שניות',
   image: 'תמונה', what: 'מה קורה בשוט', narration: 'קריינות', notes: 'הערות הלקוח', sec: 'שנ׳', noImage: 'תמונה תתווסף בהמשך',
-  howTo: 'לכל שוט יש מקום להערה בעמודה "הערות הלקוח" — אפשר לכתוב ישירות בקובץ (גם ב-Google Docs) ולשלוח אלינו בחזרה.',
+  howTo: 'לכל שוט: התמונה, מה קורה בו והקריינות שלו, ומקום להערה בעמודה "הערות הלקוח" — אפשר לכתוב ישירות בקובץ (גם ב-Google Docs) ולשלוח אלינו בחזרה.',
   general: 'הערות כלליות ואישור', name: 'שם', approved: 'מאושר', changes: 'נדרשים שינויים', page: 'עמוד',
 };
 const L_EN: typeof L_HE = {
@@ -50,8 +51,8 @@ const L_EN: typeof L_HE = {
 };
 
 /** רוחב התמונה בתא (פיקסלים) וגובה מקסימלי — 9:16 לא יתפוס עמוד שלם */
-const IMG_W = 190;
-const IMG_MAX_H = 250;
+const IMG_W = 240;
+const IMG_MAX_H = 300;
 
 export function imageFit(width: number, height: number) {
   if (!width || !height) return { width: IMG_W, height: Math.round((IMG_W * 9) / 16) };
@@ -123,7 +124,8 @@ export async function storyboardDocx(input: {
     para([run(L.howTo, { size: 18, color: MUTED, italics: true })], { after: 260 }),
   ];
 
-  const W = { n: 7, image: 31, what: 34, notes: 28 };
+  // סדר העמודות (מימין לשמאל בעברית): # · תמונה · מה קורה · קריינות · הערות הלקוח
+  const W = { n: 6, image: 27, what: 24, narration: 21, notes: 22 };
   const head = (t: string) => [para([run(t, { bold: true, size: 20, color: ACCENT })], { after: 0 })];
   const headRow = new TableRow({
     tableHeader: true,
@@ -131,6 +133,7 @@ export async function storyboardDocx(input: {
       cell(head('#'), W.n, { head: true }),
       cell(head(L.image), W.image, { head: true }),
       cell(head(L.what), W.what, { head: true }),
+      cell(head(L.narration), W.narration, { head: true }),
       cell(head(L.notes), W.notes, { head: true }),
     ],
   });
@@ -139,12 +142,8 @@ export async function storyboardDocx(input: {
     const pic = image
       ? para([new ImageRun({ type: image.type, data: image.data, transformation: imageFit(image.width, image.height) })], { center: true, after: 0 })
       : para([run(L.noImage, { size: 18, color: MUTED, italics: true })], { center: true, after: 0 });
-    const what = [
-      ...lines(s.action, { size: 21 }),
-      ...(s.narration.trim()
-        ? [para([run(`${L.narration}:`, { bold: true, size: 18, color: ACCENT })], { before: 120, after: 20 }), ...lines(s.narration, { size: 20, color: MUTED })]
-        : []),
-    ];
+    const what = lines(s.action, { size: 20 });
+    const narration = s.narration.trim() ? lines(s.narration, { size: 21, bold: true }) : [para([run('—', { size: 20, color: MUTED })])];
     return new TableRow({
       cantSplit: true,
       children: [
@@ -157,6 +156,7 @@ export async function storyboardDocx(input: {
         ),
         cell([pic], W.image),
         cell(what, W.what),
+        cell(narration, W.narration),
         // ריק בכוונה — הלקוח כותב כאן. כמה שורות ריקות כדי שיהיה מקום לכתוב
         cell([para([run(' ')]), para([run(' ')]), para([run(' ')])], W.notes, { note: true }),
       ],
@@ -184,7 +184,8 @@ export async function storyboardDocx(input: {
     styles: { default: { document: { run: { font: FONT, rightToLeft: !ltr } } } },
     sections: [
       {
-        properties: { page: { margin: { top: 900, bottom: 900, left: 800, right: 800 } } },
+        // לרוחב (A4 שוכב) — חמש עמודות עם תמונה גדולה מספיק לראות את השוט
+        properties: { page: { size: { orientation: PageOrientation.LANDSCAPE }, margin: { top: 800, bottom: 800, left: 800, right: 800 } } },
         footers: {
           default: new Footer({
             children: [
