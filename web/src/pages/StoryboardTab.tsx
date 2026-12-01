@@ -416,7 +416,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
   );
 }
 
-/** תיקון ישירות על כרטיס השוט: כותבים מה לתקן, ו-Claude מתקן את השוט ברקע */
+/** תיקון ישירות על כרטיס השוט: כותבים ושולחים — Claude מתקן ברקע והתמונה החדשה מחליפה את הישנה לבד */
 function ShotFixBox({ shot, fixing, readOnly, onChanged }: { shot: Shot; fixing: boolean; readOnly: boolean; onChanged: () => Promise<void> }) {
   const [note, setNote] = useState('');
   const act = useAction();
@@ -460,7 +460,7 @@ function ShotFixBox({ shot, fixing, readOnly, onChanged }: { shot: Shot; fixing:
               }
             }}
           />
-          <button type="button" className="btn btn-sm" disabled={act.busy || !note.trim()} onClick={() => void send()} title="שומר את ההערה ו-Claude מתקן את השוט (הקריינות לא משתנה)">
+          <button type="button" className="btn btn-sm" disabled={act.busy || !note.trim()} onClick={() => void send()} title="שולח: Claude מתקן את השוט ברקע ותמונה חדשה מחליפה את הישנה כאן לבד (הקריינות לא משתנה)">
             תקן
           </button>
         </div>

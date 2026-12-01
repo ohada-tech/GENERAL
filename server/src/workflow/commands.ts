@@ -793,10 +793,13 @@ export function approveAllShots(ctx: Ctx, projectId: string) {
  * אוהד כותב תיקון על שוט: ההערה נשמרת (השוט "דורש תיקון") ו-Claude מתקן אותו מיד ברקע —
  * תיאור, פרומפט תמונה, פרומפט הנפשה ושאר השדות הוויזואליים. הקריינות לא משתנה (היא של התסריט / ChatGPT).
  */
-export function requestShotFix(ctx: Ctx, shotId: string, note: string, opts: { apply?: boolean; batch?: string } = {}) {
+export function requestShotFix(ctx: Ctx, shotId: string, note: string, opts: { apply?: boolean; batch?: string; autoImage?: boolean } = {}) {
   const shot = setShotApproval(ctx, shotId, 'needs_revision', note);
   const p = mustProject(ctx, shot.projectId);
   const apply = opts.apply !== false && p.pipelineState !== 'stopped';
+  // תיקון מהכרטיס: אוהד כותב ושולח — וזהו. אחרי ש-Claude מתקן, השוט מאושר והתמונה החדשה נשלחת לבד
+  // (היגספילד, לפי המסלול שנבחר לפרויקט). בלי לחיצה נוספת על "✨ תקן וייצר מחדש"
+  if (apply && !opts.batch && opts.autoImage && p.settings.generator === 'higgsfield') opts = { ...opts, batch: uid() };
   const job = apply
     ? tx(ctx.db, () =>
         enqueueJob(ctx, {

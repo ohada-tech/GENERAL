@@ -242,7 +242,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   // הערת תיקון על שוט: נשמרת, ו-Claude מתקן את השוט מיד ברקע (apply: false = רק לשמור)
   app.post('/api/shots/:sid/request-revision', async (req) => {
     const b = (req.body ?? {}) as Body;
-    const r = cmd.requestShotFix(ctx, (req.params as any).sid, b.note ?? '', { apply: b.apply !== false });
+    const r = cmd.requestShotFix(ctx, (req.params as any).sid, b.note ?? '', { apply: b.apply !== false, autoImage: b.autoImage !== false });
     return { ...r.shot, fixJobId: r.jobId };
   });
   app.post('/api/projects/:id/shots/apply-fixes', async (req) => cmd.applyShotFixes(ctx, (req.params as any).id));

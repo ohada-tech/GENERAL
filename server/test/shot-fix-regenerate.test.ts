@@ -235,4 +235,40 @@ describe('✨ תקן וייצר מחדש', () => {
     expect(next.items[0].prompt).toMatch(/^EDIT the first reference image/);
     expect(next.items[0].prompt).toContain('fixed:');
   });
+  it('תיקון מהכרטיס (כותבים ושולחים) → Claude מתקן ותמונה חדשה נשלחת לבד, בלי לחיצה נוספת', async () => {
+    const ctx = makeCtx();
+    const { p, shots } = await editingWithImages(ctx);
+    withClaude(ctx);
+    const app = await buildApp(ctx);
+    const r = await app.inject({ method: 'POST', url: `/api/shots/${shots[0].id}/request-revision`, payload: { note: 'יותר אור' } });
+    expect(r.statusCode).toBe(200);
+    // תיקון שני על שוט אחר לפני שהראשון הסתיים — נכנס לאותה משימה
+    await app.inject({ method: 'POST', url: `/api/shots/${shots[1].id}/request-revision`, payload: { note: 'בלי חתימה' } });
+    await drain(ctx);
+    for (const s of [shots[0], shots[1]]) {
+      const after = getShot(ctx.db, s.id)!;
+      expect(after.approval).toBe('approved');
+      expect(after.imagePrompt).toMatch(/^fixed:/);
+    }
+    const tasks = agentTasks(ctx, p.id);
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0].prompt).toContain(shots[0].id);
+    expect(tasks[0].prompt).toContain(shots[1].id);
+    expect(Object.keys((await app.inject({ method: 'GET', url: `/api/projects/${p.id}/storyboard` })).json().imageQueued)).toEqual(
+      expect.arrayContaining([shots[0].id, shots[1].id]),
+    );
+  });
+
+  it('תיקון מהכרטיס בפרויקט שלא על היגספילד — רק מתקן, בלי ליצור תמונה בתשלום', async () => {
+    const ctx = makeCtx();
+    const { p, shots } = await editingWithImages(ctx);
+    cmd.updateProject(ctx, p.id, { settings: { generator: 'kie' } });
+    withClaude(ctx);
+    const app = await buildApp(ctx);
+    await app.inject({ method: 'POST', url: `/api/shots/${shots[0].id}/request-revision`, payload: { note: 'יותר אור' } });
+    await drain(ctx);
+    expect(getShot(ctx.db, shots[0].id)!.approval).toBe('pending');
+    expect(agentTasks(ctx, p.id)).toHaveLength(0);
+    expect(listMedia(ctx.db, p.id, 'frame').filter((m) => m.status === 'rejected')).toHaveLength(0);
+  });
 });
