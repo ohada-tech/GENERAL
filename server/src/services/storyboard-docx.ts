@@ -50,9 +50,9 @@ const L_EN: typeof L_HE = {
   general: 'General notes & approval', name: 'Name', approved: 'Approved', changes: 'Changes needed', page: 'Page',
 };
 
-/** רוחב התמונה בתא (פיקסלים) וגובה מקסימלי — 9:16 לא יתפוס עמוד שלם */
-const IMG_W = 240;
-const IMG_MAX_H = 300;
+/** רוחב התמונה בתא (פיקסלים) וגובה מקסימלי — שורה קומפקטית, 3 שוטים לעמוד לרוחב, בלי גלילה מיותרת */
+const IMG_W = 230;
+const IMG_MAX_H = 185;
 
 export function imageFit(width: number, height: number) {
   if (!width || !height) return { width: IMG_W, height: Math.round((IMG_W * 9) / 16) };
@@ -81,22 +81,25 @@ export async function storyboardDocx(input: {
   const align = ltr ? AlignmentType.LEFT : AlignmentType.RIGHT;
   const run = (text: string, o: { bold?: boolean; size?: number; color?: string; italics?: boolean } = {}) =>
     new TextRun({ text, font: FONT, rightToLeft: !ltr, bold: o.bold, italics: o.italics, size: o.size ?? 22, color: o.color ?? INK });
-  const para = (children: TextRun[] | ImageRun[], o: { after?: number; before?: number; center?: boolean } = {}) =>
+  const para = (children: TextRun[] | ImageRun[], o: { after?: number; before?: number; center?: boolean; line?: number } = {}) =>
     new Paragraph({
       bidirectional: !ltr,
       alignment: o.center ? AlignmentType.CENTER : align,
-      spacing: { after: o.after ?? 80, before: o.before ?? 0, line: 300 },
+      spacing: { after: o.after ?? 80, before: o.before ?? 0, line: o.line ?? 300 },
       children,
     });
-  const lines = (text: string, o: { size?: number; color?: string; bold?: boolean } = {}) =>
-    (text || '—').split(/\r?\n/).map((t) => para([run(t || ' ', o)], { after: 40 }));
+  // בתוך הטבלה: בלי רווח בין שורות ופסקאות — שהשוטים יישבו צמוד אחד לשני
+  const lines = (text: string, o: { size?: number; color?: string; bold?: boolean } = {}) => {
+    const ls = (text || '').split(/\r?\n/).filter((t) => t.trim());
+    return (ls.length ? ls : ['—']).map((t) => para([run(t, o)], { after: 0, line: 250 }));
+  };
   const border = { style: BorderStyle.SINGLE, size: 4, color: LINE };
   const cell = (children: Paragraph[], widthPct: number, o: { head?: boolean; note?: boolean } = {}) =>
     new TableCell({
       children,
       width: { size: widthPct, type: WidthType.PERCENTAGE },
       verticalAlign: o.head ? VerticalAlign.CENTER : VerticalAlign.TOP,
-      margins: { top: 100, bottom: 100, left: 120, right: 120 },
+      margins: { top: 50, bottom: 50, left: 100, right: 100 },
       shading: o.head ? { type: ShadingType.CLEAR, fill: HEAD_BG, color: 'auto' } : o.note ? { type: ShadingType.CLEAR, fill: NOTE_BG, color: 'auto' } : undefined,
     });
   const fmtDate = (iso: string) =>
@@ -106,8 +109,8 @@ export async function storyboardDocx(input: {
   const maker = input.brand === 'genesis' ? `Genesis · ${input.ownerName || 'Ohad Alfi'}` : (input.studio ?? 'Ohad Alfi · AI Production Studio');
 
   const header = [
-    para([run(maker, { size: 18, color: MUTED })], { after: 200 }),
-    para([run(`${L.title} — ${input.projectName}`, { bold: true, size: 40 })], { after: 120 }),
+    para([run(maker, { size: 18, color: MUTED })], { after: 80 }),
+    para([run(`${L.title} — ${input.projectName}`, { bold: true, size: 36 })], { after: 80 }),
     para(
       [
         ...(input.clientName ? [run(`${L.client}: `, { bold: true, size: 20 }), run(input.clientName, { size: 20 }), run('   ·   ', { size: 20 })] : []),
@@ -121,7 +124,7 @@ export async function storyboardDocx(input: {
       ],
       { after: 120 },
     ),
-    para([run(L.howTo, { size: 18, color: MUTED, italics: true })], { after: 260 }),
+    para([run(L.howTo, { size: 18, color: MUTED, italics: true })], { after: 120 }),
   ];
 
   // סדר העמודות (מימין לשמאל בעברית): # · תמונה · מה קורה · קריינות · הערות הלקוח
@@ -140,25 +143,25 @@ export async function storyboardDocx(input: {
 
   const rows = input.shots.map(({ shot: s, image }) => {
     const pic = image
-      ? para([new ImageRun({ type: image.type, data: image.data, transformation: imageFit(image.width, image.height) })], { center: true, after: 0 })
+      ? para([new ImageRun({ type: image.type, data: image.data, transformation: imageFit(image.width, image.height) })], { center: true, after: 0, line: 240 })
       : para([run(L.noImage, { size: 18, color: MUTED, italics: true })], { center: true, after: 0 });
     const what = lines(s.action, { size: 20 });
-    const narration = s.narration.trim() ? lines(s.narration, { size: 21, bold: true }) : [para([run('—', { size: 20, color: MUTED })])];
+    const narration = s.narration.trim() ? lines(s.narration, { size: 21, bold: true }) : [para([run('—', { size: 20, color: MUTED })], { after: 0 })];
     return new TableRow({
       cantSplit: true,
       children: [
         cell(
           [
-            para([run(String(s.number), { bold: true, size: 26 })], { after: 20 }),
-            ...(s.durationSec ? [para([run(`${s.durationSec} ${L.sec}`, { size: 16, color: MUTED })])] : []),
+            para([run(String(s.number), { bold: true, size: 26 })], { after: 0, line: 250 }),
+            ...(s.durationSec ? [para([run(`${s.durationSec} ${L.sec}`, { size: 16, color: MUTED })], { after: 0, line: 250 })] : []),
           ],
           W.n,
         ),
         cell([pic], W.image),
         cell(what, W.what),
         cell(narration, W.narration),
-        // ריק בכוונה — הלקוח כותב כאן. כמה שורות ריקות כדי שיהיה מקום לכתוב
-        cell([para([run(' ')]), para([run(' ')]), para([run(' ')])], W.notes, { note: true }),
+        // ריק בכוונה — הלקוח כותב כאן. השורה כבר בגובה התמונה, אז אין צורך בשורות ריקות נוספות
+        cell([para([run(' ')], { after: 0 })], W.notes, { note: true }),
       ],
     });
   });
@@ -185,7 +188,7 @@ export async function storyboardDocx(input: {
     sections: [
       {
         // לרוחב (A4 שוכב) — חמש עמודות עם תמונה גדולה מספיק לראות את השוט
-        properties: { page: { size: { orientation: PageOrientation.LANDSCAPE }, margin: { top: 800, bottom: 800, left: 800, right: 800 } } },
+        properties: { page: { size: { orientation: PageOrientation.LANDSCAPE }, margin: { top: 600, bottom: 600, left: 700, right: 700, footer: 300 } } },
         footers: {
           default: new Footer({
             children: [
