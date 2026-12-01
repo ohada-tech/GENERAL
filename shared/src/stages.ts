@@ -152,3 +152,19 @@ export const STATUS_LABELS: Record<Status, { he: string; en: string }> = {
 };
 
 export type PipelineState = 'active' | 'paused' | 'stopped';
+
+/**
+ * השלב שבו הפרויקט "עומד" בפועל — לאן לפתוח אותו בלחיצה.
+ * לא השלב הראשון שלא הושלם (שלב ישן פתוח, למשל תסריט שמחכה לאישור, היה מחזיר אחורה),
+ * אלא הנקודה הכי רחוקה שהעבודה הגיעה אליה: השלב האחרון שהתחיל.
+ * אם הוא כבר הושלם — השלב שאחריו (שם זה מחכה עכשיו).
+ */
+export function resumeStage(stages: Array<{ key: StageKey; status: string }>): StageKey {
+  let last = -1;
+  stages.forEach((s, i) => {
+    if (s.status !== 'not_started') last = i;
+  });
+  if (last === -1) return stages[0]?.key ?? 'brief';
+  if (stages[last].status === 'completed' && last + 1 < stages.length) return stages[last + 1].key;
+  return stages[last].key;
+}

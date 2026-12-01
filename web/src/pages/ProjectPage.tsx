@@ -1,4 +1,5 @@
 import {
+  resumeStage,
   STAGE_BY_KEY,
   STAGES,
   STATUS_LABELS,
@@ -104,7 +105,7 @@ export function ProjectPage({ health }: { health: Health | null }) {
   // כניסה לפרויקט בלי לשונית (מהדשבורד): פותחים ישר בשלב שבו הפרויקט נמצא — תסריט, סטורי בורד, הפקה...
   // פרויקט שנמסר — לסקירה
   if (!tabParam) {
-    const here = state.overallStatus === 'completed' ? 'overview' : (STAGE_TAB[state.currentStage] ?? 'overview');
+    const here = state.overallStatus === 'completed' ? 'overview' : (STAGE_TAB[resumeStage(state.stages)] ?? 'overview');
     return <Navigate replace to={`/projects/${project.id}/${here}`} />;
   }
 

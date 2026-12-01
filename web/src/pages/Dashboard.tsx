@@ -1,4 +1,4 @@
-import { formatDuration, nudgeText, NUDGE_AFTER_DAYS, waLink, STAGE_BY_KEY, type DashboardData, type Project, type ProjectSummary } from '@apos/shared';
+import { formatDuration, nudgeText, NUDGE_AFTER_DAYS, waLink, STAGE_BY_KEY, resumeStage, type DashboardData, type Project, type ProjectSummary } from '@apos/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Empty, ErrorBox, Field, InlineError, Loading, Modal, rowLink, StatusBadge, Tag } from '../components/ui';
@@ -312,7 +312,7 @@ export function Dashboard() {
         ) : (
           <div className="t-grid">
             {filtered.map((p) => {
-              const cur = STAGE_BY_KEY[p.state.currentStage];
+              const cur = STAGE_BY_KEY[resumeStage(p.state.stages)];
               const due = daysUntil(p.dueDate);
               const done = isDone(p);
               const link = rowLink(navigate, `/projects/${p.id}`);
