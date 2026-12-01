@@ -5,6 +5,7 @@ import { drain } from '../src/jobs/worker.js';
 import * as cmd from '../src/workflow/commands.js';
 import * as prod from '../src/workflow/production.js';
 import { nextHfRun } from '../src/services/hf-runs.js';
+import { retryDeferredShotImages } from '../src/services/actions.js';
 import { makeCtx, projectWithBrief, sampleMedia } from './helpers.js';
 
 /** Claude מזויף: מחזיר את השוט עם פרומפט תמונה חדש */
@@ -271,4 +272,67 @@ describe('✨ תקן וייצר מחדש', () => {
     expect(agentTasks(ctx, p.id)).toHaveLength(0);
     expect(listMedia(ctx.db, p.id, 'frame').filter((m) => m.status === 'rejected')).toHaveLength(0);
   });
+
+  it('שתי הערות רצופות לאותו שוט — שתיהן נכנסות לתיקון, הראשונה לא נדרסת', async () => {
+    const ctx = makeCtx();
+    const { p, shots } = await editingWithImages(ctx);
+    let seen = '';
+    (ctx.providers.text.claude as any).json = async (_n: string, _s: object, _sys: string, user: string) => {
+      seen = user;
+      const cur = JSON.parse(user.split('— CURRENT (JSON):\n')[1].split('\n\nDIRECTOR')[0]);
+      return { data: { shot: { ...cur, imagePrompt: `fixed: ${cur.imagePrompt}` }, changed: ['x'] }, model: 'claude-test' };
+    };
+    const app = await buildApp(ctx);
+    await app.inject({ method: 'POST', url: `/api/shots/${shots[0].id}/request-revision`, payload: { note: 'יותר אור' } });
+    await app.inject({ method: 'POST', url: `/api/shots/${shots[0].id}/request-revision`, payload: { note: 'בלי טלפון באוויר' } });
+    await drain(ctx);
+    const after = getShot(ctx.db, shots[0].id)!;
+    expect(after.approval).toBe('approved');
+    expect(after.revisionNote).toContain('יותר אור');
+    expect(after.revisionNote).toContain('בלי טלפון באוויר');
+    expect(seen).toContain('יותר אור');
+    expect(seen).toContain('בלי טלפון באוויר');
+    expect(agentTasks(ctx, p.id)).toHaveLength(1);
+  });
+
+  it('קרדיטים: הרצה אחרת רצה — התמונה החדשה לא נעלמת, היא מסומנת "בדרך" ונשלחת לבד כשההרצה מסתיימת', async () => {
+    const ctx = makeCtx();
+    const { p, shots } = await editingWithImages(ctx);
+    cmd.updateProject(ctx, p.id, { settings: { hfRoute: 'credits' } });
+    withClaude(ctx);
+    ctx.db
+      .prepare("INSERT INTO hf_runs (id, project_id, stage, scope, status, total, done, credits, error, requested_at) VALUES ('busy', ?, 'images', 'all', 'running', 1, 0, 0, '', ?)")
+      .run(p.id, ctx.now().toISOString());
+    const app = await buildApp(ctx);
+    await app.inject({ method: 'POST', url: `/api/shots/${shots[0].id}/request-revision`, payload: { note: 'יותר אור' } });
+    await drain(ctx);
+    expect(getShot(ctx.db, shots[0].id)!.approval).toBe('approved');
+    const sb = (await app.inject({ method: 'GET', url: `/api/projects/${p.id}/storyboard` })).json();
+    expect(sb.imageQueued[shots[0].id]).toBe('queued');
+    // ההרצה עוד רצה — נשאר בהמתנה
+    expect(retryDeferredShotImages(ctx)).toHaveLength(0);
+    ctx.db.prepare("UPDATE hf_runs SET status = 'done' WHERE id = 'busy'").run();
+    expect(retryDeferredShotImages(ctx)).toEqual([{ projectId: p.id, shotIds: [shots[0].id] }]);
+    const next = nextHfRun(ctx)!;
+    expect(next.items.map((i: any) => i.shotId)).toEqual([shots[0].id]);
+    expect(next.items[0].prompt).toContain('fixed:');
+    // לא נשלח פעמיים
+    expect(retryDeferredShotImages(ctx)).toHaveLength(0);
+  });
+
+  it('אנלימיטד: משימה כללית כבר ממתינה בתור — תיקון מהכרטיס פותח משימה משלו ולא נזרק', async () => {
+    const ctx = makeCtx();
+    const { p, shots } = await editingWithImages(ctx);
+    withClaude(ctx);
+    ctx.db
+      .prepare("INSERT INTO agent_tasks (id, project_id, kind, stage, scope, status, title, prompt, requested_at) VALUES ('gen', ?, 'hf_unlimited', 'images', 'all', 'queued', 'כללי', 'x', ?)")
+      .run(p.id, ctx.now().toISOString());
+    const app = await buildApp(ctx);
+    await app.inject({ method: 'POST', url: `/api/shots/${shots[1].id}/request-revision`, payload: { note: 'בלי חתימה' } });
+    await drain(ctx);
+    const tasks = agentTasks(ctx, p.id);
+    expect(tasks).toHaveLength(2);
+    expect(tasks.some((t) => t.prompt.includes(shots[1].id))).toBe(true);
+  });
 });
+

@@ -451,4 +451,13 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE agent_tasks ADD COLUMN preview INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE agent_tasks ADD COLUMN note TEXT NOT NULL DEFAULT '';
   `,
+  /* v27 — שוט שתוקן והתמונה החדשה שלו לא נשלחה (הרצה אחרת כבר רצה) — נשלח לבד ברגע שאפשר, לא נשכח */ `
+  CREATE TABLE shot_image_retry (
+    shot_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    preview INTEGER NOT NULL DEFAULT 0,
+    error TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  `,
 ];

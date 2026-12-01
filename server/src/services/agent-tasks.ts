@@ -257,14 +257,21 @@ export function requestAgentTask(
     // תיקון לשוטים נבחרים בזמן שמשימה כבר בתור / רצה: לא נזרק לפח —
     // מצטרף למשימה שעוד ממתינה (אותו סוג), או נכנס לתור אחרי המשימה שרצה עכשיו
     const ids = input.shotIds?.filter(Boolean) ?? [];
-    const queued = active.find((t) => t.status === 'queued');
     if (!ids.length || input.variants && input.variants > 1) throw new GateError('המשימה הזו כבר רצה', 409);
+    // משימה ממתינה מאותו סוג (שוטים נבחרים, טייק / תמונת סטורי בורד) — מצטרפים אליה.
+    // אין כזו (רק משימה כללית, או מסוג אחר) — משימה חדשה בתור אחריה, לא שגיאה שמעלימה את התיקון
+    const queued = active.find((t) => t.status === 'queued' && !!t.shot_ids && !!t.preview === !!input.preview);
     if (queued) {
-      if (!queued.shot_ids || !!queued.preview !== !!input.preview) throw new GateError('המשימה הזו כבר בתור', 409);
-      const prev = JSON.parse(queued.shot_ids) as string[];
+      const prev = JSON.parse(queued.shot_ids!) as string[];
       const merged = [...new Set([...prev, ...ids])];
-      if (merged.length === prev.length) return map(queued);
       const note = queued.note || String(input.note ?? '').slice(0, 500);
+      if (merged.length === prev.length) {
+        // אותו שוט תוקן שוב לפני שהמשימה התחילה — ההוראות נבנות מחדש מהשוט המעודכן
+        ctx.db
+          .prepare('UPDATE agent_tasks SET prompt = ? WHERE id = ?')
+          .run(buildPrompt(ctx, projectId, kind, stage, queued.scope, note, { shotIds: merged, variants: 1, preview: !!queued.preview }), queued.id);
+        return getTask(ctx, queued.id);
+      }
       const t = queued.preview
         ? `היגספילד אנלימיטד · תמונות סטורי בורד · תיקון (${merged.length} שוטים)`
         : `היגספילד אנלימיטד · ${STAGE_HE[stage]} · תיקון (${merged.length} שוטים)`;
@@ -345,6 +352,22 @@ export function pendingImageShots(ctx: Ctx, projectId: string): Map<string, 'que
     }
     for (const id of ids) if (out.get(id) !== 'running') out.set(id, r.status);
   }
+  // מסלול קרדיטים: הרצה של ה-CLI לשוטים נבחרים
+  const runs = ctx.db
+    .prepare("SELECT status, shot_ids FROM hf_runs WHERE project_id = ? AND stage = 'images' AND status IN ('queued','running') AND shot_ids IS NOT NULL")
+    .all(projectId) as Array<{ status: 'queued' | 'running'; shot_ids: string }>;
+  for (const r of runs) {
+    let ids: string[] = [];
+    try {
+      ids = JSON.parse(r.shot_ids);
+    } catch {
+      continue;
+    }
+    for (const id of ids) if (out.get(id) !== 'running') out.set(id, r.status);
+  }
+  // שוט שתוקן ומחכה שההרצה הנוכחית תסתיים — יישלח לבד (shot_image_retry)
+  for (const r of ctx.db.prepare('SELECT shot_id FROM shot_image_retry WHERE project_id = ?').all(projectId) as Array<{ shot_id: string }>)
+    if (!out.has(r.shot_id)) out.set(r.shot_id, 'queued');
   return out;
 }
 

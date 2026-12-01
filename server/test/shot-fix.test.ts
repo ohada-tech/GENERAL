@@ -48,7 +48,7 @@ describe('תיקון על כל שוט', () => {
     expect(cmd.activeShotFixes(ctx, p.id).size).toBe(0);
   });
 
-  it('הערה חדשה בזמן הריצה — התיקון הישן לא דורס, החדש נכנס', async () => {
+  it('הערה חדשה בזמן הריצה — התיקון הישן לא דורס, ושתי ההערות נכנסות לתיקון', async () => {
     const ctx = makeCtx();
     const { p, shots } = await storyboardReady(ctx);
     withClaude(ctx, []);
@@ -60,7 +60,7 @@ describe('תיקון על כל שוט', () => {
     expect(jobs.length).toBe(2);
     expect(jobs.every((j) => j.status === 'succeeded')).toBe(true);
     const after = getShot(ctx.db, s.id)!;
-    expect(after.revisionNote).toBe('הערה שנייה');
+    expect(after.revisionNote).toBe('הערה ראשונה\nהערה שנייה');
     expect(after.approval).toBe('pending');
   });
 

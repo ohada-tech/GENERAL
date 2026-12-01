@@ -6,7 +6,8 @@
 import type { Ctx } from '../context.js';
 import { GateError, NotFoundError } from '../context.js';
 import { getMedia, getProject, getShot } from '../db/repo.js';
-import { latestMedia, regenerateItem, stalePreviewShots } from '../workflow/production.js';
+import { externalRequests, latestMedia, regenerateItem, stalePreviewShots } from '../workflow/production.js';
+import { emit } from '../workflow/events.js';
 import { requestAgentTask } from './agent-tasks.js';
 import { requestHfRun } from './hf-runs.js';
 
@@ -80,30 +81,91 @@ export function regenerateFixedShots(ctx: Ctx, projectId: string, shotIds: strin
     done.push(id);
   }
   let dispatched = done.length > 0 && p.settings.generator !== 'higgsfield';
+  let deferred = false;
   if (done.length && p.settings.generator === 'higgsfield') {
     try {
-      dispatch(ctx, projectId, 'images', done, 1, 'השוטים תוקנו בסטורי בורד — צור תמונה חדשה מהפרומפט המתוקן');
+      dispatch(ctx, projectId, 'images', done, 1, FIX_NOTE);
       dispatched = true;
     } catch (e) {
-      // למשל הרצה אחרת של תמונות כבר בתור — הטייקים סומנו לתיקון ויילקחו בהרצה הבאה
-      error ||= e instanceof Error ? e.message : String(e);
+      // למשל הרצה אחרת של תמונות כבר רצה (קרדיטים) — הטייקים סומנו לתיקון, והשוטים נשלחים לבד כשההרצה תסתיים
+      deferImages(ctx, projectId, done, false, e);
+      deferred = true;
     }
   }
   if (previews.length) {
     if (p.settings.generator !== 'higgsfield') {
       error ||= 'תמונות הסטורי בורד שהועלו לשוטים נוצרות מחדש רק בהיגספילד — העלה תמונה חדשה לשוט';
     } else {
+      done.push(...previews);
       try {
         // תמיד באנלימיטד: זו תמונת סטורי בורד, לא טייק הפקה — אין סיבה לבזבז קרדיטים
-        requestAgentTask(ctx, projectId, { kind: 'hf_unlimited', stage: 'images', shotIds: previews, preview: true, note: 'השוטים תוקנו לפי ההערות — תמונה חדשה לסטורי בורד' });
-        done.push(...previews);
+        requestAgentTask(ctx, projectId, { kind: 'hf_unlimited', stage: 'images', shotIds: previews, preview: true, note: PREVIEW_NOTE });
         dispatched = true;
       } catch (e) {
-        error ||= e instanceof Error ? e.message : String(e);
+        deferImages(ctx, projectId, previews, true, e);
+        deferred = true;
       }
     }
   }
-  return { count: done.length, dispatched, error };
+  // נדחה — לא נכשל: זה ייצא לבד בדקה הקרובה שבה אפשר (retryDeferredShotImages)
+  if (deferred && !dispatched) dispatched = true;
+  return { count: done.length, dispatched, error, deferred };
+}
+
+const FIX_NOTE = 'השוטים תוקנו בסטורי בורד — צור תמונה חדשה מהפרומפט המתוקן';
+const PREVIEW_NOTE = 'השוטים תוקנו לפי ההערות — תמונה חדשה לסטורי בורד';
+
+function deferImages(ctx: Ctx, projectId: string, shotIds: string[], preview: boolean, err: unknown) {
+  const at = ctx.now().toISOString();
+  const msg = err instanceof Error ? err.message : String(err);
+  const ins = ctx.db.prepare(
+    'INSERT INTO shot_image_retry (shot_id, project_id, preview, error, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(shot_id) DO UPDATE SET preview = excluded.preview, error = excluded.error',
+  );
+  for (const id of shotIds) ins.run(id, projectId, preview ? 1 : 0, msg.slice(0, 300), at);
+}
+
+/**
+ * רשת ביטחון לתיקון מהכרטיס: שוט שתוקן והתמונה החדשה שלו לא יצאה (הרצה אחרת רצה באותו רגע) —
+ * נשלח לבד ברגע שאפשר. רץ מהעובד כל דקה. שוט שכבר לא צריך תמונה (קיבל תמונה / נמחק / הסטורי בורד ננעל) יורד מהרשימה.
+ */
+export function retryDeferredShotImages(ctx: Ctx) {
+  const rows = ctx.db.prepare('SELECT shot_id, project_id, preview FROM shot_image_retry ORDER BY created_at').all() as Array<{
+    shot_id: string;
+    project_id: string;
+    preview: number;
+  }>;
+  const byProject = new Map<string, typeof rows>();
+  for (const r of rows) byProject.set(r.project_id, [...(byProject.get(r.project_id) ?? []), r]);
+  const drop = ctx.db.prepare('DELETE FROM shot_image_retry WHERE shot_id = ?');
+  const sent: Array<{ projectId: string; shotIds: string[] }> = [];
+  for (const [projectId, list] of byProject) {
+    const p = getProject(ctx.db, projectId);
+    if (!p || p.settings.generator !== 'higgsfield') {
+      for (const r of list) drop.run(r.shot_id);
+      continue;
+    }
+    const needFrame = new Set((externalRequests(ctx, projectId).images as Array<{ shotId?: string }>).map((i) => i.shotId).filter(Boolean) as string[]);
+    const stale = stalePreviewShots(ctx, projectId);
+    for (const preview of [false, true]) {
+      const group = list.filter((r) => !!r.preview === preview);
+      if (!group.length) continue;
+      const still = group.filter((r) => getShot(ctx.db, r.shot_id) && (preview ? stale.has(r.shot_id) : needFrame.has(r.shot_id)));
+      for (const r of group) if (!still.includes(r)) drop.run(r.shot_id);
+      if (!still.length) continue;
+      const ids = still.map((r) => r.shot_id);
+      try {
+        if (preview) requestAgentTask(ctx, projectId, { kind: 'hf_unlimited', stage: 'images', shotIds: ids, preview: true, note: PREVIEW_NOTE });
+        else dispatch(ctx, projectId, 'images', ids, 1, FIX_NOTE);
+      } catch {
+        continue; // עדיין יש הרצה פעילה — ננסה שוב בדקה הבאה
+      }
+      for (const id of ids) drop.run(id);
+      sent.push({ projectId, shotIds: ids });
+      const nums = ids.map((id) => getShot(ctx.db, id)?.number).filter(Boolean).join(', ');
+      emit(ctx, { projectId, type: 'project.progress', actor: 'Claude', message: `השוטים ${nums} תוקנו — ההרצה הקודמת הסתיימה והתמונה החדשה נשלחה עכשיו`, payload: { shots: ids } });
+    }
+  }
+  return sent;
 }
 
 /** "וריאציות": עוד כמה טייקים לאותו שוט, בלי לדחות את הקיים — ואז משווים ובוחרים */

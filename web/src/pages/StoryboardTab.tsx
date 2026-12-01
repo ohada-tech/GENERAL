@@ -279,7 +279,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           <span className="spinner" />{' '}
           <strong>
             התיקונים התקבלו ✓ תמונה חדשה לשוטים {queuedShots.map((s) => `#${s.number}`).join(', ')}{' '}
-            {queuedRunning ? 'נוצרת עכשיו בהיגספילד (אנלימיטד)' : 'ממתינה בתור להיגספילד'}.
+            {queuedRunning ? 'נוצרת עכשיו בהיגספילד' : 'ממתינה בתור להיגספילד'}.
           </strong>{' '}
           היא תחליף את התמונה הישנה כאן ברגע שתעלה, אין צורך ללחוץ שוב. אפשר להמשיך לכתוב הערות על שוטים אחרים — הן נכנסות לאותו תור.
         </div>

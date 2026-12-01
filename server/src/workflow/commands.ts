@@ -794,6 +794,17 @@ export function approveAllShots(ctx: Ctx, projectId: string) {
  * תיאור, פרומפט תמונה, פרומפט הנפשה ושאר השדות הוויזואליים. הקריינות לא משתנה (היא של התסריט / ChatGPT).
  */
 export function requestShotFix(ctx: Ctx, shotId: string, note: string, opts: { apply?: boolean; batch?: string; autoImage?: boolean } = {}) {
+  const before = getShot(ctx.db, shotId);
+  // הערה שנייה לאותו שוט בזמן ש-Claude עוד מתקן את הקודמת — שתיהן נכנסות לתיקון (הקודמת לא נדרסת ונעלמת)
+  if (
+    before &&
+    opts.apply !== false &&
+    before.approval === 'needs_revision' &&
+    before.revisionNote.trim() &&
+    before.revisionNote.trim() !== note.trim() &&
+    activeShotFixes(ctx, before.projectId).has(shotId)
+  )
+    note = `${before.revisionNote.trim()}\n${note.trim()}`;
   const shot = setShotApproval(ctx, shotId, 'needs_revision', note);
   const p = mustProject(ctx, shot.projectId);
   const apply = opts.apply !== false && p.pipelineState !== 'stopped';
@@ -893,7 +904,9 @@ export function finishFixBatch(ctx: Ctx, projectId: string, batch: string, excep
     type: 'project.progress',
     actor: 'Claude',
     message: r.count
-      ? `השוטים ${nums} תוקנו ונשלחו לתמונה חדשה${r.error ? ` (${r.error})` : ''}`
+      ? r.deferred
+        ? `השוטים ${nums} תוקנו — התמונה החדשה תישלח לבד ברגע שההרצה הנוכחית בהיגספילד תסתיים`
+        : `השוטים ${nums} תוקנו ונשלחו לתמונה חדשה${r.error ? ` (${r.error})` : ''}`
       : `השוטים ${nums} תוקנו, אבל התמונה החדשה לא נשלחה: ${r.error || 'אין תמונה קודמת'}`,
     payload: { batch, shots: ids },
   });

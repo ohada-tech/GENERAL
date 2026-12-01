@@ -109,8 +109,8 @@ export function outdatedFrameShots(ctx: Ctx, projectId: string): Set<string> {
       "SELECT payload FROM events WHERE project_id = ? AND type = 'storyboard.reopened' AND json_extract(payload, '$.storyboardId') = ? ORDER BY created_at DESC LIMIT 1",
     )
     .get(projectId, sb.id) as { payload: string } | undefined;
-  if (!row) return out;
-  const snapshot = (JSON.parse(row.payload).snapshot ?? {}) as Record<string, string>;
+  // בלי "נפתח מחדש" אין צילום מצב — אבל טייק שיודע מאיזה שוט הוא נוצר עדיין מושווה אליו
+  const snapshot = (row ? (JSON.parse(row.payload).snapshot ?? {}) : {}) as Record<string, string>;
   const { latest } = latestMedia(ctx, projectId);
   for (const s of listShots(ctx.db, sb.id)) {
     const m = latest.get(`frame:${s.id}`);

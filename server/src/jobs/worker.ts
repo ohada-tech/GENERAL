@@ -13,6 +13,7 @@ import { HANDLERS, type JobHandler } from './handlers.js';
 import { checkForgottenTimer } from '../services/time.js';
 import { needsOwner, resolveAttention } from '../services/attention.js';
 import { requeueStuckHfRuns } from '../services/hf-runs.js';
+import { retryDeferredShotImages } from '../services/actions.js';
 
 const WORKER = 'worker';
 /** כמה זמן משימה מחכה לגשר של ChatGPT לפני שהיא נכשלת */
@@ -256,6 +257,12 @@ export function startWorker(ctx: Ctx, isCompleted: (projectId: string) => boolea
           // אוהד: חסמי "אין התקדמות מאז…" הוסרו — לא מזהים פרויקטים "תקועים" אוטומטית
           checkForgottenTimer(ctx);
           requeueStuckHfRuns(ctx);
+          // שוט שתוקן והתמונה החדשה שלו חיכתה להרצה אחרת — נשלח עכשיו אם אפשר
+          try {
+            retryDeferredShotImages(ctx);
+          } catch (err) {
+            console.error('[worker] deferred shot images', err);
+          }
         }
         let claimed = false;
         while (inFlight.size < Math.max(1, ctx.config.jobs.concurrency)) {
