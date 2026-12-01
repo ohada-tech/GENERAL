@@ -30,6 +30,38 @@ import { deformOutline, isDeformed, pointInPoly } from './deform';
 /** ראשית ה-Pasteboard המצטברת של כל תמונת מצב בהיסטוריה (לתיקון התצוגה בביטול/חזרה) */
 const snapOrigin = new WeakMap<object, { x: number; y: number }>();
 
+/* ---------- סביבת עבודה (Window > Workspace) ---------- */
+export const ALL_PANELS = ['Color', 'Swatches', 'Info', 'Properties', 'Adjustments', 'Character', 'Paragraph', 'Align', 'Transform', 'Layers', 'History', 'Paths'];
+/** h = גובה בפיקסלים שהמשתמש קבע (משמש כמשקל); null = ברירת המחדל */
+export interface WsGroup { id: string; names: string[]; tab: string; h: number | null; collapsed: boolean }
+export interface Workspace { width: number; groups: WsGroup[] }
+const WS_KEY = 'pe.workspace.v1';
+export function defaultWorkspace(): Workspace {
+  return {
+    width: 300,
+    groups: [
+      { id: 'top', names: ['Color', 'Swatches', 'Info'], tab: 'Color', h: null, collapsed: false },
+      { id: 'mid', names: ['Properties', 'Adjustments', 'Character', 'Paragraph', 'Align', 'Transform'], tab: 'Properties', h: null, collapsed: false },
+      { id: 'bottom', names: ['Layers', 'History', 'Paths'], tab: 'Layers', h: null, collapsed: false },
+    ],
+  };
+}
+function loadWorkspace(): Workspace {
+  try {
+    const raw = JSON.parse(localStorage.getItem(WS_KEY) || 'null');
+    if (!raw || !Array.isArray(raw.groups)) return defaultWorkspace();
+    const seen = new Set<string>();
+    const groups: WsGroup[] = [];
+    for (const g of raw.groups) {
+      const names = (Array.isArray(g?.names) ? g.names : []).filter((n: unknown) => typeof n === 'string' && ALL_PANELS.includes(n) && !seen.has(n) && seen.add(n));
+      if (!names.length) continue;
+      groups.push({ id: String(g.id || `g${groups.length}`), names, tab: names.includes(g.tab) ? g.tab : names[0], h: typeof g.h === 'number' && g.h > 0 ? g.h : null, collapsed: !!g.collapsed });
+    }
+    if (!groups.length) return defaultWorkspace();
+    return { width: typeof raw.width === 'number' ? Math.max(220, Math.min(640, raw.width)) : 300, groups };
+  } catch { return defaultWorkspace(); }
+}
+
 export interface DocState {
   doc: Doc;
   history: History;
@@ -889,12 +921,27 @@ export class Editor {
     window.setTimeout(() => { if (this.toastMsg?.id === id) { this.toastMsg = null; this.emit(); } }, tone === 'error' ? 6000 : 3200);
   }
 
-  /** הפאנל הפתוח בכל קבוצת פאנלים (Window) */
-  panelTabs: Record<string, string> = { top: 'Color', mid: 'Properties', bottom: 'Layers' };
+  /** סביבת העבודה: רוחב הדוק, הקבוצות, הטאבים שבהן, הגובה והכיווץ — נשמרת בדפדפן */
+  ws: Workspace = loadWorkspace();
+  saveWorkspace() { try { localStorage.setItem(WS_KEY, JSON.stringify(this.ws)); } catch { /* מצב פרטי */ } }
+  resetWorkspace() { this.ws = defaultWorkspace(); this.view.panels = true; this.saveWorkspace(); this.emit(); }
+  /** פתיחת פאנל (Window): מביא אותו לקדמת הקבוצה שלו, ואם נסגר — מחזיר אותו בקבוצה חדשה בתחתית */
   openPanel(name: string) {
-    const groups: Record<string, string[]> = { top: ['Color', 'Swatches', 'Info'], mid: ['Properties', 'Adjustments', 'Character', 'Paragraph', 'Align', 'Transform'], bottom: ['Layers', 'History', 'Paths'] };
-    for (const [g, names] of Object.entries(groups)) if (names.includes(name)) this.panelTabs[g] = name;
+    let g = this.ws.groups.find((x) => x.names.includes(name));
+    if (!g) { g = { id: `g${Date.now().toString(36)}`, names: [name], tab: name, h: null, collapsed: false }; this.ws.groups.push(g); }
+    g.tab = name;
+    g.collapsed = false;
     this.view.panels = true;
+    this.saveWorkspace();
+    this.emit();
+  }
+  closePanel(name: string) {
+    const g = this.ws.groups.find((x) => x.names.includes(name));
+    if (!g) return;
+    g.names = g.names.filter((n) => n !== name);
+    if (g.tab === name) g.tab = g.names[0];
+    if (!g.names.length) this.ws.groups = this.ws.groups.filter((x) => x !== g);
+    this.saveWorkspace();
     this.emit();
   }
 

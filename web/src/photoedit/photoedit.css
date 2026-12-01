@@ -246,7 +246,27 @@
 .pe-context { position: fixed; z-index: 130; }
 
 /* ---------- פאנלים: כרטיסי זכוכית צפים ---------- */
-.pe-panels { width: 300px; display: flex; flex-direction: column; gap: 10px; min-height: 0; padding-bottom: 2px; }
+.pe-panels { position: relative; width: 300px; display: flex; flex-direction: column; gap: 0; min-height: 0; padding-bottom: 2px; }
+/* סביבת עבודה גמישה: ידית רוחב בקצה, מפרידי גובה בין קבוצות, וגרירת טאבים */
+.pe-dock-resize { position: absolute; z-index: 5; top: 0; bottom: 0; left: -9px; width: 8px; cursor: col-resize; border-radius: 4px; }
+.pe-dock-resize:hover, body.pe-resizing .pe-dock-resize { background: rgba(10,132,255,.45); }
+body.pe-resizing, body.pe-resizing * { cursor: col-resize !important; user-select: none; }
+body.pe-resizing-v, body.pe-resizing-v * { cursor: row-resize !important; user-select: none; }
+.pe-pg-split { flex: 0 0 10px; cursor: row-resize; border-radius: 4px; position: relative; }
+.pe-pg-split::after { content: ''; position: absolute; left: 40%; right: 40%; top: 4px; height: 2px; border-radius: 2px; background: rgba(255,255,255,.0); transition: background 120ms; }
+.pe-pg-split:hover::after { background: rgba(255,255,255,.3); }
+.pe-pg-split.end { flex: 0 0 34px; cursor: default; margin-top: 10px; }
+.pe-pg-split.dropzone { cursor: copy; }
+.pe-pg-split.dropzone::after { left: 4px; right: 4px; top: 3px; height: 4px; background: rgba(10,132,255,.25); }
+.pe-pg-split.end.dropzone::after { top: 0; bottom: 0; height: auto; border: 1.5px dashed rgba(10,132,255,.6); background: rgba(10,132,255,.08); }
+.pe-pg-split.over::after { background: var(--pe-acc) !important; }
+.pe-pg.sized .pe-pg-body { max-height: none; }
+.pe-pg.sized:not(.collapsed) { min-height: 90px; }
+.pe-pg-tab { display: inline-flex; position: relative; }
+.pe-pg-tab.ins::before { content: ''; position: absolute; left: -2px; top: 3px; bottom: 3px; width: 2px; border-radius: 2px; background: var(--pe-acc); }
+.pe-pg-tab.end { width: 4px; height: 24px; }
+.pe-pg-tabs.drop-on { box-shadow: inset 0 0 0 1.5px rgba(10,132,255,.7); }
+.pe-pg-tabs button[draggable] { cursor: grab; }
 .pe-pg { display: flex; flex-direction: column; min-height: 0; background: var(--pe-glass); box-shadow: var(--pe-hi), var(--pe-shadow); border-radius: var(--pe-r-card); overflow: hidden; }
 .pe-pg-top { flex: 0 0 auto; }
 .pe-pg-mid { flex: 1 1 40%; }
