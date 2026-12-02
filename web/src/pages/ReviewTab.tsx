@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { InlineError, Loading, ErrorBox } from '../components/ui';
-import { api, assetUrl, useAction, useApi } from '../lib/api';
+import { api, assetUrl, thumbUrl, useAction, useApi } from '../lib/api';
 import { fmtDate } from '../lib/format';
 import type { TabProps } from './ProjectPage';
 
@@ -191,7 +191,7 @@ export function ReviewTab({ detail, reload }: TabProps) {
             return (
               <div key={s.id} className={`card rr-shot ${activeShot?.id === s.id ? 'rr-active' : ''}`}>
                 <div className="rr-shot-head">
-                  {img ? <img src={img} alt={`שוט ${s.number}`} loading="lazy" /> : <div className="rr-noimg">{s.number}</div>}
+                  {img ? <img src={thumbUrl(img)} alt={`שוט ${s.number}`} loading="lazy" /> : <div className="rr-noimg">{s.number}</div>}
                   <div className="stack-s grow">
                     <div className="row between wrap gap-s">
                       <strong>

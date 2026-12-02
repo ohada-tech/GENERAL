@@ -35,6 +35,7 @@ import { runningNow } from '../services/running.js';
 import * as secrets from '../services/secrets.js';
 import * as learning from '../services/learning.js';
 import * as knowledge from '../services/knowledge.js';
+import { thumbFile, thumbWidth } from '../services/thumbs.js';
 import * as time from '../services/time.js';
 import * as cmd from '../workflow/commands.js';
 import { emit } from '../workflow/events.js';
@@ -46,6 +47,11 @@ import { getMedia } from '../db/repo.js';
 type Body = Record<string, any>;
 
 export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
+  /** תמונה מוקטנת לקובץ (?w=), או null כשצריך לשלוח את המקור */
+  const thumbOf = async (row: Record<string, any>, w: unknown, size: number) => {
+    const width = thumbWidth(w, row.mime, size);
+    return width ? thumbFile(row.stored_path, path.join(ctx.config.dataDir, 'cache', 'thumbs'), row.id, width) : null;
+  };
   const mustProject = (id: string) => {
     const p = getProject(ctx.db, id);
     if (!p) throw new NotFoundError('פרויקט');
@@ -378,7 +384,14 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   app.get('/api/assets/:aid/file', async (req, reply) => {
     const row = getAssetRow(ctx.db, (req.params as any).aid);
     if (!row || !fs.existsSync(row.stored_path)) throw new NotFoundError('קובץ');
-    reply.header('Content-Type', row.mime);
+    const w = (req.query as any).w;
+    const thumb = await thumbOf(row, w, fs.statSync(row.stored_path).size);
+    // התוכן של קובץ לא משתנה אף פעם (קובץ חדש = מזהה חדש) — הדפדפן שומר ולא מוריד שוב.
+    const etag = `"${row.id}${thumb ? `-w${w}` : ''}"`;
+    reply.header('ETag', etag).header('Cache-Control', w && !thumb ? 'private, no-cache' : 'private, max-age=2592000, immutable');
+    if (req.headers['if-none-match'] === etag) return reply.code(304).send();
+    reply.header('Content-Type', thumb ? 'image/webp' : row.mime);
+    if (thumb) return reply.send(fs.createReadStream(thumb));
     // SVG (למשל לוגו שהגיע מאתר) — בלי סקריפטים, גם אם פותחים אותו ישירות
     if (/svg/i.test(row.mime)) reply.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox");
     reply.header('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(row.filename)}`);
@@ -562,13 +575,25 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!row || !fs.existsSync(row.stored_path)) throw new NotFoundError('קובץ');
     const size = fs.statSync(row.stored_path).size;
     const download = (req.query as any).download === '1';
+    const w = (req.query as any).w;
+    const thumb = download ? null : await thumbOf(row, w, size);
+    // הקובץ של פריט יכול להתחלף — הדפדפן שואל בכל פעם, ואם לא השתנה מקבל 304 בלי להוריד שוב
+    const etag = `"${row.id}${thumb ? `-w${w}` : ''}"`;
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (!download && !req.headers.range && req.headers['if-none-match'] === etag) return reply.code(304).send();
+    if (thumb) {
+      reply.header('Content-Type', 'image/webp');
+      return reply.send(fs.createReadStream(thumb));
+    }
     const project = getProject(ctx.db, m!.projectId);
     const name = download ? `${project?.name ?? 'video'}-${m!.kind}-v${m!.version}${path.extname(row.stored_path)}` : row.filename;
     reply.header('Content-Type', row.mime);
     reply.header('Accept-Ranges', 'bytes');
     reply.header('Content-Disposition', `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}`);
     // Range — כדי שאפשר יהיה לדלג בנגן הווידאו
-    const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
+    // If-Range ישן = הקובץ התחלף, שולחים את כולו ולא חלק מהחדש
+    const stale = req.headers['if-range'] && req.headers['if-range'] !== etag;
+    const range = stale ? null : /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ''));
     if (range && (range[1] || range[2])) {
       const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
       const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;

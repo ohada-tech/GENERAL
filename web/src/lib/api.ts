@@ -6,6 +6,9 @@ export const isCloud = () => typeof window !== 'undefined' && (window as unknown
 /** כתובת לקובץ שהועלה — מקומית מהשרת, בענן מאחסון הנכסים של ה-Artifact. */
 export const assetUrl = (id: string) => (isCloud() ? `/_blob/${id}` : `/api/assets/${id}/file`);
 
+/** אותה תמונה בגרסה מוקטנת לתצוגה במסך (הגדלה, פתיחה והורדה נשארות במקור). כתובת חיצונית או של הענן לא משתנה. */
+export const thumbUrl = (url: string, w: 640 | 1280 = 640) => (/^\/api\/(media|assets)\/[^/?]+\/file$/.test(url) ? `${url}?w=${w}` : url);
+
 export class ApiError extends Error {
   constructor(
     message: string,

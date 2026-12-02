@@ -17,7 +17,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { ConfirmButton, Empty, ErrorBox, Field, InlineError, Loading, ModeTag, Modal, StatusBadge, Tag } from '../components/ui';
-import { api, assetUrl, isCloud, useAction, useApi } from '../lib/api';
+import { api, assetUrl, isCloud, thumbUrl, useAction, useApi } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
 import type { TabProps } from './ProjectPage';
 import { Icon } from '../components/Icon';
@@ -372,7 +372,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
               <div key={s.id} className={`shot-card ap-${s.approval}`}>
                 <button type="button" className="shot-open" onClick={() => setOpenShot(s.id)} title="פתח את השוט לעריכה">
                 <div className={`shot-thumb ar-${project.brief.aspectRatio.replace(':', 'x') || '16x9'}`}>
-                  {preview ? <img src={preview} alt={`שוט ${s.number}`} loading="lazy" referrerPolicy="no-referrer" /> : <span>שוט {s.number}</span>}
+                  {preview ? <img src={thumbUrl(preview)} alt={`שוט ${s.number}`} loading="lazy" referrerPolicy="no-referrer" /> : <span>שוט {s.number}</span>}
                   {imageQueued[s.id] && (
                     <span className="shot-thumb-flag" title="התיקון התקבל. התמונה החדשה תחליף את הישנה ברגע שתעלה">
                       {imageQueued[s.id] === 'running' ? '⏳ תמונה חדשה נוצרת עכשיו' : '⏳ תמונה חדשה בתור'}
@@ -754,7 +754,7 @@ function ShotEditor({
             {imageUrl ? (
               <>
                 <button type="button" className="preview-zoom" onClick={() => onFullView(true)} title="תצוגה מלאה">
-                  <img src={imageUrl} alt="תצוגה מקדימה" referrerPolicy="no-referrer" />
+                  <img src={thumbUrl(imageUrl, 1280)} alt="תצוגה מקדימה" referrerPolicy="no-referrer" />
                 </button>
                 <button type="button" className="btn btn-sm" onClick={() => onFullView(true)}>
                   ⛶ תצוגה מלאה

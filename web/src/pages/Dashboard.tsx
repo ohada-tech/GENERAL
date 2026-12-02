@@ -2,7 +2,7 @@ import { formatDuration, nudgeText, NUDGE_AFTER_DAYS, waLink, STAGE_BY_KEY, resu
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Empty, ErrorBox, Field, InlineError, Loading, Modal, rowLink, StatusBadge, Tag } from '../components/ui';
-import { api, assetUrl, useAction, useApi } from '../lib/api';
+import { api, assetUrl, thumbUrl, useAction, useApi } from '../lib/api';
 import { daysUntil, fmtDate, fmtRelative } from '../lib/format';
 import { Icon } from '../components/Icon';
 import { LogoImg } from '../components/LogoImg';
@@ -78,7 +78,7 @@ function Frame({ p, tag }: { p: ProjectSummary; tag?: string }) {
   const word = (p.clientName || p.name).replace(/\(.*?\)/g, '').trim().split(/\s+/)[0]?.slice(0, 12) ?? '';
   return (
     <div className={`t-frame ${p.cover?.logo ? 't-frame-logo' : ''}`} style={{ '--h1': h, '--h2': (h + 48) % 360 } as React.CSSProperties}>
-      {src && p.cover?.logo ? <LogoImg src={src} /> : src ? <img src={src} alt="" loading="lazy" /> : <span className="t-initials" dir="auto">{word}</span>}
+      {src && p.cover?.logo ? <LogoImg src={src} /> : src ? <img src={thumbUrl(src)} alt="" loading="lazy" /> : <span className="t-initials" dir="auto">{word}</span>}
       {tag && <span className="t-frame-tag">{tag}</span>}
     </div>
   );

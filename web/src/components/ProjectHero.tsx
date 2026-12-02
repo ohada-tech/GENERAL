@@ -5,7 +5,7 @@
 import { resumeStage, STAGE_BY_KEY, STATUS_LABELS, type ProjectState, type StageKey } from '@apos/shared';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { assetUrl } from '../lib/api';
+import { assetUrl, thumbUrl } from '../lib/api';
 import { StatusBadge } from './ui';
 import { LogoImg } from './LogoImg';
 
@@ -79,7 +79,7 @@ export function ProjectHero({
   return (
     <section className="ph" style={{ '--h1': h, '--h2': (h + 48) % 360 } as React.CSSProperties}>
       <div className={`ph-art ${cover?.logo ? 'ph-art-logo' : ''}`} aria-hidden>
-        {src && cover?.logo ? <LogoImg src={src} /> : src ? <img src={src} alt="" /> : <span className="ph-word">{(client || name).replace(/\(.*?\)/g, '').trim().split(/\s+/)[0]}</span>}
+        {src && cover?.logo ? <LogoImg src={src} /> : src ? <img src={thumbUrl(src, 1280)} alt="" /> : <span className="ph-word">{(client || name).replace(/\(.*?\)/g, '').trim().split(/\s+/)[0]}</span>}
       </div>
       <div className="ph-body">
         <div className="ph-main">
