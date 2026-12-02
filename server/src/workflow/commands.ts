@@ -40,7 +40,7 @@ import {
 } from '../db/repo.js';
 import { emit } from './events.js';
 import { enqueueJob } from './queue.js';
-import { frameSignature, latestMedia, outdatedFrameShots, stalePreviewShots } from './production.js';
+import { approveStage, frameSignature, handledRevisionShots, latestMedia, outdatedFrameShots, stalePreviewShots, type ProductionStage } from './production.js';
 import { regenerateFixedShots } from '../services/actions.js';
 import { pendingImageShots } from '../services/agent-tasks.js';
 
@@ -928,7 +928,9 @@ export function approveStoryboard(ctx: Ctx, projectId: string, note = '') {
   const shots = listShots(ctx.db, sb.id);
   if (shots.length === 0) throw new GateError('אין שוטים בסטורי בורד');
   // אין צורך לאשר כל שוט לחוד: אישור הסטורי בורד מאשר את כל השוטים. חוסם רק שוט עם הערת תיקון שעוד לא טופלה
-  const unfixed = shots.filter((s) => s.approval === 'needs_revision');
+  // שוט שכבר נוצרה לו תמונה חדשה אחרי ההערה — ההערה טופלה ולא חוסמת
+  const handled = handledRevisionShots(ctx, projectId);
+  const unfixed = shots.filter((s) => s.approval === 'needs_revision' && !handled.has(s.id));
   if (unfixed.length) {
     throw new GateError(
       `יש שוטים עם הערת תיקון שעוד לא טופלה (${unfixed.map((s) => s.number).join(', ')}). לחץ "✨ תקן וייצר מחדש" או אשר אותם כמו שהם`,
@@ -985,6 +987,22 @@ export function approveStoryboard(ctx: Ctx, projectId: string, note = '') {
     recordFeedback(ctx, projectId, 'storyboard', note, 'approval');
     return getStoryboard(ctx.db, sb.id)!;
   });
+}
+
+/**
+ * "✓ אשר יצירת תמונות" כשהסטורי בורד פתוח לעריכה: האישור סוגר קודם את העריכה (כמו "🔒 סגור עריכה")
+ * ואז מאשר את התמונות — לחיצה אחת, בלי שגיאה "יש לאשר את הסטורי בורד".
+ */
+export function approveProductionStage(ctx: Ctx, projectId: string, stage: ProductionStage, note = '') {
+  if (stage === 'images' && currentStoryboard(ctx.db, projectId)?.status === 'draft') {
+    try {
+      approveStoryboard(ctx, projectId);
+    } catch (e) {
+      if (e instanceof GateError) throw new GateError(`אי אפשר לאשר את התמונות עדיין: ${e.message}`);
+      throw e;
+    }
+  }
+  return approveStage(ctx, projectId, stage, note);
 }
 
 export function reopenStoryboard(ctx: Ctx, projectId: string) {

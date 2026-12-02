@@ -81,4 +81,25 @@ describe('פתיחת הסטורי בורד לעריכה אחרי שהתמונו�
     expect(prod.externalRequests(ctx, p.id).images).toHaveLength(0);
     expect(listMedia(ctx.db, p.id, 'frame').find((m) => m.id === fresh.id)!.status).toBe('ready');
   });
+
+  it('"אשר יצירת תמונות" בזמן עריכה סוגר את העריכה, והערה שכבר קיבלה תמונה חדשה לא חוסמת', async () => {
+    const ctx = makeCtx();
+    const { p, shots } = await withImages(ctx);
+    cmd.reopenStoryboard(ctx, p.id);
+    prod.reopenStage(ctx, p.id, 'images');
+    ctx.advance(1);
+    cmd.setShotApproval(ctx, shots[1].id, 'needs_revision', 'לא דומה לדמות');
+    // הערה בלי תמונה חדשה — עדיין חוסמת, עם הסבר ברור
+    expect(() => cmd.approveProductionStage(ctx, p.id, 'images')).toThrow(/הערת תיקון/);
+    expect(currentStoryboard(ctx.db, p.id)!.status).toBe('draft');
+
+    // תמונה חדשה נוצרה אחרי ההערה — ההערה טופלה
+    ctx.advance(1);
+    prod.addExternalMedia(ctx, p.id, { kind: 'frame', shotId: shots[1].id, data: sampleMedia().png, mime: 'image/png', filename: 'n.png', source: 'higgsfield-unlimited' });
+    expect([...prod.handledRevisionShots(ctx, p.id)]).toEqual([shots[1].id]);
+
+    cmd.approveProductionStage(ctx, p.id, 'images');
+    expect(currentStoryboard(ctx.db, p.id)!.status).toBe('approved');
+    expect(imagesStage(ctx, p.id).status).toBe('completed');
+  });
 });

@@ -33,6 +33,8 @@ interface StoryboardData {
   frames?: Record<string, { mediaId: string; status: string; version: number; outdated?: boolean }>;
   /** שוטים ש-Claude מתקן עכשיו לפי ההערה */
   fixing?: string[];
+  /** שוטים עם הערה שכבר נוצרה להם תמונה חדשה אחריה — ההערה טופלה ולא חוסמת את "סגור עריכה" */
+  revisionHandled?: string[];
   /** שוטים שתמונה חדשה שלהם כבר בדרך: running = נוצרת עכשיו בהיגספילד, queued = ממתינה בתור */
   imageQueued?: Record<string, 'queued' | 'running'>;
   /** נפתח לעריכה אחרי שאושר — "סגור עריכה" משאיר את התמונות של שוטים שלא השתנו */
@@ -133,8 +135,10 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
   const refs = data?.references ?? [];
   const readOnly = !sb || sb.status !== 'draft';
   const approvedCount = shots.filter((s) => s.approval === 'approved').length;
-  const fixing = new Set(data?.fixing ?? []);
-  const needsRevision = shots.filter((s) => s.approval === 'needs_revision');
+  const revisionHandled = new Set(data?.revisionHandled ?? []);
+  // תיקון שכבר יש לו תמונה חדשה לא נחשב "בתיקון" ולא חוסם
+  const fixing = new Set((data?.fixing ?? []).filter((id) => !revisionHandled.has(id)));
+  const needsRevision = shots.filter((s) => s.approval === 'needs_revision' && !revisionHandled.has(s.id));
   // התמונה של השוט לא מראה את התיקון: טייק שנוצר לפני התיקון, או תמונה שהועלתה לשוט לפני התיקון
   const previewOutdated = new Set(data?.previewOutdated ?? []);
   const imageQueued = data?.imageQueued ?? {};
@@ -144,7 +148,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
   const queuedRunning = queuedShots.some((s) => imageQueued[s.id] === 'running');
   // "✨ תקן וייצר מחדש": שוטים עם הערה שלא טופלה + שוטים שכבר תוקנו ומחכים לתמונה חדשה
   const fixTargets = shots.filter(
-    (s) => !fixing.has(s.id) && ((s.approval === 'needs_revision' && !!s.revisionNote) || (s.approval !== 'needs_revision' && imgOutdated(s.id))),
+    (s) => !fixing.has(s.id) && ((s.approval === 'needs_revision' && !!s.revisionNote && !revisionHandled.has(s.id)) || (s.approval !== 'needs_revision' && imgOutdated(s.id))),
   );
   const fixWithImages = fixTargets.some((s) => !!data?.frames?.[s.id] || !!s.previewAssetId);
   const editing = !!data?.editingAfterApproval && sb?.status === 'draft';

@@ -124,6 +124,29 @@ export function outdatedFrameShots(ctx: Ctx, projectId: string): Set<string> {
 }
 
 /**
+ * שוטים עם הערת תיקון שכבר נוצרה להם תמונה חדשה אחרי ההערה (למשל ב-Claude Code במחשב, בלי עבודת התיקון של השרת).
+ * ההערה טופלה בפועל — היא לא חוסמת את "סגור עריכה" ואת אישור התמונות.
+ */
+export function handledRevisionShots(ctx: Ctx, projectId: string): Set<string> {
+  const out = new Set<string>();
+  const sb = currentStoryboard(ctx.db, projectId);
+  if (!sb) return out;
+  const pending = listShots(ctx.db, sb.id).filter((s) => s.approval === 'needs_revision');
+  if (!pending.length) return out;
+  const { latest } = latestMedia(ctx, projectId);
+  const noteAt = ctx.db.prepare(
+    "SELECT MAX(created_at) AS at FROM events WHERE project_id = ? AND type = 'shot.revision_requested' AND json_extract(payload, '$.shotId') = ?",
+  );
+  for (const s of pending) {
+    const m = latest.get(`frame:${s.id}`);
+    if (!m || (m.status !== 'ready' && m.status !== 'approved')) continue;
+    const at = (noteAt.get(projectId, s.id) as { at: string | null } | undefined)?.at ?? s.updatedAt;
+    if (m.createdAt > at) out.add(s.id);
+  }
+  return out;
+}
+
+/**
  * שוטים בסטורי בורד בטיוטה שהתמונה שלהם היא תמונה שהועלתה לשוט (previewAssetId, בלי טייק של הפקה),
  * והשוט תוקן אחרי שהיא הועלתה — Claude שינה אותו לפי הערה, או שהפרומפט/התיאור נערכו. התמונה כבר לא מראה את השוט.
  */

@@ -211,6 +211,8 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       previewOutdated: [...prod.stalePreviewShots(ctx, id)],
       // שוטים ש-Claude מתקן עכשיו לפי ההערה
       fixing: [...cmd.activeShotFixes(ctx, id)],
+      // שוטים עם הערה שכבר נוצרה להם תמונה חדשה אחריה — ההערה טופלה ולא חוסמת את "סגור עריכה"
+      revisionHandled: [...prod.handledRevisionShots(ctx, id)],
       // שוטים שתמונה חדשה שלהם כבר בדרך (משימת Claude בהיגספילד בתור או רצה)
       imageQueued: Object.fromEntries(agent.pendingImageShots(ctx, id)),
       // נפתח לעריכה אחרי אישור: "סגור עריכה" משאיר את התמונות של שוטים שלא השתנו
@@ -421,7 +423,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     prod.approveQaPassed(ctx, (req.params as any).id, mustStage((req.params as any).stage)),
   );
   app.post('/api/projects/:id/production/:stage/approve', async (req) =>
-    prod.approveStage(ctx, (req.params as any).id, mustStage((req.params as any).stage), ((req.body ?? {}) as Body).note ?? ''),
+    cmd.approveProductionStage(ctx, (req.params as any).id, mustStage((req.params as any).stage), ((req.body ?? {}) as Body).note ?? ''),
   );
   app.post('/api/projects/:id/production/:stage/done-externally', async (req) =>
     prod.markStageDoneExternally(ctx, (req.params as any).id, mustStage((req.params as any).stage), ((req.body ?? {}) as Body).note ?? ''),
