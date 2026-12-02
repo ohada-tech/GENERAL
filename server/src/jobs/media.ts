@@ -11,6 +11,7 @@ import {
   ttsModelFor,
   TTS_V3,
   VIDEO_MODELS,
+  kieVideoModel,
   videoModelForShot,
   type Job,
   type Media,
@@ -189,7 +190,7 @@ const clipGenerate: JobHandler<MediaOut> = {
     const project = getProject(ctx.db, m.projectId)!;
     const shot = m.shotId ? getShot(ctx.db, m.shotId) : null;
     if (!shot) throw new GateError('השוט נמחק');
-    const vm = videoModelForShot(shot.animationModel, project.settings.videoModel);
+    const vm = kieVideoModel(videoModelForShot(shot.animationModel, project.settings.videoModel));
     const duration = clipDuration(vm, shot.durationSec || 5);
     const tick = heartbeat(ctx, job);
     let taskId = m.params.taskId as string | undefined;

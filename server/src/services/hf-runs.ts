@@ -99,7 +99,7 @@ const map = (r: Row): HfRun => ({
 
 /** שם המודל ב-CLI של היגספילד */
 const HF_IMAGE_JOB: Record<string, string> = { 'nano-banana-pro': 'nano_banana_pro', 'nano-banana-2': 'nano_banana_flash', 'seedream-5-lite': 'seedream_v5_lite' };
-const HF_VIDEO_JOB: Record<string, string> = { 'kling-3.0': 'kling3_0', 'seedance-2': 'seedance_2_0', 'seedance-2-mini': 'seedance_2_0_mini' };
+const HF_VIDEO_JOB: Record<string, string> = { 'kling-3.0': 'kling3_0', 'kling-4.0': 'kling4_0', 'seedance-2': 'seedance_2_0', 'seedance-2-mini': 'seedance_2_0_mini' };
 
 export function lastHfRun(ctx: Ctx, projectId: string, stage: HfStage): HfRun | null {
   const r = ctx.db.prepare('SELECT * FROM hf_runs WHERE project_id = ? AND stage = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1').get(projectId, stage) as Row | undefined;
@@ -293,7 +293,13 @@ export function nextHfRun(ctx: Ctx) {
         params:
           run.stage === 'images'
             ? { aspect_ratio: aspect, ...(/nano/.test(p.settings.imageModel) ? { resolution: '2k' } : {}) }
-            : { aspect_ratio: aspect, duration: Math.max(4, Math.min(10, Math.round(s?.d || 5))), ...(res ? hfVideoParams(vm.id, res) : {}) },
+            : {
+                aspect_ratio: aspect,
+                duration: Math.max(4, Math.min(10, Math.round(s?.d || 5))),
+                // Kling 4 בלי mode/resolution היה רץ כ-text-to-video ב-1080p — שולחים תמיד; יחס שהוא לא מכיר הולך לפי התמונה
+                ...(res || vm.id === 'kling-4.0' ? hfVideoParams(vm.id, res) : {}),
+                ...(vm.id === 'kling-4.0' && !['21:9', '16:9', '9:16', '1:1'].includes(aspect) ? { aspect_ratio: 'auto' } : {}),
+              },
         credits: run.stage === 'images' ? hfImageCredits(p.settings.imageModel) : hfVideoCredits(vm.id, s?.d || 5, res),
         resolution: run.stage === 'animation' ? hfVideoRes(vm.id, res) : undefined,
         references:

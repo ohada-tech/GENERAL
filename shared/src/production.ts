@@ -87,8 +87,10 @@ export interface VideoModelDef {
   durationAsString: boolean;
   hasAspect: boolean;
   extra?: Record<string, unknown>;
-  /** מילות מפתח בשדה animationModel של השוט שמפנות למודל הזה */
+  /** מילות מפתח בשדה animationModel של השוט שמפנות למודל הזה (המפתח הארוך ביותר שנמצא מנצח) */
   match: string[];
+  /** קיים רק בהיגספילד — הפקה דרך KIE רצה במודל ברירת המחדל (kieVideoModel) */
+  hfOnly?: boolean;
 }
 
 /**
@@ -110,6 +112,19 @@ export const VIDEO_MODELS: VideoModelDef[] = [
     hasAspect: false,
     extra: { sound: false, mode: 'pro', multi_shots: false },
     match: ['kling'],
+  },
+  {
+    // Higgsfield בלבד (CLI: kling4_0, נבדק 2.12.2026); ב-KIE המזהה לא אומת
+    id: 'kling-4.0',
+    apiModel: '',
+    label: 'Kling 4 · הדור החדש, היגספילד',
+    creditsPerSec: 0,
+    durations: [4, 5, 6, 7, 8, 9, 10],
+    imageField: 'image_urls',
+    durationAsString: true,
+    hasAspect: false,
+    match: ['kling 4', 'kling-4', 'kling4'],
+    hfOnly: true,
   },
   {
     id: 'seedance-2-mini',
@@ -168,7 +183,7 @@ export const imageModel = (id: string) => IMAGE_MODELS.find((m) => m.id === id) 
  */
 export const HF_USD_PER_CREDIT = 0.04;
 export const HF_IMAGE_CREDITS: Record<string, number> = { 'nano-banana-2': 2, 'nano-banana-pro': 2, 'seedream-5-lite': 1 };
-export const HF_VIDEO_CREDITS_PER_5S: Record<string, number> = { 'kling-3.0': 8.75, 'seedance-2': 22.5, 'seedance-2-mini': 5 };
+export const HF_VIDEO_CREDITS_PER_5S: Record<string, number> = { 'kling-3.0': 8.75, 'kling-4.0': 12.5, 'seedance-2': 22.5, 'seedance-2-mini': 5 };
 export const hfImageCredits = (modelId: string) => HF_IMAGE_CREDITS[modelId] ?? 2;
 /** איכות ההנפשה שאוהד בוחר בפאנל ההנפשה */
 export type VideoRes = '720p' | '1080p' | '2k' | '4k';
@@ -183,10 +198,15 @@ export const isVideoRes = (v: unknown): v is VideoRes => VIDEO_RESOLUTIONS.some(
 /**
  * רזולוציות שכל מודל תומך בהן ב-CLI של היגספילד, העלות ל-5 שניות והפרמטר שנשלח
  * (`higgsfield model get` + `generate cost`, 29.11.2026). Kling 3.0 — לפי mode (std=720p, pro=1080p, 4k);
- * Seedance 2.0 — 720p/1080p/4k; Mini — 720p בלבד. 2K לא קיים באף אחד מהם.
+ * Kling 4 — 720p/1080p/4k, תמיד mode=image-to-video (נמדד 2.12.2026); Seedance 2.0 — 720p/1080p/4k; Mini — 720p בלבד. 2K לא קיים באף אחד מהם.
  */
 export const HF_VIDEO_RES: Record<string, Partial<Record<VideoRes, { credits5s: number; params: Record<string, string> }>>> = {
   'kling-3.0': { '720p': { credits5s: 8.75, params: { mode: 'std' } }, '1080p': { credits5s: 10, params: { mode: 'pro' } }, '4k': { credits5s: 30, params: { mode: '4k' } } },
+  'kling-4.0': {
+    '720p': { credits5s: 12.5, params: { mode: 'image-to-video', resolution: '720p' } },
+    '1080p': { credits5s: 18.75, params: { mode: 'image-to-video', resolution: '1080p' } },
+    '4k': { credits5s: 45, params: { mode: 'image-to-video', resolution: '4k' } },
+  },
   'seedance-2': {
     '720p': { credits5s: 22.5, params: { resolution: '720p' } },
     '1080p': { credits5s: 60, params: { resolution: '1080p' } },
@@ -216,8 +236,19 @@ export const videoModel = (id: string) => VIDEO_MODELS.find((m) => m.id === id) 
 /** מודל וידאו לשוט: לפי ההמלצה שבסטורי בורד, אחרת ברירת המחדל של הפרויקט. */
 export function videoModelForShot(animationModelText: string, projectDefault: string): VideoModelDef {
   const t = animationModelText.toLowerCase();
-  return VIDEO_MODELS.find((m) => m.match.some((k) => t.includes(k))) ?? videoModel(projectDefault);
+  let best: VideoModelDef | null = null;
+  let len = 0;
+  for (const m of VIDEO_MODELS)
+    for (const k of m.match)
+      if (k.length > len && t.includes(k)) {
+        best = m;
+        len = k.length;
+      }
+  return best ?? videoModel(projectDefault);
 }
+
+/** המודל שרץ בפועל דרך KIE: מודל שקיים רק בהיגספילד מוחלף בברירת המחדל */
+export const kieVideoModel = (m: VideoModelDef): VideoModelDef => (m.hfOnly ? VIDEO_MODELS[0] : m);
 
 const NO_CHARACTER = /^\s*(|-|—|none|n\/a|no one|nobody|no character|no people|ללא|אין|אין דמות|בלי דמות|מוצר בלבד|product only)\s*\.?\s*$/i;
 const FACE_WORDS =

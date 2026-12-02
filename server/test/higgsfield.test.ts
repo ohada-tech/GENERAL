@@ -172,6 +172,8 @@ describe('Higgsfield mode (Claude / manual uploads)', () => {
     expect(hfVideoParams('kling-3.0', '4k')).toEqual({ mode: '4k' });
     expect(hfVideoCredits('seedance-2', 5, '1080p')).toBe(60);
     expect(hfVideoCredits('kling-3.0', 5)).toBe(8.75);
+    expect(hfVideoCredits('kling-4.0', 5, '1080p')).toBe(18.75);
+    expect(hfVideoParams('kling-4.0', null)).toEqual({ mode: 'image-to-video', resolution: '720p' });
     const ctx = makeCtx();
     const { p, shots } = await readyProject(ctx);
     for (const s of shots) cmd.updateShot(ctx, s.id, { character: '', imagePrompt: 'Product on a table', animationPrompt: 'slow push in', action: 'product', shotType: 'wide' });
@@ -203,6 +205,11 @@ describe('Higgsfield mode (Claude / manual uploads)', () => {
     await app.inject({ method: 'POST', url: `/api/projects/${p.id}/agent`, payload: { kind: 'hf_unlimited', stage: 'animation', scope: 'all', group: 'others', model: 'kling-3.0', resolution: '2k' } });
     const task = (await app.inject({ url: '/api/agent/next' })).json();
     expect(task.prompt).toContain('→ Kling 3.0 at 1080p');
+    // Kling 4 בלי איכות שנבחרה: kling4_0, תמיד מהתמונה וב-720p שעליו חושבה העלות
+    const k4 = (await app.inject({ method: 'POST', url, payload: { scope: 'pilot', custom: true, group: 'others', model: 'kling-4.0' } })).json();
+    expect(k4).toMatchObject({ status: 'queued', model: 'kling-4.0' });
+    const k4next = (await app.inject({ url: '/api/hf/next' })).json();
+    expect(k4next.items[0]).toMatchObject({ job: 'kling4_0', params: { mode: 'image-to-video', resolution: '720p' } });
   });
 
   it('משימה ל-Claude מכפתור: אנלימיטד פיילוט ובדיקת איכות, העובד מקבל הוראות ומדווח', async () => {

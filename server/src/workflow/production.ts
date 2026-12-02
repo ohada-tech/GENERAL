@@ -14,6 +14,7 @@ import { hfImageCredits, hfVideoCredits,
   KIE_USD_PER_CREDIT,
   MUSIC,
   ttsModelFor,
+  kieVideoModel,
   videoModelForShot,
   type CostEstimate,
   type Media,
@@ -214,7 +215,7 @@ export function planStage(ctx: Ctx, project: Project, stage: ProductionStage) {
     for (const s of shots) items.push({ kind: 'frame', shotId: s.id, credits: m.credits, label: `תמונה · ${m.label.split(' · ')[0]}` });
   } else if (stage === 'animation') {
     for (const s of shots) {
-      const vm = videoModelForShot(s.animationModel, project.settings.videoModel);
+      const vm = kieVideoModel(videoModelForShot(s.animationModel, project.settings.videoModel));
       const dur = clipDuration(vm, s.durationSec || 5);
       items.push({ kind: 'clip', shotId: s.id, credits: vm.creditsPerSec * dur, label: `קליפ · ${vm.label.split(' · ')[0]}` });
     }
