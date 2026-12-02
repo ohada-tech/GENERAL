@@ -460,6 +460,23 @@ function AboutDialog({ ed }: { ed: Editor }) {
   );
 }
 
+function SaveWorkspaceDialog({ ed }: { ed: Editor }) {
+  const [name, setName] = useState('');
+  const names = Object.keys(ed.savedWorkspaces());
+  const save = () => { const n = name.trim(); if (!n) return; ed.storeWorkspace(n); ed.closeDialog(); };
+  return (
+    <Modal title="שמירת סביבת העבודה" onClose={() => ed.closeDialog()}>
+      <div dir="rtl" className="pe-ws-save">
+        <input className="pe-input" autoFocus value={name} placeholder="שם, למשל: מודעות" maxLength={40} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') save(); if (e.key === 'Escape') ed.closeDialog(); }} />
+        <button type="button" className="pe-btn primary" disabled={!name.trim()} onClick={save}>{names.includes(name.trim()) ? 'עדכון' : 'שמירה'}</button>
+      </div>
+      {names.map((n) => (
+        <div key={n} dir="rtl" className="pe-ws-row"><span>{n}</span><button type="button" className="pe-btn" onClick={() => setName(n)}>עדכון</button><button type="button" className="pe-btn" onClick={() => ed.deleteWorkspace(n)}>מחיקה</button></div>
+      ))}
+    </Modal>
+  );
+}
+
 export function Dialogs({ ed, projectId }: { ed: Editor; projectId: string | null }) {
   useEditor(ed);
   const dlg = ed.dialog;
@@ -478,6 +495,7 @@ export function Dialogs({ ed, projectId }: { ed: Editor; projectId: string | nul
     case 'shortcuts': return <ShortcutsDialog ed={ed} />;
     case 'confirmClose': return <ConfirmClose ed={ed} index={dlg.data.index} />;
     case 'placeProject': return projectId ? <PlaceFromProject ed={ed} projectId={projectId} /> : null;
+    case 'saveWorkspace': return <SaveWorkspaceDialog ed={ed} />;
     case 'about': return <AboutDialog ed={ed} />;
     case 'genFill': return ed.doc?.selection ? <GenFillDialog ed={ed} /> : null;
     default: return <SelectDialogs ed={ed} />;

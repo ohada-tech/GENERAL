@@ -34,11 +34,16 @@ const snapOrigin = new WeakMap<object, { x: number; y: number }>();
 export const ALL_PANELS = ['Color', 'Swatches', 'Info', 'Properties', 'Adjustments', 'Character', 'Paragraph', 'Align', 'Transform', 'Layers', 'History', 'Paths'];
 /** h = גובה בפיקסלים שהמשתמש קבע (משמש כמשקל); null = ברירת המחדל */
 export interface WsGroup { id: string; names: string[]; tab: string; h: number | null; collapsed: boolean }
-export interface Workspace { width: number; groups: WsGroup[] }
+/** קבוצה צפה: חלון מעל הקנבס (x,y,w,h בפיקסלים של החלון) */
+export interface WsFloat extends WsGroup { x: number; y: number; w: number; h: number }
+export interface Workspace { width: number; side: 'right' | 'left'; groups: WsGroup[]; floats: WsFloat[] }
 const WS_KEY = 'pe.workspace.v1';
+const WS_SAVED_KEY = 'pe.workspaces.saved.v1';
 export function defaultWorkspace(): Workspace {
   return {
     width: 300,
+    side: 'right',
+    floats: [],
     groups: [
       { id: 'top', names: ['Color', 'Swatches', 'Info'], tab: 'Color', h: null, collapsed: false },
       { id: 'mid', names: ['Properties', 'Adjustments', 'Character', 'Paragraph', 'Align', 'Transform'], tab: 'Properties', h: null, collapsed: false },
@@ -46,20 +51,27 @@ export function defaultWorkspace(): Workspace {
     ],
   };
 }
+/** ניקוי סידור שנשמר: רק פאנלים קיימים, בלי כפילויות, ערכים בתחום */
+export function parseWorkspace(raw: any): Workspace | null {
+  if (!raw || !Array.isArray(raw.groups)) return null;
+  const seen = new Set<string>();
+  const num = (v: unknown, d: number, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
+  const clean = (g: any, i: number, pre: string): WsGroup | null => {
+    const names = (Array.isArray(g?.names) ? g.names : []).filter((n: unknown) => typeof n === 'string' && ALL_PANELS.includes(n) && !seen.has(n) && seen.add(n));
+    if (!names.length) return null;
+    return { id: String(g.id || `${pre}${i}`), names, tab: names.includes(g.tab) ? g.tab : names[0], h: typeof g.h === 'number' && g.h > 0 ? g.h : null, collapsed: !!g.collapsed };
+  };
+  const groups = raw.groups.map((g: any, i: number) => clean(g, i, 'g')).filter(Boolean) as WsGroup[];
+  const floats: WsFloat[] = [];
+  (Array.isArray(raw.floats) ? raw.floats : []).forEach((f: any, i: number) => {
+    const g = clean(f, i, 'f');
+    if (g) floats.push({ ...g, x: num(f.x, 200, 0, 8000), y: num(f.y, 120, 0, 8000), w: num(f.w, 300, 220, 900), h: num(f.h, 320, 120, 1600) });
+  });
+  if (!groups.length && !floats.length) return null;
+  return { width: num(raw.width, 300, 220, 640), side: raw.side === 'left' ? 'left' : 'right', groups, floats };
+}
 function loadWorkspace(): Workspace {
-  try {
-    const raw = JSON.parse(localStorage.getItem(WS_KEY) || 'null');
-    if (!raw || !Array.isArray(raw.groups)) return defaultWorkspace();
-    const seen = new Set<string>();
-    const groups: WsGroup[] = [];
-    for (const g of raw.groups) {
-      const names = (Array.isArray(g?.names) ? g.names : []).filter((n: unknown) => typeof n === 'string' && ALL_PANELS.includes(n) && !seen.has(n) && seen.add(n));
-      if (!names.length) continue;
-      groups.push({ id: String(g.id || `g${groups.length}`), names, tab: names.includes(g.tab) ? g.tab : names[0], h: typeof g.h === 'number' && g.h > 0 ? g.h : null, collapsed: !!g.collapsed });
-    }
-    if (!groups.length) return defaultWorkspace();
-    return { width: typeof raw.width === 'number' ? Math.max(220, Math.min(640, raw.width)) : 300, groups };
-  } catch { return defaultWorkspace(); }
+  try { return parseWorkspace(JSON.parse(localStorage.getItem(WS_KEY) || 'null')) ?? defaultWorkspace(); } catch { return defaultWorkspace(); }
 }
 
 export interface DocState {
@@ -927,7 +939,7 @@ export class Editor {
   resetWorkspace() { this.ws = defaultWorkspace(); this.view.panels = true; this.saveWorkspace(); this.emit(); }
   /** פתיחת פאנל (Window): מביא אותו לקדמת הקבוצה שלו, ואם נסגר — מחזיר אותו בקבוצה חדשה בתחתית */
   openPanel(name: string) {
-    let g = this.ws.groups.find((x) => x.names.includes(name));
+    let g: WsGroup | undefined = this.findPanel(name);
     if (!g) { g = { id: `g${Date.now().toString(36)}`, names: [name], tab: name, h: null, collapsed: false }; this.ws.groups.push(g); }
     g.tab = name;
     g.collapsed = false;
@@ -935,13 +947,46 @@ export class Editor {
     this.saveWorkspace();
     this.emit();
   }
+  /** הקבוצה (בדוק או צפה) שהפאנל נמצא בה */
+  findPanel(name: string): WsGroup | undefined { return [...this.ws.groups, ...this.ws.floats].find((x) => x.names.includes(name)); }
+  closeGroup(g: WsGroup) {
+    this.ws.groups = this.ws.groups.filter((x) => x !== g);
+    this.ws.floats = this.ws.floats.filter((x) => x !== g);
+    this.saveWorkspace();
+    this.emit();
+  }
   closePanel(name: string) {
-    const g = this.ws.groups.find((x) => x.names.includes(name));
+    const g = this.findPanel(name);
     if (!g) return;
     g.names = g.names.filter((n) => n !== name);
     if (g.tab === name) g.tab = g.names[0];
-    if (!g.names.length) this.ws.groups = this.ws.groups.filter((x) => x !== g);
+    if (!g.names.length) { this.closeGroup(g); return; }
     this.saveWorkspace();
+    this.emit();
+  }
+  /* סביבות עבודה שמורות בשם */
+  savedWorkspaces(): Record<string, unknown> {
+    try { const r = JSON.parse(localStorage.getItem(WS_SAVED_KEY) || '{}'); return r && typeof r === 'object' && !Array.isArray(r) ? r : {}; } catch { return {}; }
+  }
+  private writeSaved(all: Record<string, unknown>) {
+    try { localStorage.setItem(WS_SAVED_KEY, JSON.stringify(all)); return true; } catch { this.toast('הדפדפן לא מאפשר לשמור סביבות עבודה', 'error'); return false; }
+  }
+  storeWorkspace(name: string) {
+    if (this.writeSaved({ ...this.savedWorkspaces(), [name]: this.ws })) this.toast(`סביבת העבודה "${name}" נשמרה`);
+    this.emit();
+  }
+  applyWorkspace(name: string) {
+    const w = parseWorkspace(this.savedWorkspaces()[name]);
+    if (!w) return;
+    this.ws = w;
+    this.view.panels = true;
+    this.saveWorkspace();
+    this.emit();
+  }
+  deleteWorkspace(name: string) {
+    const all = { ...this.savedWorkspaces() };
+    delete all[name];
+    this.writeSaved(all);
     this.emit();
   }
 

@@ -6,7 +6,7 @@ import { canPromptInstall, isInstalledApp, onInstallChange, promptInstall } from
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ADJUSTMENTS, FILTERS } from '../adjust';
-import { Editor, type WsGroup } from '../editor';
+import { Editor, type WsFloat, type WsGroup } from '../editor';
 import { loadGoogleFonts } from '../fonts';
 import { cloud, recovery, deserialize, type CloudDoc, type RecoveryEntry } from '../io';
 import { pretty } from '../shortcuts';
@@ -242,19 +242,24 @@ function menus(ed: Editor, projectId: string | null): Array<{ title: string; ite
     { title: 'Window', items: [
       // כמו בפוטושופ: ✓ = הפאנל פתוח; לחיצה על פאנל שכבר מוצג בקדמת הקבוצה סוגרת אותו
       ...['Layers', 'Properties', 'Adjustments', 'History', 'Paths', 'Color', 'Swatches', 'Info', 'Character', 'Paragraph', 'Align', 'Transform'].map((p) => {
-        const g = ed.ws.groups.find((x) => x.names.includes(p));
+        const g = ed.findPanel(p);
         return { label: p, en: '', checked: !!g, act: () => (g && g.tab === p && !g.collapsed && ed.view.panels ? ed.closePanel(p) : ed.openPanel(p)) };
       }),
       { sep: true },
       { label: 'סביבת עבודה', en: 'Workspace', sub: [
         { label: 'איפוס סביבת העבודה', en: 'Reset Essentials', act: () => ed.resetWorkspace() },
+        { label: 'שמירת סביבת העבודה…', en: 'New', act: () => ed.openDialog('saveWorkspace') },
+        ...Object.keys(ed.savedWorkspaces()).map((n) => ({ label: n, act: () => ed.applyWorkspace(n) })),
+        { sep: true },
+        { label: 'פאנלים בצד שמאל', en: 'Dock Left', checked: ed.ws.side === 'left', act: () => { ed.ws.side = ed.ws.side === 'left' ? 'right' : 'left'; ed.saveWorkspace(); ed.emit(); } },
+        { label: 'החזרת פאנלים צפים לדוק', en: 'Dock All', disabled: !ed.ws.floats.length, act: () => { ed.ws.groups.push(...ed.ws.floats.map((f) => ({ id: f.id, names: f.names, tab: f.tab, h: f.h, collapsed: f.collapsed }))); ed.ws.floats = []; ed.saveWorkspace(); ed.emit(); } },
         { sep: true },
         { label: 'פאנלים צרים', en: '260px', checked: ed.ws.width === 260, act: () => { ed.ws.width = 260; ed.saveWorkspace(); ed.emit(); } },
         { label: 'פאנלים רגילים', en: '300px', checked: ed.ws.width === 300, act: () => { ed.ws.width = 300; ed.saveWorkspace(); ed.emit(); } },
         { label: 'פאנלים רחבים', en: '380px', checked: ed.ws.width === 380, act: () => { ed.ws.width = 380; ed.saveWorkspace(); ed.emit(); } },
         { sep: true },
-        { label: 'כיווץ כל הפאנלים', en: '', act: () => { ed.ws.groups.forEach((g) => { g.collapsed = true; }); ed.saveWorkspace(); ed.emit(); } },
-        { label: 'פתיחת כל הפאנלים', en: '', act: () => { ed.ws.groups.forEach((g) => { g.collapsed = false; }); ed.saveWorkspace(); ed.emit(); } },
+        { label: 'כיווץ כל הפאנלים', en: '', act: () => { [...ed.ws.groups, ...ed.ws.floats].forEach((g) => { g.collapsed = true; }); ed.saveWorkspace(); ed.emit(); } },
+        { label: 'פתיחת כל הפאנלים', en: '', act: () => { [...ed.ws.groups, ...ed.ws.floats].forEach((g) => { g.collapsed = false; }); ed.saveWorkspace(); ed.emit(); } },
       ] },
       { sep: true },
       { label: 'הסתרת/הצגת פאנלים', en: 'Tab', cmd: 'view.togglePanels' },
@@ -822,7 +827,7 @@ function PanelBody({ ed, name }: { ed: Editor; name: string }) {
   }
 }
 
-type PanelDrop = { g: string; i: number } | { newAt: number };
+type PanelDrop = { g: string; i: number } | { newAt: number } | { float: { x: number; y: number } };
 const PANEL_MIN_H = 90;
 
 /**
@@ -834,12 +839,31 @@ function Panels({ ed }: { ed: Editor }) {
   useEditor(ed);
   const aside = useRef<HTMLElement>(null);
   const [drag, setDrag] = useState<string | null>(null);
-  const [drop, setDrop] = useState<PanelDrop | null>(null);
+  const [drop, setDropState] = useState<PanelDrop | null>(null);
+  // הערכים לאירועי הגרירה נשמרים מיד (ref): ה-state מתעדכן רק ברינדור הבא, וגרירה מהירה הייתה מתפספסת
+  const dragRef = useRef<string | null>(null);
+  const dropRef = useRef<PanelDrop | null>(null);
+  const setDrop = (d: PanelDrop | null) => { dropRef.current = d; setDropState(d); };
   const [menu, setMenu] = useState<string | null>(null);
+  const wasOpen = useRef(false);
+  const floatRef = useRef<(name: string, x: number, y: number) => void>(() => {});
+  // שחרור טאב מעל הקנבס = פאנל צף. ב-capture, כדי שהקנבס לא יחשוב שזה קובץ שנגרר אליו
+  useEffect(() => {
+    const onStage = (e: DragEvent) => !!dragRef.current && !!(e.target as HTMLElement | null)?.closest?.('.pe-center');
+    const over = (e: DragEvent) => { if (onStage(e)) { e.preventDefault(); e.stopPropagation(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'; setDrop(null); } };
+    const dropped = (e: DragEvent) => { if (onStage(e)) { e.preventDefault(); e.stopPropagation(); floatRef.current(dragRef.current!, e.clientX - 60, e.clientY - 18); dragRef.current = null; setDrag(null); setDrop(null); } };
+    window.addEventListener('dragover', over, true);
+    window.addEventListener('drop', dropped, true);
+    return () => { window.removeEventListener('dragover', over, true); window.removeEventListener('drop', dropped, true); };
+  }, []);
+  // החלון קטן — הפאנלים הצפים נשארים בתוכו
+  const [, bump] = useState(0);
+  useEffect(() => { const f = () => bump((n) => n + 1); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
   if (!ed.view.panels) return null;
   const ws = ed.ws;
   const save = () => { ed.saveWorkspace(); ed.emit(); };
   // ברגע שהמשתמש שינה משהו — כל קבוצה מקבלת גובה (משקל) משלה; עד אז — ברירת המחדל של ה-CSS
+  const left = ws.side === 'left';
   const sized = ws.groups.some((g) => g.h != null) || ws.groups.some((g) => !['top', 'mid', 'bottom'].includes(g.id));
   const sections = () => [...(aside.current?.querySelectorAll<HTMLElement>(':scope > .pe-pg') ?? [])];
   const measure = () => { const els = sections(); ws.groups.forEach((g, k) => { if (!g.collapsed && els[k]) g.h = els[k].offsetHeight; }); };
@@ -848,7 +872,7 @@ function Panels({ ed }: { ed: Editor }) {
     e.preventDefault();
     const x0 = e.clientX, w0 = aside.current!.offsetWidth;
     const max = Math.max(260, Math.min(640, window.innerWidth * 0.5));
-    const mv = (ev: PointerEvent) => { ws.width = Math.round(Math.max(220, Math.min(max, w0 + (x0 - ev.clientX)))); ed.emit(); };
+    const mv = (ev: PointerEvent) => { ws.width = Math.round(Math.max(220, Math.min(max, w0 + (left ? ev.clientX - x0 : x0 - ev.clientX)))); ed.emit(); };
     const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); document.body.classList.remove('pe-resizing'); save(); };
     document.body.classList.add('pe-resizing');
     window.addEventListener('pointermove', mv);
@@ -875,7 +899,7 @@ function Panels({ ed }: { ed: Editor }) {
 
   const moveTab = (name: string, target: PanelDrop) => {
     measure();
-    const src = ws.groups.find((g) => g.names.includes(name));
+    const src = ed.findPanel(name);
     if (!src) return;
     let dst: WsGroup;
     let idx: number;
@@ -883,8 +907,13 @@ function Panels({ ed }: { ed: Editor }) {
       dst = { id: `g${Date.now().toString(36)}`, names: [], tab: name, h: 220, collapsed: false };
       ws.groups.splice(target.newAt, 0, dst);
       idx = 0;
+    } else if ('float' in target) {
+      const f: WsFloat = { id: `f${Date.now().toString(36)}`, names: [], tab: name, collapsed: false, x: target.float.x, y: target.float.y, w: Math.max(260, aside.current?.offsetWidth || ws.width), h: 340 };
+      ws.floats.push(f);
+      dst = f;
+      idx = 0;
     } else {
-      dst = ws.groups.find((g) => g.id === target.g)!;
+      dst = [...ws.groups, ...ws.floats].find((g) => g.id === target.g)!;
       idx = target.i;
     }
     const from = src.names.indexOf(name);
@@ -894,13 +923,19 @@ function Panels({ ed }: { ed: Editor }) {
     dst.tab = name;
     dst.collapsed = false;
     if (src.tab === name) src.tab = src.names[0];
-    if (!src.names.length) { ws.groups = ws.groups.filter((g) => g !== src); if (src.h && dst !== src) dst.h = (dst.h ?? 0) + src.h; }
+    if (!src.names.length) {
+      const docked = ws.groups.includes(src) && ws.groups.includes(dst);
+      ws.groups = ws.groups.filter((g) => g !== src);
+      ws.floats = ws.floats.filter((g) => g !== src);
+      if (src.h && docked && dst !== src) dst.h = (dst.h ?? 0) + src.h;
+    }
     save();
   };
 
-  const endDrag = () => { setDrag(null); setDrop(null); };
+  floatRef.current = (name, x, y) => moveTab(name, { float: { x: Math.max(0, x), y: Math.max(0, y) } });
+  const endDrag = () => { dragRef.current = null; setDrag(null); setDrop(null); };
   const overTabs = (g: WsGroup) => (e: React.DragEvent) => {
-    if (!drag) return;
+    if (!dragRef.current) return;
     e.preventDefault();
     e.stopPropagation();
     e.dataTransfer.dropEffect = 'move';
@@ -909,12 +944,12 @@ function Panels({ ed }: { ed: Editor }) {
     if (!drop || !('g' in drop) || drop.g !== g.id || drop.i !== i) setDrop({ g: g.id, i });
   };
   const overNew = (at: number) => (e: React.DragEvent) => {
-    if (!drag) return;
+    if (!dragRef.current) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
     if (!drop || !('newAt' in drop) || drop.newAt !== at) setDrop({ newAt: at });
   };
-  const doDrop = (e: React.DragEvent) => { e.preventDefault(); e.stopPropagation(); if (drag && drop) moveTab(drag, drop); endDrag(); };
+  const doDrop = (e: React.DragEvent) => { e.preventDefault(); e.stopPropagation(); if (dragRef.current && dropRef.current) moveTab(dragRef.current, dropRef.current); endDrag(); };
   const isNewAt = (at: number) => !!drop && 'newAt' in drop && drop.newAt === at;
   const isIns = (gid: string, i: number) => !!drop && 'g' in drop && drop.g === gid && drop.i === i;
 
@@ -925,30 +960,52 @@ function Panels({ ed }: { ed: Editor }) {
       onDragOver={overNew(i + 1)} onDrop={doDrop} />
   );
 
-  return (
-    <aside className={`pe-panels ${drag ? 'dragging' : ''}`} ref={aside} style={{ width: ws.width }}>
-      <div className="pe-dock-resize" title="גרירה = רוחב הפאנלים · דאבל-קליק = רוחב רגיל" onPointerDown={startWidth} onDoubleClick={() => { ws.width = 300; save(); }} />
-      {ws.groups.map((g, gi) => [
-        gi > 0 ? splitter(gi - 1) : null,
-        <section key={g.id} className={`pe-pg ${sized ? 'sized' : `pe-pg-${g.id}`} ${g.collapsed ? 'collapsed' : ''}`}
-          style={sized && !g.collapsed ? { flex: `${g.h ?? (g.names.includes('Color') ? 260 : 300)} 1 0px` } : undefined}
-          onDragOver={(e) => { if (!drag) return; e.preventDefault(); if (!isIns(g.id, g.names.length)) setDrop({ g: g.id, i: g.names.length }); }}
+  const floatStyle = (f: WsFloat): React.CSSProperties => {
+    const w = Math.min(f.w, window.innerWidth - 16), h = f.collapsed ? 40 : Math.min(f.h, window.innerHeight - 16);
+    return { left: Math.max(8, Math.min(f.x, window.innerWidth - w - 8)), top: Math.max(8, Math.min(f.y, window.innerHeight - h - 8)), width: w, height: f.collapsed ? undefined : h };
+  };
+  // הזזת פאנל צף (מהשטח הריק בשורת הטאבים) או שינוי הגודל שלו (מהפינה)
+  const startFloat = (f: WsFloat, mode: 'move' | 'size') => (e: React.PointerEvent) => {
+    if (e.button !== 0 || (mode === 'move' && (e.target as HTMLElement).closest('button'))) return;
+    e.preventDefault();
+    const rc = (e.currentTarget as HTMLElement).closest('.pe-float')!.getBoundingClientRect();
+    const x0 = e.clientX, y0 = e.clientY;
+    f.x = rc.left; f.y = rc.top;
+    ws.floats = [...ws.floats.filter((x) => x !== f), f];
+    const mv = (ev: PointerEvent) => {
+      const dx = ev.clientX - x0, dy = ev.clientY - y0;
+      if (mode === 'move') { f.x = Math.max(8, Math.min(window.innerWidth - rc.width - 8, rc.left + dx)); f.y = Math.max(8, Math.min(window.innerHeight - 48, rc.top + dy)); }
+      else { f.w = Math.max(220, Math.min(900, rc.width + dx)); f.h = Math.max(120, Math.min(window.innerHeight - rc.top - 8, rc.height + dy)); }
+      ed.emit();
+    };
+    const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); save(); };
+    window.addEventListener('pointermove', mv);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
+
+  const group = (g: WsGroup, gi: number, f?: WsFloat) => (
+        <section key={g.id} className={`pe-pg ${f ? 'pe-float' : sized ? 'sized' : `pe-pg-${g.id}`} ${g.collapsed ? 'collapsed' : ''}`}
+          style={f ? floatStyle(f) : sized && !g.collapsed ? { flex: `${g.h ?? (g.names.includes('Color') ? 260 : 300)} 1 0px` } : undefined}
+          onDragOver={(e) => { if (!dragRef.current) return; e.preventDefault(); if (!isIns(g.id, g.names.length)) setDrop({ g: g.id, i: g.names.length }); }}
           onDrop={doDrop}>
-          <div className={`pe-pg-tabs ${drop && 'g' in drop && drop.g === g.id ? 'drop-on' : ''}`} onDragOver={overTabs(g)} onDrop={doDrop}>
+          <div className={`pe-pg-tabs ${drop && 'g' in drop && drop.g === g.id ? 'drop-on' : ''}`} onDragOver={overTabs(g)} onDrop={doDrop} onPointerDown={f ? startFloat(f, 'move') : undefined}>
             {g.names.map((n, ni) => (
               <span key={n} className={`pe-pg-tab ${isIns(g.id, ni) ? 'ins' : ''}`}>
                 <button type="button" className={g.tab === n ? 'on' : ''} draggable
-                  title="גרירה = העברה לקבוצה אחרת · דאבל-קליק = כיווץ · קליק ימני = אפשרויות"
-                  onDragStart={(e) => { e.dataTransfer.setData('text/x-pe-panel', n); e.dataTransfer.effectAllowed = 'move'; setDrag(n); }}
+                  title="גרירה = העברה לקבוצה אחרת, או שחרור על הקנבס לפאנל צף · דאבל-קליק = כיווץ · קליק ימני = אפשרויות"
+                  onDragStart={(e) => { e.dataTransfer.setData('text/x-pe-panel', n); e.dataTransfer.effectAllowed = 'move'; dragRef.current = n; setTimeout(() => { if (dragRef.current === n) setDrag(n); }); }}
                   onDragEnd={endDrag}
-                  onClick={() => { g.tab = n; g.collapsed = false; save(); }}
-                  onDoubleClick={() => { g.collapsed = !g.collapsed; save(); }}
+                  onClick={(e) => { if (e.detail < 2) wasOpen.current = !g.collapsed; g.tab = n; g.collapsed = false; save(); }}
+                  onDoubleClick={() => { g.collapsed = wasOpen.current; save(); }}
                   onContextMenu={(e) => { e.preventDefault(); setMenu(n); }}>{n}</button>
                 {menu === n && (
                   <Popover className="pe-dropmenu" onClose={() => setMenu(null)}>
                     <button type="button" onClick={() => { setMenu(null); ed.closePanel(n); }}>סגירת {n}</button>
-                    <button type="button" onClick={() => { setMenu(null); ws.groups = ws.groups.filter((x) => x !== g); save(); }}>סגירת הקבוצה</button>
-                    {g.names.length > 1 && <button type="button" onClick={() => { setMenu(null); moveTab(n, { newAt: gi + 1 }); }}>הפרדה לקבוצה משלו</button>}
+                    <button type="button" onClick={() => { setMenu(null); ed.closeGroup(g); }}>סגירת הקבוצה</button>
+                    {!f && g.names.length > 1 && <button type="button" onClick={() => { setMenu(null); moveTab(n, { newAt: gi + 1 }); }}>הפרדה לקבוצה משלו</button>}
+                    {!(f && g.names.length === 1) && <button type="button" onClick={() => { setMenu(null); moveTab(n, { float: { x: left ? ws.width + 120 : Math.max(20, window.innerWidth - ws.width - 340), y: 140 } }); }}>הפיכה לפאנל צף</button>}
+                    {f && <button type="button" onClick={() => { setMenu(null); moveTab(n, { newAt: ws.groups.length }); }}>החזרה לדוק</button>}
                     <button type="button" onClick={() => { setMenu(null); g.collapsed = !g.collapsed; save(); }}>{g.collapsed ? 'פתיחת הקבוצה' : 'כיווץ הקבוצה'}</button>
                     <div className="pe-menu-sep" />
                     <button type="button" onClick={() => { setMenu(null); ed.resetWorkspace(); }}>איפוס סביבת העבודה</button>
@@ -958,12 +1015,24 @@ function Panels({ ed }: { ed: Editor }) {
             ))}
             {isIns(g.id, g.names.length) && <span className="pe-pg-tab ins end" />}
             <button type="button" className="pe-pg-collapse" title={g.collapsed ? 'פתיחה' : 'כיווץ'} onClick={() => { g.collapsed = !g.collapsed; save(); }}>{g.collapsed ? '▾' : '▴'}</button>
+            {f && <button type="button" className="pe-pg-close" title="סגירה (חוזר מ-Window)" onClick={() => ed.closeGroup(g)}>✕</button>}
           </div>
           {!g.collapsed && <div className="pe-pg-body" dir="rtl"><PanelBody ed={ed} name={g.tab} /></div>}
-        </section>,
-      ])}
-      {drag && splitter(ws.groups.length - 1, true)}
-    </aside>
+          {f && !g.collapsed && <div className="pe-float-resize" title="גרירה = גודל הפאנל" onPointerDown={startFloat(f, 'size')} />}
+        </section>
+  );
+
+  return (
+    <>
+      {(ws.groups.length > 0 || drag) && (
+        <aside className={`pe-panels ${left ? 'left' : ''} ${drag ? 'dragging' : ''}`} ref={aside} style={{ width: ws.width, maxWidth: '50vw' }}>
+          <div className="pe-dock-resize" title="גרירה = רוחב הפאנלים · דאבל-קליק = רוחב רגיל" onPointerDown={startWidth} onDoubleClick={() => { ws.width = 300; save(); }} />
+          {ws.groups.map((g, gi) => [gi > 0 ? splitter(gi - 1) : null, group(g, gi)])}
+          {drag && splitter(ws.groups.length - 1, true)}
+        </aside>
+      )}
+      {ws.floats.map((f) => group(f, -1, f))}
+    </>
   );
 }
 

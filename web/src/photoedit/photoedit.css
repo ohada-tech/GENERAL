@@ -263,6 +263,23 @@ body.pe-resizing-v, body.pe-resizing-v * { cursor: row-resize !important; user-s
 .pe-pg.sized .pe-pg-body { max-height: none; }
 .pe-pg.sized:not(.collapsed) { min-height: 90px; }
 .pe-pg-tab { display: inline-flex; position: relative; }
+/* דוק בצד שמאל: סרגל כלים, פאנלים, קנבס */
+.pe-main:has(> .pe-panels.left) { grid-template-columns: 50px auto minmax(0, 1fr); }
+.pe-main:has(> .pe-panels.left) > .pe-center { grid-column: 3; grid-row: 1; }
+.pe-panels.left { grid-column: 2; grid-row: 1; }
+.pe-panels.left .pe-dock-resize { left: auto; right: -9px; }
+/* פאנל צף */
+/* תפריטים ותתי-כלים נפתחים מעל הפאנלים הצפים */
+.pe-app .pe-toolbar { z-index: 95; }
+.pe-app .pe-options { z-index: 96; }
+.pe-app .pe-menubar { z-index: 97; }
+.pe-app .pe-pg.pe-float { position: fixed; z-index: 90; min-height: 0; background: var(--pe-glass-strong); box-shadow: var(--pe-hi), var(--pe-shadow-pop); }
+.pe-pg.pe-float .pe-pg-tabs { cursor: move; padding-inline-end: 4px; touch-action: none; }
+.pe-pg.pe-float .pe-pg-body { max-height: none; }
+.pe-pg-tabs .pe-pg-close { width: 22px; padding: 0; color: var(--pe-fg3); font-size: 11px; }
+.pe-float-resize { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 55%, rgba(255,255,255,.35) 55% 62%, transparent 62% 74%, rgba(255,255,255,.35) 74% 81%, transparent 81%); }
+.pe-ws-save, .pe-ws-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.pe-ws-save input, .pe-ws-row span { flex: 1; min-width: 0; text-align: right; }
 .pe-pg-tab.ins::before { content: ''; position: absolute; left: -2px; top: 3px; bottom: 3px; width: 2px; border-radius: 2px; background: var(--pe-acc); }
 .pe-pg-tab.end { width: 4px; height: 24px; }
 .pe-pg-tabs.drop-on { box-shadow: inset 0 0 0 1.5px rgba(10,132,255,.7); }
