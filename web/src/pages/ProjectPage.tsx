@@ -127,9 +127,10 @@ export function ProjectPage({ health }: { health: Health | null }) {
   if (!data) return null;
   const { project, state } = data;
   // כניסה לפרויקט בלי לשונית (מהדשבורד): פותחים ישר בשלב שבו הפרויקט נמצא — תסריט, סטורי בורד, הפקה...
-  // פרויקט שנמסר — לסקירה
+  // בלי יוצא מן הכלל: גם פרויקט שנמסר נפתח בנקודה שבה עצר — כרטיס המסירה (ולא בסקירה).
+  // סבב תיקונים פתוח — ההערות שלו נמצאות בסקירה, ולכן שם.
   if (!tabParam) {
-    if (state.overallStatus === 'completed') return <Navigate replace to={`/projects/${project.id}/overview`} />;
+    if ((data.revisions ?? []).some((r) => !r.closedAt)) return <Navigate replace to={`/projects/${project.id}/overview`} />;
     const stage = resumeStage(state.stages);
     const here = STAGE_TAB[stage] ?? 'overview';
     // שלבים שיש להם כרטיס משלהם בתוך הלשונית — פותחים ישר עליו ולא בראש העמוד
