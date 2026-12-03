@@ -29,6 +29,9 @@ export interface Effects {
   stroke: { on: boolean; color: string; width: number; opacity: number };
   glow: { on: boolean; color: string; opacity: number; size: number };
   overlay: { on: boolean; color: string; opacity: number };
+  gradient: { on: boolean; color: string; color2: string; opacity: number; angle: number; style: 'linear' | 'radial' };
+  innerShadow: { on: boolean; color: string; opacity: number; angle: number; distance: number; blur: number };
+  innerGlow: { on: boolean; color: string; opacity: number; size: number };
 }
 
 export const defaultEffects = (): Effects => ({
@@ -36,9 +39,26 @@ export const defaultEffects = (): Effects => ({
   stroke: { on: false, color: '#000000', width: 3, opacity: 1 },
   glow: { on: false, color: '#ffe9a8', opacity: 0.75, size: 18 },
   overlay: { on: false, color: '#ff0000', opacity: 1 },
+  gradient: { on: false, color: '#ff8a00', color2: '#e5006d', opacity: 1, angle: 90, style: 'linear' },
+  innerShadow: { on: false, color: '#000000', opacity: 0.5, angle: 120, distance: 6, blur: 10 },
+  innerGlow: { on: false, color: '#ffffff', opacity: 0.75, size: 16 },
 });
 
-export const hasEffects = (fx: Effects) => fx.shadow.on || fx.stroke.on || fx.glow.on || fx.overlay.on;
+export const FX_KEYS = ['shadow', 'innerShadow', 'glow', 'innerGlow', 'overlay', 'gradient', 'stroke'] as const;
+export type FxKey = (typeof FX_KEYS)[number];
+
+export const hasEffects = (fx: Effects) => FX_KEYS.some((k) => fx[k].on);
+
+/** אפקטים מקובץ שמור: מפתח שנוסף אחרי שהקובץ נשמר מקבל ברירת מחדל (כבוי) */
+export function sanitizeFx(s: unknown): Effects {
+  const d = defaultEffects() as unknown as Record<string, object>;
+  const src = (s && typeof s === 'object' ? s : {}) as Record<string, object>;
+  for (const k of FX_KEYS) if (src[k] && typeof src[k] === 'object') d[k] = { ...d[k], ...src[k] };
+  return d as unknown as Effects;
+}
+
+/** שכבה שצריכה מעבר אפקטים: Layer Style פעיל, או Fill נמוך מ-100% (התוכן דוהה והאפקטים לא) */
+export const isStyled = (l: { fx: Effects; fillOpacity?: number }) => hasEffects(l.fx) || (l.fillOpacity ?? 1) < 1;
 
 /** מסכת שכבה: קנבס בגודל המסמך; ערוץ האלפא = נראות (אטום = נראה) */
 export interface Mask {
@@ -59,6 +79,8 @@ interface Base {
   visible: boolean;
   locked: boolean;
   opacity: number;
+  /** Fill בפוטושופ: אטימות התוכן בלבד, האפקטים נשארים מלאים. חסר = 1 */
+  fillOpacity?: number;
   blend: BlendMode;
   /** Clipping Mask: נחתך לפי השכבה הלא-חתוכה שמתחתיו */
   clip: boolean;
@@ -100,6 +122,10 @@ export interface TextStyle {
   caps: boolean;
 }
 
+/** עיצוב לחלק מהטקסט: התווים s..e (לא כולל e) דורסים את הסגנון של השכבה. מערך מסודר ובלי חפיפות; לא משנים במקום */
+export type RunStyle = Partial<Pick<TextStyle, 'color' | 'weight' | 'italic' | 'underline' | 'family'>>;
+export interface TextRun extends RunStyle { s: number; e: number }
+
 export interface TextLayer extends Base {
   type: 'text';
   t: Xf;
@@ -107,6 +133,7 @@ export interface TextLayer extends Base {
   style: TextStyle;
   /** null = Point Text (בלי גלישה); מספר = רוחב תיבת פסקה */
   boxW: number | null;
+  runs?: TextRun[];
   /** כיוון הטקסט: h = אופקי (ברירת מחדל, גם לקבצים ישנים), v = אנכי — תווים מלמעלה למטה, עמודות מימין לשמאל */
   orientation?: 'h' | 'v';
 }

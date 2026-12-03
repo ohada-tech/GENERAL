@@ -7,7 +7,8 @@ import type { Doc, Layer, XfLayer } from './model';
 import { ctx2d, isXf, newCanvas, rgba, uid } from './model';
 import { layerMatrix, localSize, renderDoc, renderSingle, shapePath } from './render';
 import { layoutText, verticalChars } from './text';
-import { hasEffects } from './model';
+import { isStyled, sanitizeFx } from './model';
+import { sanitizeRuns, splitRuns, styleAt } from './runs';
 import { thumbSource } from './artboards';
 import { sanitizeSubs, toSvgD } from './paths';
 
@@ -97,6 +98,9 @@ async function deLayer(s: SLayer): Promise<Layer> {
     if (typeof s.mask.feather === 'number' && s.mask.feather > 0) l.mask.feather = s.mask.feather;
   }
   else l.mask = null;
+  l.fx = sanitizeFx(s.fx);
+  if (s.type === 'text') { const r = sanitizeRuns(s.runs, String(s.text ?? '').length); if (r.length) l.runs = r; else delete l.runs; }
+  if (!(typeof s.fillOpacity === 'number' && s.fillOpacity >= 0 && s.fillOpacity < 1)) delete l.fillOpacity;
   if (s.type === 'raster') { l.canvas = await decodeCanvas(s.png); delete l.png; }
   if (s.type === 'group') l.children = await Promise.all((s.children ?? []).map(deLayer));
   // משטח עבודה (נוסף אחרי הגרסה הראשונה): קבצים ישנים בלי השדה נטענים כקבוצה רגילה
@@ -204,7 +208,7 @@ export async function exportSvg(doc: Doc, o: Pick<ExportOpts, 'transparent' | 'b
   const parts: string[] = [];
   if (!o.transparent) parts.push(`<rect width="${doc.width}" height="${doc.height}" fill="${o.bg || '#fff'}"/>`);
   // שכבה מעוותת (Distort/Warp) אין לה מקבילה וקטורית ב-SVG — היא מרונדרת לתמונה
-  const simple = (l: Layer) => isXf(l) && !l.mask && !hasEffects(l.fx) && !l.clip && !l.quad && !l.warp && !l.mesh;
+  const simple = (l: Layer) => isXf(l) && !l.mask && !isStyled(l) && !l.clip && !l.quad && !l.warp && !l.mesh;
   const hasAdjust = (ls: Layer[]): boolean => ls.some((l) => l.type === 'adjust' || (l.type === 'group' && hasAdjust(l.children)));
   if (hasAdjust(doc.layers)) {
     const png = await encodeCanvas(renderDoc(doc, { scale: 1 }));
@@ -215,7 +219,7 @@ export async function exportSvg(doc: Doc, o: Pick<ExportOpts, 'transparent' | 'b
         if (!l.visible) continue;
         const op = l.opacity < 1 ? ` opacity="${l.opacity}"` : '';
         const blend = l.blend !== 'normal' ? ` style="mix-blend-mode:${l.blend}"` : '';
-        if (l.type === 'group' && !l.mask && !hasEffects(l.fx)) {
+        if (l.type === 'group' && !l.mask && !isStyled(l)) {
           parts.push(`${vclipDefs(l)}<g${op}${blend}${vclipAttr(l)}>`);
           await emit(l.children);
           parts.push('</g>');
@@ -271,7 +275,12 @@ async function svgLayer(l: XfLayer, attrs: string): Promise<string> {
   const x = s.align === 'center' ? L.w / 2 : s.align === 'left' ? 0 : s.align === 'right' ? L.w : s.dir === 'rtl' ? L.w : 0;
   const spans = L.lines.map((line, i) => {
     const base = i * L.lineH + (L.lineH - (L.ascent + L.descent)) / 2 + L.ascent;
-    return `<tspan x="${x}" y="${base}">${esc(line)}</tspan>`;
+    const st0 = L.starts?.[i] ?? 0;
+    const inner = !l.runs?.length ? esc(line) : splitRuns(l, st0, st0 + line.length).map(([a, b]) => {
+      const r = styleAt(l, a);
+      return `<tspan fill="${r.color}" font-weight="${r.weight}" font-style="${r.italic ? 'italic' : 'normal'}" font-family="${esc(r.family)}"${r.underline ? ' text-decoration="underline"' : ''}>${esc(line.slice(a - st0, b - st0))}</tspan>`;
+    }).join('');
+    return `<tspan x="${x}" y="${base}">${inner}</tspan>`;
   });
   const deco = s.underline ? ' text-decoration="underline"' : '';
   return `<text ${tf}${attrs} direction="${s.dir}" text-anchor="${anchor}" font-family="${esc(s.family)}" font-size="${s.size}" font-weight="${s.weight}"${s.italic ? ' font-style="italic"' : ''} letter-spacing="${L.spacing}" fill="${s.color}"${deco}>${spans.join('')}</text>`;

@@ -1,21 +1,59 @@
 /** UI Panels: Layers, Properties, Adjustments, History, Color, Swatches, Character, Paragraph, Align, Transform. */
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ADJUSTMENTS, adjustDef, curveLut } from '../adjust';
 import type { Editor } from '../editor';
 import { customFonts } from '../editor';
 import { FONTS, WEIGHT_NAMES, weightsOf } from '../fonts';
-import type { AdjustLayer, BlendMode, Effects, Layer, ShapeLayer, TextLayer, TextStyle, XfLayer } from '../model';
-import { BLEND_MODES, findLayer, flatForPanel, isXf, makeGroup, touch } from '../model';
+import type { AdjustLayer, BlendMode, Effects, FxKey, Layer, ShapeLayer, TextLayer, TextStyle, XfLayer } from '../model';
+import { BLEND_MODES, FX_KEYS, defaultEffects, findLayer, flatForPanel, hasEffects, isXf, makeGroup, touch } from '../model';
 import { drawThumb, layerBounds, localBox } from '../render';
 import { layoutText } from '../text';
+import { RUN_KEYS, setRunStyle, styleAt } from '../runs';
 import { maskToSelection, moveMask, setMaskProp, toggleMaskView } from '../select-cmds';
 import { historySource, setHistorySource } from '../tools-paint';
-import { Check, ColorField, ColorPicker, DropMenu, Ico, Num, Seg, Slider, useEditor } from './widgets';
+import { Check, ColorField, ColorPicker, DropMenu, Ico, Num, Popover, Seg, Slider, useEditor } from './widgets';
 import { ArtboardProps } from './artboard-ui';
 import { isArtboard } from '../artboards';
 import { setActivePath } from '../path-doc';
 
 /* ======================= Layers ======================= */
+
+export const FX_NAMES: Record<FxKey, [string, string]> = {
+  shadow: ['Drop Shadow', 'צל'], innerShadow: ['Inner Shadow', 'צל פנימי'], glow: ['Outer Glow', 'זוהר'], innerGlow: ['Inner Glow', 'זוהר פנימי'],
+  overlay: ['Color Overlay', 'שכבת צבע'], gradient: ['Gradient Overlay', 'מעבר צבע'], stroke: ['Stroke', 'קו מתאר'],
+};
+
+/** קליק ימני על שכבה */
+function LayerMenu({ ed, x, y, onClose }: { ed: Editor; x: number; y: number; onClose: () => void }) {
+  const a = ed.active;
+  if (!a) return null;
+  const plain = a.type !== 'adjust';
+  const it = (label: string, fn: () => void, on = true) => <button type="button" disabled={!on} onClick={(e) => { e.stopPropagation(); onClose(); fn(); }}>{label}</button>;
+  return createPortal(
+    <span style={{ position: 'fixed', left: x, top: y, width: 0, height: 0 }}>
+      <Popover className="pe-dropmenu" onClose={onClose}>
+        {it('Duplicate · שכפול', () => ed.run('layer.duplicate'))}
+        {it('Delete · מחיקה', () => ed.deleteSelected())}
+        {it('Group · קיבוץ', () => ed.run('layer.group'))}
+        {it('Ungroup · פירוק קבוצה', () => ed.run('layer.ungroup'), a.type === 'group')}
+        <hr />
+        {it('Copy Layer Style · העתקת סגנון', () => ed.copyStyle(a), plain)}
+        {it('Paste Layer Style · הדבקת סגנון', () => ed.pasteStyle(), !!ed.styleClip && plain)}
+        {it('Clear Layer Style · ניקוי סגנון', () => ed.clearStyle(), plain)}
+        <hr />
+        {it(a.clip ? 'Release Clipping Mask · שחרור חיתוך' : 'Create Clipping Mask · חיתוך לשכבה שמתחת', () => ed.run('layer.clip'))}
+        {it('Edit Text · עריכת הטקסט', () => { if (a.type === 'text') ed.beginTextEdit(a, false); }, a.type === 'text' && !a.locked)}
+        {it('Rasterize · המרה לפיקסלים', () => ed.run('layer.rasterize'), ['text', 'shape', 'group'].includes(a.type))}
+        {it('Select Pixels · בחירה מהשכבה', () => ed.selectionFromLayer(a), plain)}
+        {it(a.locked ? 'Unlock · שחרור נעילה' : 'Lock · נעילה', () => ed.run('layer.lock'))}
+        <hr />
+        {it('Merge Down · מיזוג', () => ed.run('layer.mergeDown'))}
+      </Popover>
+    </span>,
+    document.querySelector('.pe-app') ?? document.body,
+  );
+}
 
 function Thumb({ ed, layer }: { ed: Editor; layer: Layer }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -58,6 +96,7 @@ export function LayersPanel({ ed }: { ed: Editor }) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ id: string; where: 'above' | 'below' | 'into' } | null>(null);
   const [menu, setMenu] = useState<'adjust' | 'fx' | null>(null);
+  const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
   if (!st) return <div className="pe-empty-panel">אין מסמך פתוח</div>;
   const rows = flatForPanel(st.doc.layers);
   const a = ed.active;
@@ -81,6 +120,8 @@ export function LayersPanel({ ed }: { ed: Editor }) {
         </select>
         <Num label="Opacity" value={Math.round((a?.opacity ?? 1) * 100)} min={0} max={100} unit="%" width={36}
           onChange={(v) => { for (const l of ed.topSelected()) { l.opacity = v / 100; touch(l); } ed.softCommit('אטימות'); }} />
+        <Num label="Fill" value={Math.round((a?.fillOpacity ?? 1) * 100)} min={0} max={100} unit="%" width={36} title="Fill: אטימות התוכן בלבד, האפקטים נשארים מלאים (0% + Stroke = טקסט חלול)"
+          onChange={(v) => { for (const l of ed.topSelected()) if (l.type !== 'adjust') { l.fillOpacity = v / 100; touch(l); } ed.softCommit('Fill'); }} />
       </div>
       <div className="pe-layers-locks">
         <span>Lock:</span>
@@ -104,11 +145,23 @@ export function LayersPanel({ ed }: { ed: Editor }) {
             onDrop={(e) => {
               e.preventDefault();
               const maskFrom = e.dataTransfer.getData('text/x-pe-mask');
+              const fxFrom = e.dataTransfer.getData('text/x-pe-fx');
+              if (fxFrom) {
+                const src = ed.layer(fxFrom);
+                setDrop(null);
+                if (!src || src === l || l.type === 'adjust') return;
+                l.fx = JSON.parse(JSON.stringify(src.fx)) as Effects;
+                touch(l);
+                if (!e.altKey) { src.fx = defaultEffects(); touch(src); }
+                ed.commit(e.altKey ? 'העתקת Layer Style' : 'העברת Layer Style');
+                return;
+              }
               if (maskFrom) { moveMask(ed, maskFrom, l.id, e.altKey); setDrop(null); return; }
               if (drop) ed.moveLayers(ed.topSelected().map((x) => x.id), drop.id, drop.where);
               setDrop(null);
             }}
             onClick={(e) => onRowClick(e, l)}
+            onContextMenu={(e) => { e.preventDefault(); if (!sel.has(l.id)) ed.selectLayer(l.id); setCtx({ x: e.clientX, y: e.clientY }); }}
             onDoubleClick={(e) => {
               // כמו בפוטושופ: דאבל-קליק על התמונה הממוזערת של טקסט = עריכת הטקסט; של שכבת התאמה = ההגדרות שלה; על השם = שינוי שם
               if ((e.target as HTMLElement).closest('.pe-thumb')) {
@@ -169,21 +222,24 @@ export function LayersPanel({ ed }: { ed: Editor }) {
             ) : (
               <span className="pe-layer-name" dir="auto">{l.name}</span>
             )}
-            {l.type !== 'adjust' && (l.fx.shadow.on || l.fx.stroke.on || l.fx.glow.on || l.fx.overlay.on) && <span className="pe-fx-badge">fx</span>}
+            {l.type !== 'adjust' && hasEffects(l.fx) && (
+              <span className="pe-fx-badge" title="דאבל-קליק = עריכת הסגנון · Alt+גרירה לשכבה אחרת = העתקה · גרירה = העברה" draggable
+                onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.setData('text/x-pe-fx', l.id); }}
+                onDoubleClick={(e) => { e.stopPropagation(); ed.selectLayer(l.id); ed.openPanel('Properties'); }}>fx</span>
+            )}
             {l.locked && <span className="pe-lock-badge"><Ico n="lock" size={12} /></span>}
           </div>
         ))}
         {!rows.length && <div className="pe-empty-panel">אין שכבות</div>}
+        {ctx && <LayerMenu key={`${ctx.x},${ctx.y}`} ed={ed} x={ctx.x} y={ctx.y} onClose={() => setCtx(null)} />}
       </div>
       <div className="pe-layers-bottom">
         <div className="pe-menu-anchor">
           <button type="button" title="Layer Style" onClick={() => setMenu(menu === 'fx' ? null : 'fx')} disabled={!a || a.type === 'adjust'}><Ico n="fx" /></button>
           {menu === 'fx' && a && (
             <DropMenu onClose={() => setMenu(null)}>
-              {(['shadow', 'stroke', 'glow', 'overlay'] as const).map((k) => (
-                <button key={k} type="button" onClick={() => { a.fx[k].on = true; touch(a); ed.commit('Layer Style'); setMenu(null); ed.openPanel('Properties'); }}>
-                  {{ shadow: 'Drop Shadow · צל', stroke: 'Stroke · קו מתאר', glow: 'Outer Glow · זוהר', overlay: 'Color Overlay · שכבת צבע' }[k]}
-                </button>
+              {FX_KEYS.map((k) => (
+                <button key={k} type="button" onClick={() => { ed.addEffect(k); setMenu(null); }}>{FX_NAMES[k][0]} · {FX_NAMES[k][1]}</button>
               ))}
             </DropMenu>
           )}
@@ -352,12 +408,29 @@ function textTargets(ed: Editor): TextLayer[] {
 }
 
 export function applyTextStyle(ed: Editor, patch: Partial<TextStyle>, extra?: (l: TextLayer) => void) {
+  const keys = Object.keys(patch);
+  const range = keys.length && keys.every((k) => (RUN_KEYS as readonly string[]).includes(k)) ? ed.textRange() : null;
+  const tl = range ? textTargets(ed)[0] : null;
+  // סימון חלקי בעריכת טקסט: רק התווים המסומנים מקבלים את הסגנון
+  if (range && tl && tl.orientation !== 'v') {
+    const before = layoutText(tl);
+    const runs = setRunStyle(tl, range[0], range[1], patch);
+    tl.runs = runs.length ? runs : undefined;
+    ed.reanchorText(tl, before.w, before.h);
+    touch(tl);
+    ed.fontReady(styleAt(tl, range[0]));
+    ed.redraw(true);
+    ed.emit();
+    return;
+  }
   Object.assign(ed.opts.text, patch);
   if (patch.color) ed.fg = patch.color;
   const ts = textTargets(ed);
   for (const l of ts) {
     const before = layoutText(l);
     l.style = { ...l.style, ...patch };
+    // שינוי על כל השכבה מבטל את אותו מאפיין בקטעים
+    if (l.runs?.length) { const runs = setRunStyle(l, 0, l.text.length, patch); l.runs = runs.length ? runs : undefined; }
     extra?.(l);
     ed.reanchorText(l, before.w, before.h);
     touch(l);
@@ -388,7 +461,8 @@ export function FontSelect({ ed, value, onChange }: { ed: Editor; value: string;
 export function CharacterPanel({ ed }: { ed: Editor }) {
   useEditor(ed);
   const t = textTargets(ed)[0];
-  const s = t?.style ?? ed.opts.text;
+  const range = ed.textRange();
+  const s = t ? (range ? styleAt(t, range[0]) : t.style) : ed.opts.text;
   const set = (p: Partial<TextStyle>) => applyTextStyle(ed, p);
   const weights = weightsOf(s.family);
   return (
@@ -636,6 +710,33 @@ function FxEditor({ ed, l }: { ed: Editor; l: Layer }) {
       <div className="pe-fx-block">
         <div className="pe-row"><Check label="Color Overlay" checked={fx.overlay.on} onChange={(v) => upd((f) => { f.overlay.on = v; })} /><ColorField value={fx.overlay.color} onChange={(c) => upd((f) => { f.overlay.color = c; })} /></div>
         {fx.overlay.on && <Num label="Opacity" value={Math.round(fx.overlay.opacity * 100)} min={0} max={100} unit="%" onChange={(v) => upd((f) => { f.overlay.opacity = v / 100; })} />}
+      </div>
+      <div className="pe-fx-block">
+        <div className="pe-row"><Check label="Gradient Overlay" checked={fx.gradient.on} onChange={(v) => upd((f) => { f.gradient.on = v; })} /><ColorField value={fx.gradient.color} title="צבע התחלה" onChange={(c) => upd((f) => { f.gradient.color = c; })} /><ColorField value={fx.gradient.color2} title="צבע סיום" onChange={(c) => upd((f) => { f.gradient.color2 = c; })} /></div>
+        {fx.gradient.on && (
+          <>
+            <Seg value={fx.gradient.style} onChange={(v) => upd((f) => { f.gradient.style = v; })} options={[['linear', 'Linear'], ['radial', 'Radial']]} />
+            <div className="pe-grid2">
+              <Num label="Opacity" value={Math.round(fx.gradient.opacity * 100)} min={0} max={100} unit="%" onChange={(v) => upd((f) => { f.gradient.opacity = v / 100; })} />
+              <Num label="Angle" value={fx.gradient.angle} min={-180} max={180} unit="°" onChange={(v) => upd((f) => { f.gradient.angle = v; })} />
+            </div>
+          </>
+        )}
+      </div>
+      <div className="pe-fx-block">
+        <div className="pe-row"><Check label="Inner Shadow" checked={fx.innerShadow.on} onChange={(v) => upd((f) => { f.innerShadow.on = v; })} /><ColorField value={fx.innerShadow.color} onChange={(c) => upd((f) => { f.innerShadow.color = c; })} /></div>
+        {fx.innerShadow.on && (
+          <div className="pe-grid2">
+            <Num label="Opacity" value={Math.round(fx.innerShadow.opacity * 100)} min={0} max={100} unit="%" onChange={(v) => upd((f) => { f.innerShadow.opacity = v / 100; })} />
+            <Num label="Angle" value={fx.innerShadow.angle} min={-180} max={180} unit="°" onChange={(v) => upd((f) => { f.innerShadow.angle = v; })} />
+            <Num label="Distance" value={fx.innerShadow.distance} min={0} max={500} unit="px" onChange={(v) => upd((f) => { f.innerShadow.distance = v; })} />
+            <Num label="Size" value={fx.innerShadow.blur} min={0} max={250} unit="px" onChange={(v) => upd((f) => { f.innerShadow.blur = v; })} />
+          </div>
+        )}
+      </div>
+      <div className="pe-fx-block">
+        <div className="pe-row"><Check label="Inner Glow" checked={fx.innerGlow.on} onChange={(v) => upd((f) => { f.innerGlow.on = v; })} /><ColorField value={fx.innerGlow.color} onChange={(c) => upd((f) => { f.innerGlow.color = c; })} /></div>
+        {fx.innerGlow.on && <div className="pe-grid2"><Num label="Size" value={fx.innerGlow.size} min={0} max={250} unit="px" onChange={(v) => upd((f) => { f.innerGlow.size = v; })} /><Num label="Opacity" value={Math.round(fx.innerGlow.opacity * 100)} min={0} max={100} unit="%" onChange={(v) => upd((f) => { f.innerGlow.opacity = v / 100; })} /></div>}
       </div>
     </div>
   );

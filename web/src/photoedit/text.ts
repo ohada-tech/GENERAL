@@ -3,9 +3,12 @@
  * כך שאותיות לא מתהפכות וסימני פיסוק נשארים במקום. גלישה לפי מילים בתיבת פסקה.
  */
 import type { TextLayer, TextStyle } from './model';
+import { splitRuns, styleAt, visualOrder } from './runs';
 
 export interface TextLayout {
   lines: string[];
+  /** היסט של תחילת כל שורה בטקסט המקורי (לעיצוב חלקי) */
+  starts?: number[];
   w: number;
   h: number;
   lineH: number;
@@ -27,18 +30,21 @@ const measureCtx = () => (mctx ??= document.createElement('canvas').getContext('
 const cache = new Map<string, TextLayout>();
 export const clearTextCache = () => cache.clear();
 
+/** קובצי הפונט מחולקים לפי שפה: בלי אות עברית בדוגמה נטען רק החלק הלטיני, והעברית מצוירת בפונט חלופי */
+const FONT_SAMPLE = 'אשA1';
+
 const pending = new Set<string>();
 /** מבקש טעינת פונט; מחזיר true אם הוא כבר זמין. כשייטען — onLoad יקרא כדי לרנדר מחדש */
 export function ensureFont(s: TextStyle, onLoad: () => void): boolean {
   const f = `${s.italic ? 'italic ' : ''}${s.weight} 40px "${s.family}"`;
   try {
-    if (document.fonts.check(f)) return true;
+    if (document.fonts.check(f, FONT_SAMPLE)) return true;
   } catch {
     return true;
   }
   if (!pending.has(f)) {
     pending.add(f);
-    document.fonts.load(f).then(() => { pending.delete(f); cache.clear(); onLoad(); }, () => pending.delete(f));
+    document.fonts.load(f, FONT_SAMPLE).then(() => { pending.delete(f); cache.clear(); onLoad(); }, () => pending.delete(f));
   }
   return false;
 }
@@ -70,8 +76,8 @@ function layoutVertical(l: Pick<TextLayer, 'text' | 'style' | 'boxW'>, ctx: Canv
   return { lines: cols, w: Math.max(1, Math.ceil(cols.length * lineH)), h: Math.max(1, Math.ceil(maxN * adv)), lineH, ascent, descent, font: ctx.font, spacing, vertical: true, adv };
 }
 
-export function layoutText(l: Pick<TextLayer, 'text' | 'style' | 'boxW'> & { orientation?: 'h' | 'v' }): TextLayout {
-  const key = JSON.stringify([l.text, l.style, l.boxW, l.orientation ?? 'h']);
+export function layoutText(l: Pick<TextLayer, 'text' | 'style' | 'boxW' | 'runs'> & { orientation?: 'h' | 'v' }): TextLayout {
+  const key = JSON.stringify([l.text, l.style, l.boxW, l.orientation ?? 'h', l.runs ?? 0]);
   const hit = cache.get(key);
   if (hit) return hit;
   const ctx = measureCtx();
@@ -82,27 +88,39 @@ export function layoutText(l: Pick<TextLayer, 'text' | 'style' | 'boxW'> & { ori
     cache.set(key, out);
     return out;
   }
-  const width = (t: string) => ctx.measureText(t).width;
-  const lines: string[] = [];
+  const width = (t: string, at: number) => {
+    if (!l.runs?.length) return ctx.measureText(t).width;
+    let sum = 0;
+    for (const [a, b] of splitRuns(l, at, at + t.length)) { ctx.font = fontString(styleAt(l, a)); sum += ctx.measureText(t.slice(a - at, b - at)).width; }
+    ctx.font = fontString(l.style);
+    return sum;
+  };
+  const lines: string[] = [], starts: number[] = [];
+  let off = 0;
   for (const para of shown(l).split('\n')) {
-    if (l.boxW == null || !para) { lines.push(para); continue; }
+    let at = off;
+    off += para.length + 1;
+    if (l.boxW == null || !para) { lines.push(para); starts.push(at); continue; }
     const words = para.split(/(\s+)/);
     let cur = '';
     for (const w of words) {
       const next = cur + w;
-      if (cur && width(next.trimEnd()) > l.boxW) {
+      if (cur && width(next.trimEnd(), at) > l.boxW) {
         lines.push(cur.trimEnd());
+        starts.push(at);
+        at += next.length - w.trimStart().length;
         cur = w.trimStart();
       } else cur = next;
     }
     lines.push(cur.trimEnd());
+    starts.push(at);
   }
   const m = ctx.measureText('אAgy');
   const ascent = m.fontBoundingBoxAscent ?? l.style.size * 0.9;
   const descent = m.fontBoundingBoxDescent ?? l.style.size * 0.25;
   const lineH = l.style.leading > 0 ? l.style.leading : l.style.size * 1.2;
-  const w = l.boxW ?? Math.max(1, ...lines.map(width));
-  const out: TextLayout = { lines, w: Math.max(1, Math.ceil(w)), h: Math.max(1, Math.ceil(lines.length * lineH)), lineH, ascent, descent, font: ctx.font, spacing };
+  const w = l.boxW ?? Math.max(1, ...lines.map((t, i) => width(t, starts[i])));
+  const out: TextLayout = { lines, starts, w: Math.max(1, Math.ceil(w)), h: Math.max(1, Math.ceil(lines.length * lineH)), lineH, ascent, descent, font: ctx.font, spacing };
   if (cache.size > 400) cache.clear();
   cache.set(key, out);
   return out;
@@ -145,6 +163,32 @@ export function drawText(ctx: CanvasRenderingContext2D, l: TextLayer, color = l.
     const top = i * L.lineH;
     const baseline = top + (L.lineH - (L.ascent + L.descent)) / 2 + L.ascent;
     const last = i === L.lines.length - 1;
+    if (l.runs?.length) {
+      // עיצוב חלקי: כל קטע מצויר בנפרד, בסדר החזותי שלו (bidi)
+      const st0 = L.starts?.[i] ?? 0;
+      const segs = visualOrder(line, splitRuns(l, st0, st0 + line.length).map(([a, b]) => [a - st0, b - st0]), s.dir).map((g) => {
+        const r = styleAt(l, st0 + g.a);
+        ctx.font = fontString(r);
+        const t = line.slice(g.a, g.b);
+        return { t, r, dir: g.dir, w: ctx.measureText(t).width };
+      });
+      const total = segs.reduce((n, g) => n + g.w, 0);
+      const al = s.align === 'justify' ? (s.dir === 'rtl' ? 'right' : 'left') : s.align;
+      let px = al === 'right' ? L.w - total : al === 'center' ? (L.w - total) / 2 : 0;
+      ctx.textAlign = 'left';
+      for (const g of segs) {
+        ctx.font = fontString(g.r);
+        ctx.direction = g.dir;
+        if (strokeOnly) ctx.strokeText(g.t, px, baseline);
+        else {
+          ctx.fillStyle = g.r.color;
+          ctx.fillText(g.t, px, baseline);
+          if (g.r.underline) ctx.fillRect(px, baseline + s.size * 0.08, g.w, Math.max(1, s.size * 0.05));
+        }
+        px += g.w;
+      }
+      return;
+    }
     if (s.align === 'justify' && l.boxW != null && !last && /\s/.test(line.trim())) {
       // יישור לשני הצדדים: פיזור הרווחים, מימין לשמאל בעברית
       const words = line.trim().split(/\s+/);

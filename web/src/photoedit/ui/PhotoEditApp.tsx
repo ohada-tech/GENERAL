@@ -12,7 +12,8 @@ import { cloud, recovery, deserialize, type CloudDoc, type RecoveryEntry } from 
 import { pretty } from '../shortcuts';
 import { gradStops, pointerDown, pointerMove, pointerUp, TOOLS, type PtrEvt, type ToolId } from '../tools';
 import { Dialogs, PRESETS, ProjectImages, useCloudDocs } from './dialogs';
-import { AdjustmentsPanel, AlignPanel, CharacterPanel, ColorPanel, FontSelect, HistoryPanel, LayersPanel, ParagraphPanel, PropertiesPanel, SwatchesPanel, TransformPanel, applyTextStyle } from './panels';
+import { FX_KEYS } from '../model';
+import { FX_NAMES, AdjustmentsPanel, AlignPanel, CharacterPanel, ColorPanel, FontSelect, HistoryPanel, LayersPanel, ParagraphPanel, PropertiesPanel, SwatchesPanel, TransformPanel, applyTextStyle } from './panels';
 import { Check, ColorField, Ico, Num, Popover, Seg, useEditor } from './widgets';
 import { endSelTransform } from '../tools-select';
 import { groupCurrent, TOOL_NAMES } from '../tool-registry';
@@ -126,6 +127,13 @@ function menus(ed: Editor, projectId: string | null): Array<{ title: string; ite
       { label: 'שכבה בגזירה', en: 'Layer via Cut', cmd: 'layer.viaCut', disabled: !d?.selection },
       { label: 'מחיקה', en: 'Delete Layer', act: () => ed.deleteSelected(), disabled: no },
       { sep: true },
+      { label: 'Layer Style', disabled: no || !a || a.type === 'adjust', sub: [
+        ...FX_KEYS.map((k) => ({ label: FX_NAMES[k][1], en: FX_NAMES[k][0], checked: !!a?.fx[k].on, act: () => ed.addEffect(k) })),
+        { sep: true },
+        { label: 'העתקת סגנון', en: 'Copy Layer Style', act: () => ed.copyStyle() },
+        { label: 'הדבקת סגנון', en: 'Paste Layer Style', act: () => ed.pasteStyle(), disabled: !ed.styleClip },
+        { label: 'ניקוי סגנון', en: 'Clear Layer Style', act: () => ed.clearStyle() },
+      ] },
       { label: 'שכבת התאמה חדשה', disabled: no, sub: ADJUSTMENTS.map((x) => ({ label: x.name, en: x.en, act: () => { ed.addAdjustLayer(x.kind); ed.openPanel('Properties'); } })) },
       { label: 'Layer Mask', disabled: no || !a, sub: [
         { label: 'הצג הכול', en: 'Reveal All', cmd: 'layer.maskRevealAll', disabled: !!a?.mask },
@@ -235,6 +243,7 @@ function menus(ed: Editor, projectId: string | null): Array<{ title: string; ite
       { label: 'תוספות', en: 'Extras', cmd: 'view.extras', checked: ed.view.extras },
       { sep: true },
       { label: 'קו עזר חדש באמצע', en: 'New Guide', act: () => { if (d) { d.guides.v.push(Math.round(d.width / 2)); ed.commit('קו עזר'); } }, disabled: no },
+      { label: 'פריסת קווי עזר…', en: 'New Guide Layout', act: () => ed.openDialog('guideLayout'), disabled: no },
       { label: 'ניקוי קווי עזר', en: 'Clear Guides', act: () => { if (d) { d.guides = { v: [], h: [] }; ed.commit('ניקוי קווי עזר'); } }, disabled: no },
       { sep: true },
       { label: 'מסך מלא', en: 'Full Screen', cmd: 'view.screenMode' },

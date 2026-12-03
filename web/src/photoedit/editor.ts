@@ -5,7 +5,7 @@
 import { applyAdjust, applyFilter, adjustDef, type FilterDef, FILTERS } from './adjust';
 import { History } from './history';
 import { cloud, encodeCanvas, fileToCanvas, recovery, registerFont, deserialize, serialize, exportBlob, downloadBlob, safeName, type ExportOpts, urlToCanvas } from './io';
-import type { AdjustKind, Doc, Fill, GroupLayer, Layer, Pt, RasterLayer, Rect, ShapeKind, TextLayer, TextStyle, XfLayer } from './model';
+import type { AdjustKind, BlendMode, Doc, Effects, FxKey, Fill, GroupLayer, Layer, Pt, RasterLayer, Rect, ShapeKind, TextLayer, TextStyle, XfLayer } from './model';
 import {
   aabb, apply, clamp, cloneLayer, copyCanvas, ctx2d, defaultTextStyle, findLayer, flatForPanel, isXf, makeAdjust, makeGroup,
   makeRaster, makeShape, makeText, newCanvas, touch, uid, walk, xfLeaves, xfMatrix,
@@ -13,6 +13,9 @@ import {
 import { contentBounds, drawLayerContent, drawLayerDeformed, effectiveMask, layerBounds, layerMatrix, layerQuad, localBox, localSize, renderDoc, renderSingle } from './render';
 import { allSel, combine, featherSel, growSel, invertSel, isEmpty, selBounds, selEdges, type SelMode } from './selection';
 import { Shortcuts, comboOf } from './shortcuts';
+import { defaultEffects } from './model';
+
+import { shiftRuns, styleAt, textLook } from './runs';
 import { clearTextCache, ensureFont, fontString, layoutText } from './text';
 import { TOOLS, type PtrEvt, type Tool, type ToolId } from './tools';
 import { antsSelection, paintSelectionOverlays } from './select-ops';
@@ -163,7 +166,7 @@ export class Editor {
     rubber?: Rect | null;
     gradientLine?: { a: Pt; b: Pt } | null;
     /** mask = Type Mask: בסיום ההקלדה הטקסט הופך לבחירה והשכבה הזמנית נמחקת */
-    textEdit?: { layerId: string; isNew: boolean; before: string; mask?: boolean; prev?: { selected: string[]; active: string | null } } | null;
+    textEdit?: { layerId: string; isNew: boolean; before: string; beforeLook?: string; mask?: boolean; prev?: { selected: string[]; active: string | null } } | null;
     cloneSrc?: Pt | null;
     cloneCursor?: Pt | null;
     /** תצוגה מקדימה של בחירה (Select and Mask, Quick Selection, Transform Selection) במקום הבחירה */
@@ -211,16 +214,27 @@ export class Editor {
   private antsTimer = 0;
   private hiResTimer = 0;
 
+  /** כל פונט שסיים להיטען (גם כזה שהדפדפן מושך רק כשמציירים בו) — מדידה וציור מחדש */
+  private onFonts = () => {
+    clearTextCache();
+    if (!this.st) return;
+    this.redraw(true);
+    this.positionTextArea();
+    this.emit();
+  };
+
   attach(canvas: HTMLCanvasElement, rulerX: HTMLCanvasElement, rulerY: HTMLCanvasElement, host: HTMLDivElement) {
     this.canvas = canvas; this.rulerX = rulerX; this.rulerY = rulerY; this.overlayHost = host;
     // העורך יחיד לכל האפליקציה: חזרה לעורך מעמוד אחר מחברת קנבס חדש — פריים ישן שבוטל לא יחסום את הציור
     cancelAnimationFrame(this.raf);
     this.raf = 0;
     window.clearInterval(this.antsTimer);
+    document.fonts.addEventListener('loadingdone', this.onFonts);
     this.antsTimer = window.setInterval(() => { this.antsPhase = (this.antsPhase + 1) % 8; if (this.doc?.selection || this.live.marquee || this.live.selPreview) this.redraw(false); }, 140);
     this.redraw();
   }
   detach() {
+    document.fonts.removeEventListener('loadingdone', this.onFonts);
     window.clearInterval(this.antsTimer);
     cancelAnimationFrame(this.raf);
     // בלי האיפוס redraw() חושב שפריים עוד ממתין ולא מצייר יותר לעולם (קנבס ריק אחרי חזרה לעורך)
@@ -267,7 +281,10 @@ export class Editor {
 
   hideIds(): Set<string> | undefined {
     const te = this.live.textEdit;
-    return te ? new Set([te.layerId]) : undefined;
+    if (!te) return undefined;
+    // טקסט עם עיצוב חלקי מצויר על הקנבס גם בעריכה (לתיבת העריכה יש סגנון אחד), והתיבה עצמה שקופה
+    const l = this.layer(te.layerId);
+    return l?.type === 'text' && l.runs?.length && l.orientation !== 'v' ? undefined : new Set([te.layerId]);
   }
 
   private paint() {
@@ -597,7 +614,7 @@ export class Editor {
     ta.style.direction = s.dir;
     ta.style.textAlign = s.align === 'justify' ? (s.dir === 'rtl' ? 'right' : 'left') : s.align;
     ta.style.textTransform = s.caps ? 'uppercase' : 'none';
-    ta.style.color = s.color;
+    ta.style.color = l.runs?.length ? 'transparent' : s.color;
     ta.style.caretColor = s.color;
     ta.style.width = `${(l.boxW ?? L.w) + s.size * 0.6}px`;
     ta.style.marginLeft = l.boxW == null && ta.style.textAlign !== 'left' ? `${-(s.size * (ta.style.textAlign === 'center' ? 0.3 : 0.6))}px` : '0';
@@ -609,7 +626,7 @@ export class Editor {
     this.commitTextEdit();
     const host = this.overlayHost;
     if (!host) return;
-    this.live.textEdit = { layerId: l.id, isNew, before: l.text, mask, prev };
+    this.live.textEdit = { layerId: l.id, isNew, before: l.text, beforeLook: textLook(l), mask, prev };
     this.selectLayer(l.id);
     const ta = document.createElement('textarea');
     ta.className = 'pe-textedit';
@@ -619,6 +636,7 @@ export class Editor {
     host.appendChild(ta);
     this.textArea = ta;
     ta.addEventListener('input', () => this.onTextInput(ta.value));
+    ta.addEventListener('select', () => this.emit());
     ta.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); e.stopPropagation(); this.commitTextEdit(); }
       else if (e.key === 'Enter' && e.code === 'NumpadEnter') { e.preventDefault(); this.commitTextEdit(); }
@@ -630,6 +648,14 @@ export class Editor {
     this.emit();
   }
 
+  /** התווים המסומנים בעריכת טקסט. רק סימון חלקי; סימון מלא או סמן בלי סימון = כל השכבה */
+  textRange(): [number, number] | null {
+    const ta = this.textArea, te = this.live.textEdit;
+    if (!ta || !te || te.mask) return null;
+    const { selectionStart: a, selectionEnd: b } = ta;
+    return a < b && b - a < ta.value.length ? [a, b] : null;
+  }
+
   /** שינוי טקסט שומר את נקודת העיגון (צד ימין ב-RTL, שמאל ב-LTR, מרכז ביישור מרכזי) */
   private onTextInput(v: string) {
     const te = this.live.textEdit, d = this.doc;
@@ -638,6 +664,7 @@ export class Editor {
     if (!f || f.layer.type !== 'text') return;
     const l = f.layer;
     const before = layoutText(l);
+    if (l.runs?.length) { const r = shiftRuns(l.runs, l.text, v); l.runs = r.length ? r : undefined; }
     l.text = v;
     if (!l.name || l.name === 'טקסט' || l.name === before.lines[0]?.slice(0, 40) || te.isNew) l.name = v.split('\n')[0].slice(0, 40) || 'טקסט';
     this.reanchorText(l, before.w, before.h);
@@ -674,7 +701,7 @@ export class Editor {
         this.st!.selected = prev.selected.filter((x) => findLayer(d.layers, x));
         this.st!.active = prev.active && findLayer(d.layers, prev.active) ? prev.active : this.st!.selected[this.st!.selected.length - 1] ?? null;
         if (l.text.trim()) {
-          const c = renderSingle({ ...cloneLayer(l), fx: { ...l.fx, shadow: { ...l.fx.shadow, on: false }, glow: { ...l.fx.glow, on: false }, stroke: { ...l.fx.stroke, on: false } } } as Layer, d);
+          const c = renderSingle({ ...cloneLayer(l), fx: defaultEffects(), fillOpacity: 1 } as Layer, d);
           this.setSelection(c, l.orientation === 'v' ? 'מסכת טקסט אנכית' : 'מסכת טקסט');
         }
       } else if (f && f.layer.type === 'text') {
@@ -682,7 +709,7 @@ export class Editor {
           f.parent.splice(f.index, 1);
           if (!te.isNew) this.commit('מחיקת טקסט');
           else this.st!.selected = this.st!.selected.filter((x) => x !== te.layerId);
-        } else if (te.isNew || f.layer.text !== te.before) this.commit(te.isNew ? 'שכבת טקסט' : 'עריכת טקסט');
+        } else if (te.isNew || f.layer.text !== te.before || textLook(f.layer) !== te.beforeLook) this.commit(te.isNew ? 'שכבת טקסט' : 'עריכת טקסט');
       }
     }
     this.redraw(true);
@@ -699,6 +726,7 @@ export class Editor {
     };
     const top = doc.layers[doc.layers.length - 1];
     if (top) { st.selected = [top.id]; st.active = top.id; }
+    this.loadFonts(doc.layers);
     st.history.push(History.take(doc, label, st.selected));
     this.docs.push(st);
     this.cur = this.docs.length - 1;
@@ -850,6 +878,51 @@ export class Editor {
 
   layer(id: string | null): Layer | null { return id && this.doc ? findLayer(this.doc.layers, id)?.layer ?? null : null; }
   get active(): Layer | null { return this.layer(this.st?.active ?? null); }
+  /** Copy/Paste Layer Style: אפקטים, אטימות, Fill ומצב מיזוג, כמו בפוטושופ */
+  styleClip: { fx: Effects; opacity: number; fillOpacity: number; blend: BlendMode } | null = null;
+  copyStyle(from = this.active) {
+    if (!from || from.type === 'adjust') return;
+    this.styleClip = { fx: JSON.parse(JSON.stringify(from.fx)) as Effects, opacity: from.opacity, fillOpacity: from.fillOpacity ?? 1, blend: from.blend };
+    this.toast('הסגנון הועתק');
+    this.emit();
+  }
+  pasteStyle(to: Layer[] = this.topSelected()) {
+    const c = this.styleClip, ls = to.filter((l) => l.type !== 'adjust');
+    if (!c || !ls.length) return;
+    for (const l of ls) { l.fx = JSON.parse(JSON.stringify(c.fx)) as Effects; l.opacity = c.opacity; l.fillOpacity = c.fillOpacity; l.blend = c.blend; touch(l); }
+    this.commit('Paste Layer Style');
+  }
+  clearStyle(of: Layer[] = this.topSelected()) {
+    for (const l of of) { l.fx = defaultEffects(); l.fillOpacity = undefined; touch(l); }
+    this.commit('Clear Layer Style');
+  }
+  addEffect(k: FxKey) {
+    const ls = this.topSelected().filter((l) => l.type !== 'adjust');
+    if (!ls.length) return;
+    for (const l of ls) { l.fx[k].on = true; touch(l); }
+    this.commit('Layer Style');
+    this.openPanel('Properties');
+  }
+
+  /** New Guide Layout: עמודות, שורות, מרווח ושוליים על המסמך או על המשטח שעובדים עליו */
+  guideLayout(p: { cols: number; rows: number; gutter: number; mx: number; my: number; clear: boolean }) {
+    const d = this.doc;
+    if (!d) return;
+    const ab = artboardOf(d, this.st!.active)?.artboard ?? { x: 0, y: 0, w: d.width, h: d.height };
+    const lay = (from: number, size: number, n: number, m: number) => {
+      const out: number[] = [];
+      if (m > 0 || n > 1) out.push(from + m, from + size - m);
+      const cell = (size - m * 2 - p.gutter * (n - 1)) / n;
+      for (let i = 1; i < n; i++) { const a = from + m + i * cell + (i - 1) * p.gutter; out.push(a, a + p.gutter); }
+      return out.map(Math.round);
+    };
+    const base = p.clear ? { v: [], h: [] } : d.guides;
+    const uniq = (a: number[]) => [...new Set(a)];
+    d.guides = { v: uniq([...base.v, ...lay(ab.x, ab.w, p.cols, p.mx)]), h: uniq([...base.h, ...lay(ab.y, ab.h, p.rows, p.my)]) };
+    this.view.guides = true;
+    this.commit('New Guide Layout');
+  }
+
   selectedLayers(): Layer[] { const d = this.doc; return d ? (this.st!.selected.map((id) => findLayer(d.layers, id)?.layer).filter(Boolean) as Layer[]) : []; }
 
   /** השכבות הנבחרות בלי צאצאים של קבוצה נבחרת */
@@ -889,6 +962,7 @@ export class Editor {
     else d.layers.push(l);
     this.st!.selected = [l.id];
     this.st!.active = l.id;
+    this.loadFonts([l]);
   }
 
   /* ---------- כלים ---------- */
@@ -1458,7 +1532,7 @@ export class Editor {
     const c = newCanvas(r.w * k, r.h * k), x = c.getContext('2d')!;
     x.scale(k, k);
     x.translate(-r.x, -r.y);
-    const tmp: Layer = { ...cloneLayer(l), mask: null, fx: { ...l.fx, shadow: { ...l.fx.shadow, on: false }, glow: { ...l.fx.glow, on: false }, stroke: { ...l.fx.stroke, on: false }, overlay: { ...l.fx.overlay, on: false } }, opacity: 1, blend: 'normal' } as Layer;
+    const tmp: Layer = { ...cloneLayer(l), mask: null, fx: defaultEffects(), fillOpacity: 1, opacity: 1, blend: 'normal' } as Layer;
     if (isXf(tmp) && isDeformed(tmp)) drawLayerDeformed(x, tmp, { scale: 1 }, k);
     else if (isXf(tmp)) {
       const m = layerMatrix(tmp);
@@ -1470,7 +1544,7 @@ export class Editor {
     }
     const nl = makeRaster(l.name, c, r.x + r.w / 2, r.y + r.h / 2);
     nl.t.sx = nl.t.sy = 1 / k;
-    Object.assign(nl, { id: l.id, opacity: l.opacity, blend: l.blend, mask: l.mask, fx: l.fx, clip: l.clip, visible: l.visible, vmask: l.vmask ?? null });
+    Object.assign(nl, { id: l.id, opacity: l.opacity, ...(l.fillOpacity != null ? { fillOpacity: l.fillOpacity } : {}), blend: l.blend, mask: l.mask, fx: l.fx, clip: l.clip, visible: l.visible, vmask: l.vmask ?? null });
     return nl;
   }
 
@@ -1590,7 +1664,7 @@ export class Editor {
   /** Ctrl+לחיצה על תמונה ממוזערת: בחירה מתוך האלפא של השכבה */
   selectionFromLayer(l: Layer, mode: SelMode = 'new') {
     const d = this.doc!;
-    const c = renderSingle({ ...cloneLayer(l), fx: { ...l.fx, shadow: { ...l.fx.shadow, on: false }, glow: { ...l.fx.glow, on: false } } } as Layer, d);
+    const c = renderSingle({ ...cloneLayer(l), fillOpacity: 1, fx: { ...l.fx, shadow: { ...l.fx.shadow, on: false }, glow: { ...l.fx.glow, on: false } } } as Layer, d);
     this.setSelection(combine(d, c, mode), 'טעינת בחירה');
   }
 
@@ -2287,6 +2361,14 @@ export class Editor {
   }
 
   /** קורא לפני ג'נרציה/עריכה: מוודא שפונט נטען */
+  /** פונטים של כל הטקסטים (כולל קטעים): מסמך שנפתח מתרנדר מחדש כשהפונט מגיע, ולא נשאר בפונט חלופי */
+  loadFonts(layers: Layer[]) {
+    walk(layers, (l) => {
+      if (l.type !== 'text') return;
+      this.fontReady(l.style);
+      l.runs?.forEach((r) => this.fontReady(styleAt(l, r.s)));
+    });
+  }
   fontReady(s: TextStyle) { return ensureFont(s, () => { clearTextCache(); this.redraw(true); }); }
 
   /* ---------- מידע לממשק ---------- */

@@ -4,7 +4,7 @@
  */
 import { applyAdjust, blurCanvas } from './adjust';
 import type { AdjustLayer, Doc, Layer, Mask, Rect, ShapeLayer, XfLayer } from './model';
-import { aabb, apply, cornersOf, ctx2d, gco, hasEffects, isXf, newCanvas, rgba, xfMatrix } from './model';
+import { aabb, apply, cornersOf, ctx2d, gco, isStyled, isXf, newCanvas, rgba, xfMatrix } from './model';
 import { drawText, layoutText } from './text';
 import { traceSubs, type Mat } from './paths';
 import { deformCorners, deformSamples, drawDeformed, isDeformed } from './deform';
@@ -365,7 +365,7 @@ function renderLayer(l: Layer, doc: Doc, o: RenderOpts): HTMLCanvasElement | nul
     x.globalCompositeOperation = 'source-over';
     x.setTransform(1, 0, 0, 1, 0, 0);
   }
-  if (!o.draft && hasEffects(l.fx)) c = withEffects(c, l, o);
+  if (!o.draft && isStyled(l)) c = withEffects(c, l, o);
   return c;
 }
 
@@ -384,6 +384,7 @@ function withEffects(content: HTMLCanvasElement, l: Layer, o: RenderOpts): HTMLC
   const fx = l.fx, s = o.scale;
   const out = pool.get(W, H), x = out.getContext('2d')!;
   const far = W + H + 200;
+  const fill = l.fillOpacity ?? 1;
   if (fx.shadow.on) {
     const a = (fx.shadow.angle * Math.PI) / 180;
     x.save();
@@ -424,9 +425,77 @@ function withEffects(content: HTMLCanvasElement, l: Layer, o: RenderOpts): HTMLC
     x.drawImage(st, 0, 0);
     x.globalAlpha = 1;
   }
+  // Fill נמוך: מה שמאחורי התוכן לא נראה דרכו (Layer Knocks Out Drop Shadow), כך טקסט עם Stroke נשאר חלול
+  if (fill < 1) { x.globalCompositeOperation = 'destination-out'; x.drawImage(content, 0, 0); x.globalCompositeOperation = 'source-over'; }
+  x.globalAlpha = fill;
   x.drawImage(content, 0, 0);
+  x.globalAlpha = 1;
+  if (fx.gradient.on) x.drawImage(gradientFill(content, l, o), 0, 0);
   if (fx.overlay.on) x.drawImage(silhouette(content, fx.overlay.color, fx.overlay.opacity), 0, 0);
+  if (fx.innerGlow.on) x.drawImage(innerEdge(content, l, o, fx.innerGlow.color, fx.innerGlow.opacity, fx.innerGlow.size, 0, 0, 2), 0, 0);
+  if (fx.innerShadow.on) {
+    const a = (fx.innerShadow.angle * Math.PI) / 180, dist = fx.innerShadow.distance;
+    x.drawImage(innerEdge(content, l, o, fx.innerShadow.color, fx.innerShadow.opacity, fx.innerShadow.blur, -Math.cos(a) * dist, Math.sin(a) * dist, 1), 0, 0);
+  }
   return out;
+}
+
+/** תיבת השכבה בפיקסלים של קנבס הרינדור (לא תלויה בחלון הנראה, כדי שהאפקט לא יזוז בגלילה) */
+function boxOnCanvas(l: Layer, o: RenderOpts, W: number, H: number): Rect {
+  const b = layerBounds(l), s = o.scale;
+  if (!b) return { x: 0, y: 0, w: W, h: H };
+  return { x: b.x * s - (o.region?.x ?? 0), y: b.y * s - (o.region?.y ?? 0), w: Math.max(1, b.w * s), h: Math.max(1, b.h * s) };
+}
+
+/** Gradient Overlay: מעבר צבע לאורך תיבת השכבה, בתוך הצורה שלה */
+function gradientFill(content: HTMLCanvasElement, l: Layer, o: RenderOpts) {
+  const g = l.fx.gradient, W = content.width, H = content.height, b = boxOnCanvas(l, o, W, H);
+  const c = pool.get(W, H), x = c.getContext('2d')!;
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2, a = (g.angle * Math.PI) / 180;
+  const ex = Math.cos(a), ey = -Math.sin(a), half = (Math.abs(ex) * b.w + Math.abs(ey) * b.h) / 2;
+  const gr = g.style === 'radial' ? x.createRadialGradient(cx, cy, 0, cx, cy, Math.max(b.w, b.h) / 2)
+    : x.createLinearGradient(cx - ex * half, cy - ey * half, cx + ex * half, cy + ey * half);
+  gr.addColorStop(0, rgba(g.color, g.opacity));
+  gr.addColorStop(1, rgba(g.color2, g.opacity));
+  x.drawImage(content, 0, 0);
+  x.globalCompositeOperation = 'source-in';
+  x.fillStyle = gr;
+  x.fillRect(0, 0, W, H);
+  x.globalCompositeOperation = 'source-over';
+  return c;
+}
+
+/** Inner Shadow / Inner Glow: צל של כל מה שמחוץ לצורה, חתוך לתוך הצורה */
+function innerEdge(content: HTMLCanvasElement, l: Layer, o: RenderOpts, color: string, opacity: number, blur: number, dx: number, dy: number, times: number) {
+  const W = content.width, H = content.height, s = o.scale;
+  const P = Math.ceil((blur + Math.hypot(dx, dy)) * s) + 2;
+  const hole = pool.get(W, H), hx = hole.getContext('2d')!;
+  hx.fillStyle = '#000';
+  hx.fillRect(0, 0, W, H);
+  hx.globalCompositeOperation = 'destination-out';
+  hx.drawImage(content, 0, 0);
+  hx.globalCompositeOperation = 'source-over';
+  // מסגרת סביב הקנבס: מחוץ לתיבת השכבה = חוץ; בתוכה = השכבה נמשכת מעבר לחלון ולא מטילה צל
+  const inv = pool.get(W + P * 2, H + P * 2), ix = inv.getContext('2d')!;
+  const b = boxOnCanvas(l, o, W, H);
+  ix.fillStyle = '#000';
+  ix.fillRect(0, 0, W + P * 2, H + P * 2);
+  ix.clearRect(b.x + P, b.y + P, b.w, b.h);
+  ix.clearRect(P, P, W, H);
+  ix.drawImage(hole, P, P);
+  const c = pool.get(W, H), x = c.getContext('2d')!;
+  const far = W + H + P * 2 + 200;
+  x.save();
+  x.shadowColor = rgba(color, opacity);
+  x.shadowBlur = blur * s;
+  x.shadowOffsetX = dx * s + far;
+  x.shadowOffsetY = dy * s;
+  for (let i = 0; i < times; i++) x.drawImage(inv, -P - far, -P);
+  x.restore();
+  x.globalCompositeOperation = 'destination-in';
+  x.drawImage(content, 0, 0);
+  x.globalCompositeOperation = 'source-over';
+  return c;
 }
 
 function adjustInto(target: HTMLCanvasElement, l: AdjustLayer, doc: Doc, o: RenderOpts) {
@@ -452,7 +521,7 @@ function adjustInto(target: HTMLCanvasElement, l: AdjustLayer, doc: Doc, o: Rend
 function canDrawDirect(l: Layer, next: Layer | undefined, o: RenderOpts): boolean {
   if (!isXf(l) || isDeformed(l) || next?.clip) return false;
   if (maskOf(l, o) || l.vmask?.enabled) return false;
-  if (!o.draft && hasEffects(l.fx)) return false;
+  if (!o.draft && isStyled(l)) return false;
   if (o.floating && o.floating.layerId === l.id) return false;
   // טקסט וצורה מצוירים בכמה משיכות שחופפות זו לזו — שקיפות או מצב מיזוג חייבים קנבס ביניים
   return l.type === 'raster' || (l.opacity >= 1 && gco(l.blend) === 'source-over');

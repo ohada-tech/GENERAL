@@ -92,7 +92,7 @@
 .pe-app .pe-menu-item:active { transform: none; }
 .pe-menu-item:hover:not(:disabled) { background: var(--pe-acc); color: #fff; }
 .pe-menu-item:hover:not(:disabled) small { color: rgba(255,255,255,.8); }
-.pe-mi-label small { font-size: 11px; }
+.pe-mi-label small { font-size: 11px; margin-right: 6px; }
 .pe-mi-key { color: var(--pe-fg3); font-size: 12px; padding-inline-start: 18px; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 .pe-menu-item:hover .pe-mi-key { color: rgba(255,255,255,.78); }
 .pe-mi-check { text-align: center; color: var(--pe-acc); font-weight: 600; }
@@ -572,6 +572,7 @@ body.pe-resizing-v, body.pe-resizing-v * { cursor: row-resize !important; user-s
 .pe-cshape-pick button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: var(--pe-bg2); color: var(--pe-fg2); box-shadow: var(--pe-hi); cursor: pointer; }
 .pe-cshape-pick button:hover { background: var(--pe-bg4); color: var(--pe-fg); }
 .pe-cshape-pick button.on { color: #fff; background: var(--pe-acc-soft); box-shadow: 0 0 0 2px var(--pe-acc); }
+.pe-dropmenu hr { border: 0; border-top: 1px solid var(--pe-line); margin: 4px 6px; }
 .pe-dropmenu button:disabled { opacity: .4; pointer-events: none; }
 .pe-vmask-badge { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; color: var(--pe-acc); background: var(--pe-bg1); box-shadow: var(--pe-hi); cursor: pointer; }
 .pe-vmask-badge:hover { background: var(--pe-bg4); }

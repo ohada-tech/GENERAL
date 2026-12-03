@@ -460,6 +460,25 @@ function AboutDialog({ ed }: { ed: Editor }) {
   );
 }
 
+const GUIDE_KEY = 'pe.guideLayout.v1';
+function GuideLayoutDialog({ ed }: { ed: Editor }) {
+  const [p, setP] = useState(() => {
+    const def = { cols: 3, rows: 1, gutter: 20, mx: 60, my: 60, clear: true };
+    try { return { ...def, ...JSON.parse(localStorage.getItem(GUIDE_KEY) ?? '{}') as Partial<typeof def> }; } catch { return def; }
+  });
+  const set = (x: Partial<typeof p>) => setP({ ...p, ...x });
+  const ok = () => { try { localStorage.setItem(GUIDE_KEY, JSON.stringify(p)); } catch { /* אחסון חסום */ } ed.closeDialog(); ed.guideLayout(p); };
+  return (
+    <Modal title="New Guide Layout · פריסת קווי עזר" onClose={() => ed.closeDialog()}
+      footer={<><button type="button" className="pe-btn" onClick={() => ed.closeDialog()}>ביטול</button><button type="button" className="pe-btn primary" onClick={ok}>OK</button></>}>
+      <div className="pe-row"><Num label="Columns" value={p.cols} min={1} max={64} width={56} onChange={(v) => set({ cols: Math.round(v) })} /><Num label="Rows" value={p.rows} min={1} max={64} width={56} onChange={(v) => set({ rows: Math.round(v) })} /></div>
+      <div className="pe-row"><Num label="Gutter" value={p.gutter} min={0} max={2000} unit="px" width={56} onChange={(v) => set({ gutter: v })} /></div>
+      <div className="pe-row"><Num label="Margin X" value={p.mx} min={0} max={5000} unit="px" width={56} onChange={(v) => set({ mx: v })} /><Num label="Margin Y" value={p.my} min={0} max={5000} unit="px" width={56} onChange={(v) => set({ my: v })} /></div>
+      <Check label="ניקוי קווי העזר הקיימים" checked={p.clear} onChange={(v) => set({ clear: v })} />
+    </Modal>
+  );
+}
+
 function SaveWorkspaceDialog({ ed }: { ed: Editor }) {
   const [name, setName] = useState('');
   const names = Object.keys(ed.savedWorkspaces());
@@ -495,6 +514,7 @@ export function Dialogs({ ed, projectId }: { ed: Editor; projectId: string | nul
     case 'shortcuts': return <ShortcutsDialog ed={ed} />;
     case 'confirmClose': return <ConfirmClose ed={ed} index={dlg.data.index} />;
     case 'placeProject': return projectId ? <PlaceFromProject ed={ed} projectId={projectId} /> : null;
+    case 'guideLayout': return ed.doc ? <GuideLayoutDialog ed={ed} /> : null;
     case 'saveWorkspace': return <SaveWorkspaceDialog ed={ed} />;
     case 'about': return <AboutDialog ed={ed} />;
     case 'genFill': return ed.doc?.selection ? <GenFillDialog ed={ed} /> : null;
