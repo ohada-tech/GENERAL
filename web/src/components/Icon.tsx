@@ -165,6 +165,29 @@ const P: Record<string, ReactNode> = {
       <path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z" />
     </>
   ),
+  grid: (
+    <>
+      <rect x="4" y="4" width="7" height="7" rx="2" />
+      <rect x="13" y="4" width="7" height="7" rx="2" />
+      <rect x="4" y="13" width="7" height="7" rx="2" />
+      <rect x="13" y="13" width="7" height="7" rx="2" />
+    </>
+  ),
+  history: <path d="M4 5v4.5h4.5M4.4 9.5A8.2 8.2 0 1 1 3.8 13M12 8v4.5l3 1.8" />,
+  tasks: <path d="M4 6.5l1.5 1.5L8.5 5M4 12.5L5.5 14l3-3M4 18.5L5.5 20l3-3M12 6.5h8M12 12.5h8M12 18.5h8" />,
+  sliders: (
+    <>
+      <path d="M4 7h8M17 7h3M4 17h3M12 17h8" />
+      <circle cx="14.5" cy="7" r="2.5" />
+      <circle cx="9.5" cy="17" r="2.5" />
+    </>
+  ),
+  palette: (
+    <>
+      <path d="M12 3.5a8.5 8.5 0 100 17c1.6 0 2.1-1.2 1.5-2.3-.8-1.5 .2-2.9 1.8-2.9H17a3.5 3.5 0 003.5-3.5C20.5 7 16.7 3.5 12 3.5z" />
+      <path d="M8 12v.01M10 8v.01M14.5 8v.01" strokeWidth={2.6} />
+    </>
+  ),
   dot: <circle cx="12" cy="12" r="4" fill="currentColor" stroke="none" />,
 };
 

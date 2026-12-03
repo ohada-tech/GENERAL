@@ -5,6 +5,7 @@
 import { resumeStage, STAGE_BY_KEY, STATUS_LABELS, type ProjectState, type StageKey } from '@apos/shared';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { Icon } from './Icon';
 import { assetUrl, thumbUrl } from '../lib/api';
 import { StatusBadge } from './ui';
 import { LogoImg } from './LogoImg';
@@ -129,7 +130,7 @@ export function StageRail({
   state: ProjectState;
   tab: string;
   stageTab: Partial<Record<StageKey, string>>;
-  extra: Array<{ key: string; label: string }>;
+  extra: Array<{ key: string; label: string; icon: string }>;
 }) {
   return (
     <nav className="rail" aria-label="שלבי ההפקה">
@@ -163,13 +164,15 @@ export function StageRail({
         {extra.map((t) => (
           <li key={t.key}>
             <Link to={`/projects/${id}/${t.key}`} className={`rail-link ${tab === t.key ? 'rail-here' : ''}`} aria-current={tab === t.key ? 'page' : undefined}>
-              {t.label}
+              <Icon n={t.icon} holo size={18} />
+              <span>{t.label}</span>
             </Link>
           </li>
         ))}
         <li>
           <Link to={`/photoedit?project=${id}`} className="rail-link" title="עורך עיצובים סטטיים: מודעות, באנרים ופוסטים, עם תמונות הפרויקט">
-            🎨 PHOTOEDIT
+            <Icon n="palette" holo size={18} />
+            <span>PHOTOEDIT</span>
           </Link>
         </li>
       </ul>

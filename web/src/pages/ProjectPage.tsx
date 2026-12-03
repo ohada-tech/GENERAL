@@ -63,14 +63,14 @@ const TABS: Array<{ key: string; label: string }> = [
   { key: 'settings', label: 'הגדרות' },
 ];
 
-const EXTRA_TABS: Array<{ key: string; label: string }> = [
-  { key: 'overview', label: 'סקירה' },
-  { key: 'voiceover', label: '🎙 קריינות (ElevenLabs)' },
-  { key: 'review', label: '🎬 חדר תיקונים' },
-  { key: 'time', label: 'זמן עבודה' },
-  { key: 'activity', label: 'היסטוריה' },
-  { key: 'jobs', label: 'משימות והרצות' },
-  { key: 'settings', label: 'הגדרות' },
+const EXTRA_TABS: Array<{ key: string; label: string; icon: string }> = [
+  { key: 'overview', label: 'סקירה', icon: 'grid' },
+  { key: 'voiceover', label: 'קריינות (ElevenLabs)', icon: 'mic' },
+  { key: 'review', label: 'חדר תיקונים', icon: 'clapper' },
+  { key: 'time', label: 'זמן עבודה', icon: 'timer' },
+  { key: 'activity', label: 'היסטוריה', icon: 'history' },
+  { key: 'jobs', label: 'משימות והרצות', icon: 'tasks' },
+  { key: 'settings', label: 'הגדרות', icon: 'sliders' },
 ];
 
 const STAGE_TAB: Partial<Record<StageKey, string>> = {
