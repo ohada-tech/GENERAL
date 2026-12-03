@@ -7,16 +7,22 @@ import { adjustDef } from './adjust';
 import { makeArtboard } from './artboards';
 import { FONTS, weightsOf } from './fonts';
 import type { Doc, Layer, Mask, RasterLayer, Rect, TextLayer, TextRun, TextStyle, XfLayer } from './model';
-import { clamp, ctx2d, defaultTextStyle, makeAdjust, makeGroup, makeRaster, makeShape, makeText, newCanvas, uid, xfMatrix } from './model';
+import { aabb, clamp, cornersOf, ctx2d, defaultTextStyle, makeAdjust, makeGroup, makeRaster, makeShape, makeText, newCanvas, uid, xfMatrix } from './model';
 import { boundsOf, type SubPath } from './paths';
-import { fontKey, insetSubs, parseFontName, psdAdjust, psdBlend, psdColor, psdEffects, psdFill, psdSubs, simplePaths, type Warn } from './psd-map';
-import { renderDoc } from './render';
+import { fontKey, insetSubs, neutralizeEnum, parseFontName, psdAdjust, psdBlend, psdColor, psdEffects, psdFill, psdSubs, simplePaths, type Warn } from './psd-map';
+import { effectiveMask, renderDoc } from './render';
 import { sanitizeRuns } from './runs';
-import { clearTextCache, drawText, layoutText } from './text';
+import { clearTextCache, drawText, isPsName, layoutText, localFace } from './text';
 
 export interface PsdResult { doc: Doc; warnings: string[]; layers: number; texts: number; reference: boolean }
 
-interface Cx { W: number; H: number; angle: number; warn: Warn; texts: number; layers: number; custom: string[] }
+interface Cx { W: number; H: number; angle: number; warn: Warn; texts: number; layers: number; custom: string[]; huge: boolean; masks: number }
+
+/** מסכה בעורך היא קנבס בגודל המסמך (4 בתים לפיקסל). ממסמך כזה ומעלה כל מסכה שוקלת 160MB ויותר, ולכן
+ *  מסכה של תמונה מוטמעת בתמונה, ורק מעט מסכות של שכבות אחרות נשארות לעריכה */
+const HUGE = 40e6, HUGE_MASKS = 3;
+/** מעל זה הדפדפן לא מצליח להחזיק קנבס של המסמך */
+const MAX_AREA = 150e6, MAX_SIDE = 32767;
 
 const HEB = /[֐-׿]/;
 
@@ -25,22 +31,30 @@ export async function openPsd(buf: ArrayBuffer, name: string, custom: Iterable<s
   if (buf.byteLength < 26 || head.getUint32(0) !== 0x38425053) throw new Error(`${name} אינו קובץ PSD תקין`);
   const mode = head.getUint16(24);
   if (mode === 7 || mode === 8 || mode === 9) throw new Error('קובץ ה-PSD שמור ב-Lab, Duotone או Multichannel. בפוטושופ: Image > Mode > RGB, לשמור ולפתוח שוב');
+  const H = head.getUint32(14), W = head.getUint32(18);
+  if (W > MAX_SIDE || H > MAX_SIDE || W * H > MAX_AREA) throw new Error(`המסמך גדול מדי לדפדפן (${W}×${H}). בפוטושופ: Image > Image Size, להקטין ולשמור שוב`);
   const { readPsd } = await import('ag-psd');
-  let psd: Psd;
-  try {
-    psd = readPsd(buf, { skipThumbnail: true, skipLinkedFilesData: true });
-  } catch (e) {
-    throw new Error(`לא הצלחתי לקרוא את ${name}: ${e instanceof Error ? e.message : String(e)}`);
+  let psd: Psd | null = null, fxModes = false;
+  for (let tries = 0; !psd; tries++) {
+    try {
+      psd = readPsd(buf, { skipThumbnail: true, skipLinkedFilesData: true });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      // ערך שהספרייה לא מכירה בתוך אפקט (למשל BlnM.fdiv) לא מפיל את כל הקובץ: מוחלף ב-Normal ומנסים שוב
+      const bad = /enum: '(\w{4})\.(.{4})'/.exec(msg);
+      if (tries < 12 && bad?.[1] === 'BlnM' && neutralizeEnum(new Uint8Array(buf), bad[1], bad[2], bad[2] === 'lddg' ? 'Scrn' : 'Nrml')) { fxModes = true; continue; }
+      throw new Error(`לא הצלחתי לקרוא את ${name}: ${msg}`);
+    }
   }
-  return buildDoc(psd, name, custom, mode === 4);
+  return buildDoc(psd, name, custom, [...(mode === 4 ? ['צבעי CMYK (הומרו ל-RGB)'] : []), ...(fxModes ? ['מצב מיזוג בתוך אפקט'] : [])]);
 }
 
-export async function buildDoc(psd: Psd, name: string, custom: Iterable<string>, cmyk = false): Promise<PsdResult> {
+export async function buildDoc(psd: Psd, name: string, custom: Iterable<string>, pre: string[] = []): Promise<PsdResult> {
   const count = new Map<string, number>();
   const warn: Warn = (w) => count.set(w, (count.get(w) ?? 0) + 1);
-  if (cmyk) warn('צבעי CMYK (הומרו ל-RGB)');
+  for (const w of pre) warn(w);
   const res = psd.imageResources;
-  const cx: Cx = { W: psd.width, H: psd.height, angle: res?.globalAngle ?? 120, warn, texts: 0, layers: 0, custom: [...custom] };
+  const cx: Cx = { W: psd.width, H: psd.height, angle: res?.globalAngle ?? 120, warn, texts: 0, layers: 0, custom: [...custom], huge: psd.width * psd.height > HUGE, masks: 0 };
   const doc: Doc = {
     id: uid(), name: name.replace(/\.[a-z0-9]+$/i, ''), width: psd.width, height: psd.height, dpi: dpiOf(psd),
     layers: [], guides: { v: [], h: [] }, selection: null, fonts: [], projectId: null, serverId: null,
@@ -57,7 +71,7 @@ export async function buildDoc(psd: Psd, name: string, custom: Iterable<string>,
     doc.layers.push(ref);
     reference = true;
   }
-  return { doc, warnings: [...count].map(([w, n]) => (n > 1 ? `${w} ×${n}` : w)), layers: cx.layers, texts: cx.texts, reference };
+  return { doc, warnings: [...count].map(([w, n]) => (n > 1 ? `${w}, ${n} שכבות` : w)), layers: cx.layers, texts: cx.texts, reference };
 }
 
 function dpiOf(psd: Psd): number {
@@ -77,7 +91,7 @@ function differs(doc: Doc, comp: HTMLCanvasElement): boolean {
     x.drawImage(c, 0, 0, o.width, o.height);
     return x.getImageData(0, 0, o.width, o.height).data;
   };
-  const a = flat(renderDoc(doc, { scale: 1 })), b = flat(comp);
+  const a = flat(renderDoc(doc, { scale: doc.width * doc.height > 12e6 ? k : 1 })), b = flat(comp);
   // קובץ שנשמר בלי תמונה ממוזגת אמיתית (צבע אחיד): אין למה להשוות
   if (b.every((v, i) => v === b[i & 3])) return false;
   let bad = 0;
@@ -122,7 +136,8 @@ async function convert(p: PLayer, list: PLayer[], i: number, cx: Cx, top: boolea
     l = makeAdjust(a.kind, { ...adjustDef(a.kind).defaults(), ...a.p }, p.name ?? adjustDef(a.kind).name);
   } else if (p.text) {
     const t = await convertText(p, cx);
-    if (t.text && t.exact) l = t.text;
+    const heavy = cx.huge && !!p.mask && !p.mask.fromVectorData && (!!p.hidden || cx.masks >= HUGE_MASKS);
+    if (t.text && t.exact && !heavy) l = t.text;
     else {
       l = rasterOf(p, cx);
       if (t.text) {
@@ -161,10 +176,17 @@ async function convert(p: PLayer, list: PLayer[], i: number, cx: Cx, top: boolea
     }
     const um = p.mask && !p.mask.fromVectorData ? p.mask : p.realMask;
     if (um && (um.canvas || um.defaultColor === 0) && !um.fromVectorData) {
-      const m = maskFrom(um, cx);
-      m.density = p.mask?.userMaskDensity ?? m.density;
-      m.feather = p.mask?.userMaskFeather ?? m.feather;
-      x.mask = m;
+      const density = p.mask?.userMaskDensity ?? um.userMaskDensity, feather = p.mask?.userMaskFeather ?? um.userMaskFeather;
+      if (cx.huge && x.type === 'raster') {
+        if (!um.disabled) x.canvas = bakeMask(x.canvas, p.left ?? 0, p.top ?? 0, um, density, feather);
+        warnOnce(cx, 'מסכות של תמונות (הוטמעו בתמונה, כי המסמך ענק)');
+      } else if (!cx.huge || x === l) {
+        const m = maskFrom(um, cx);
+        m.density = density ?? m.density;
+        m.feather = feather ?? m.feather;
+        x.mask = m;
+        cx.masks++;
+      }
     }
   }
   if (p.name && (l.type === 'text' || l.type === 'shape')) l.name = p.name;
@@ -224,18 +246,32 @@ function shapeOf(p: PLayer, cx: Cx): XfLayer | null {
 
 /** מסכת אפור של פוטושופ → אלפא בגודל המסמך; מחוץ לתיבה שלה חל צבע ברירת המחדל */
 function maskFrom(m: LayerMaskData, cx: Cx): Mask {
-  const c = newCanvas(cx.W, cx.H), x = ctx2d(c);
-  if ((m.defaultColor ?? 0) > 127) { x.fillStyle = '#fff'; x.fillRect(0, 0, cx.W, cx.H); }
+  return { canvas: maskCanvas(m, 0, 0, cx.W, cx.H), enabled: !m.disabled, ...(m.userMaskDensity != null ? { density: m.userMaskDensity } : {}), ...(m.userMaskFeather ? { feather: m.userMaskFeather } : {}) };
+}
+
+/** המסכה מוכפלת בפיקסלים של השכבה */
+function bakeMask(src: HTMLCanvasElement, left: number, top: number, m: LayerMaskData, density?: number, feather?: number): HTMLCanvasElement {
+  const c = newCanvas(src.width, src.height), x = ctx2d(c);
+  x.drawImage(src, 0, 0);
+  x.globalCompositeOperation = 'destination-in';
+  x.drawImage(effectiveMask({ canvas: maskCanvas(m, left, top, src.width, src.height), density, feather }), 0, 0);
+  return c;
+}
+
+/** חלון של המסכה במרחב המסמך */
+function maskCanvas(m: LayerMaskData, left: number, top: number, w: number, h: number): HTMLCanvasElement {
+  const c = newCanvas(w, h), x = ctx2d(c);
+  if ((m.defaultColor ?? 0) > 127) { x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); }
   if (m.canvas && m.canvas.width && m.canvas.height) {
     const g = newCanvas(m.canvas.width, m.canvas.height), gx = ctx2d(g, true);
     gx.drawImage(m.canvas, 0, 0);
     const im = gx.getImageData(0, 0, g.width, g.height), d = im.data;
     for (let i = 0; i < d.length; i += 4) { d[i + 3] = d[i]; d[i] = d[i + 1] = d[i + 2] = 255; }
     gx.putImageData(im, 0, 0);
-    x.clearRect(m.left ?? 0, m.top ?? 0, g.width, g.height);
-    x.drawImage(g, m.left ?? 0, m.top ?? 0);
+    x.clearRect((m.left ?? 0) - left, (m.top ?? 0) - top, g.width, g.height);
+    x.drawImage(g, (m.left ?? 0) - left, (m.top ?? 0) - top);
   }
-  return { canvas: c, enabled: !m.disabled, ...(m.userMaskDensity != null ? { density: m.userMaskDensity } : {}), ...(m.userMaskFeather ? { feather: m.userMaskFeather } : {}) };
+  return c;
 }
 
 /* ---------- טקסט ---------- */
@@ -253,11 +289,15 @@ function systemHas(family: string): boolean {
   }) && !!family;
 }
 
+const SPECIAL = /cond|narrow|compress|extended|wide|expanded|caption|display|cn$/i;
+
 async function resolveFont(ps: string, cx: Cx): Promise<{ family: string; weight: number; italic: boolean; found: boolean }> {
   const f = parseFontName(ps);
   const own = cx.custom.find((c) => fontKey(c) === fontKey(ps)) ?? cx.custom.find((c) => fontKey(c) === fontKey(f.family));
   if (own) return { ...f, family: own, weight: fontKey(own) === fontKey(ps) ? 400 : f.weight, found: true };
-  const g = FONTS.find((d) => fontKey(d.family) === fontKey(f.family) || fontKey(d.family) === fontKey(ps));
+  // פונט משתנה נשמר בשם כמו AssistantRoman-Bold או HeeboVariable-Bold
+  const plain = fontKey(f.family).replace(/(roman|variable|vf|italic)+$/, '');
+  const g = FONTS.find((d) => [fontKey(f.family), fontKey(ps), plain].includes(fontKey(d.family)));
   if (g) {
     const ws = weightsOf(g.family);
     const weight = ws.reduce((a, b) => (Math.abs(b - f.weight) < Math.abs(a - f.weight) ? b : a));
@@ -270,8 +310,12 @@ async function resolveFont(ps: string, cx: Cx): Promise<{ family: string; weight
     if (!found) fontCache.delete(spec);
     return { family: g.family, weight, italic: f.italic, found };
   }
-  const local = [f.family, f.family.replace(/ /g, ''), ps].find(systemHas);
-  return { ...f, family: local ?? f.family, found: !!local };
+  // רוחב או גזרה מיוחדת (Condensed, Narrow…) לא ניתנים לבחירה לפי שם משפחה: לוקחים את הפונט המדויק לפי שם ה-PostScript
+  if (isPsName(ps) && SPECIAL.test(ps.slice(ps.indexOf('-'))) && await localFace(ps)) return { family: ps, weight: 400, italic: false, found: true };
+  const local = [f.family, f.family.replace(/ /g, '')].find(systemHas);
+  if (local) return { ...f, family: local, found: true };
+  if (isPsName(ps) && await localFace(ps)) return { family: ps, weight: 400, italic: false, found: true };
+  return { ...f, found: false };
 }
 
 async function convertText(p: PLayer, cx: Cx): Promise<{ text: TextLayer | null; exact: boolean; reason?: string }> {
@@ -349,7 +393,7 @@ async function convertText(p: PLayer, cx: Cx): Promise<{ text: TextLayer | null;
       l.style = { ...l.style, align: al };
       clearTextCache();
       place(l, tr, box, kx, ky);
-      const ink = inkOf(l, cx);
+      const ink = inkOf(l);
       if (!ink) continue;
       // טקסט שונה מעט ברוחב: מצמידים לצד של היישור
       const dx = al === 'right' ? target.x + target.w - (ink.x + ink.w) : al === 'center' ? target.x + target.w / 2 - (ink.x + ink.w / 2) : target.x - ink.x;
@@ -392,14 +436,16 @@ function drawInk(l: TextLayer, w: number, h: number, ox: number, oy: number) {
 }
 
 /** תיבת הדיו בפועל, במרחב המסמך */
-function inkOf(l: TextLayer, cx: Cx): Rect | null {
-  const pad = Math.ceil(l.style.size);
-  const im = drawInk(l, cx.W + pad * 2, cx.H + pad * 2, -pad, -pad);
+function inkOf(l: TextLayer): Rect | null {
+  const L = layoutText(l), pad = Math.ceil(l.style.size * 0.6);
+  const bb = aabb(cornersOf(xfMatrix(l.t, L.w, L.h), L.w, L.h));
+  const X = Math.floor(bb.x) - pad, Y = Math.floor(bb.y) - pad;
+  const im = drawInk(l, Math.ceil(bb.w) + pad * 2, Math.ceil(bb.h) + pad * 2, X, Y);
   let x0 = im.width, y0 = im.height, x1 = -1, y1 = -1;
   for (let y = 0; y < im.height; y++) for (let x = 0; x < im.width; x++) if (im.data[(y * im.width + x) * 4 + 3] > 8) {
     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
   }
-  return x1 < 0 ? null : { x: x0 - pad, y: y0 - pad, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+  return x1 < 0 ? null : { x: X + x0, y: Y + y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
 
 /** חפיפת הדיו שלנו עם הפיקסלים של פוטושופ (0..1) */

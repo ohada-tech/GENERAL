@@ -1,6 +1,6 @@
 /** ייבוא PSD — מיפויים טהורים (בלי DOM): צבע, מצב מיזוג, פונט, נתיבים, התאמות ואפקטים */
 import type { AdjustmentLayer, BezierPath, BlendMode as PsdBlend, Color, LayerEffectsInfo, LayerVectorMask, VectorContent } from 'ag-psd';
-import type { AdjustKind, BlendMode, Effects, Fill } from './model';
+import type { AdjustKind, BlendMode, Effects, Fill, GradStop } from './model';
 import { defaultEffects, hsvToRgb, rgbToHex } from './model';
 import type { SubPath } from './paths';
 
@@ -60,6 +60,21 @@ export function parseFontName(ps: string): FontName {
 }
 export const fontKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9֐-׿]/g, '');
 
+/** מחליף ערך enum של 4 תווים בקובץ (סוג + אורך 0/4 + ערך) בערך תקין באותו אורך. מחזיר כמה הוחלפו */
+export function neutralizeEnum(b: Uint8Array, type: string, value: string, to: string): number {
+  const code = (s: string) => [...s].map((c) => c.charCodeAt(0));
+  const T = code(type), V = code(value), N = code(to);
+  let n = 0;
+  for (let i = b.indexOf(T[0]); i >= 0 && i + 12 <= b.length; i = b.indexOf(T[0], i + 1)) {
+    if (b[i + 1] !== T[1] || b[i + 2] !== T[2] || b[i + 3] !== T[3]) continue;
+    if (b[i + 4] || b[i + 5] || b[i + 6] || (b[i + 7] !== 0 && b[i + 7] !== 4)) continue;
+    if (V.some((v, k) => b[i + 8 + k] !== v)) continue;
+    b.set(N, i + 8);
+    n++;
+  }
+  return n;
+}
+
 /* ---------- נתיבים ---------- */
 
 export const simplePaths = (m: LayerVectorMask) => !m.invert && !m.fillStartsWithAllPixels && m.paths.every((p) => !p.operation || p.operation === 'combine');
@@ -73,7 +88,7 @@ export function psdSubs(paths: BezierPath[]): SubPath[] {
 
 /* ---------- מילוי ---------- */
 
-type Grad = { type?: string; colorStops?: Array<{ color: Color; location: number }>; opacityStops?: Array<{ opacity: number }> };
+type Grad = { type?: string; colorStops?: Array<{ color: Color; location: number; midpoint?: number }>; opacityStops?: Array<{ opacity: number; location?: number }> };
 
 /** מעבר צבע → שני צבעי הקצה. null = לא ניתן לייצוג (רעש). exact=false = היו יותר משני צבעים או שקיפות */
 export function gradEnds(g: Grad | undefined, reverse?: boolean): { a: string; b: string; exact: boolean } | null {
@@ -84,6 +99,38 @@ export function gradEnds(g: Grad | undefined, reverse?: boolean): { a: string; b
   const exact = st.length <= 2 && st[0].location <= 0.01 && st[st.length - 1].location >= 0.99 && (g.opacityStops ?? []).every((o) => o.opacity >= 0.995);
   return { a, b, exact };
 }
+
+/** כל הצבעים והשקיפויות של מעבר צבע, לפי סדר. נקודת אמצע שהוזזה (midpoint) הופכת לצבע ביניים */
+export function gradStops(g: Grad, reverse?: boolean): GradStop[] {
+  const cs = [...g.colorStops!].sort((x, y) => x.location - y.location).map((c) => ({ at: c.location, rgb: hexRgb(psdColor(c.color)), mid: c.midpoint ?? 0.5 }));
+  const os = [...(g.opacityStops ?? [])].map((o) => ({ at: o.location ?? 0, a: o.opacity })).sort((x, y) => x.at - y.at);
+  const alpha = (at: number) => {
+    const j = os.findIndex((o) => o.at >= at);
+    if (!os.length) return 1;
+    if (j < 0) return os[os.length - 1].a;
+    if (j === 0 || os[j].at === os[j - 1].at) return os[j].a;
+    return os[j - 1].a + (os[j].a - os[j - 1].a) * ((at - os[j - 1].at) / (os[j].at - os[j - 1].at));
+  };
+  const all: Array<{ at: number; rgb: number[] }> = [];
+  cs.forEach((c, i) => {
+    const p = cs[i - 1];
+    // ה-midpoint שייך לצבע השני בכל זוג
+    if (p && c.at > p.at && Math.abs(c.mid - 0.5) > 0.02) all.push({ at: p.at + (c.at - p.at) * c.mid, rgb: p.rgb.map((v, k) => (v + c.rgb[k]) / 2) });
+    all.push(c);
+  });
+  const color = (at: number) => {
+    const j = all.findIndex((c) => c.at > at);
+    if (j < 0) return all[all.length - 1].rgb;
+    if (j === 0) return all[0].rgb;
+    const p = all[j - 1], t = (at - p.at) / (all[j].at - p.at);
+    return p.rgb.map((v, k) => v + (all[j].rgb[k] - v) * t);
+  };
+  const extra = os.filter((o) => !all.some((c) => Math.abs(c.at - o.at) < 0.001)).map((o) => ({ at: o.at, rgb: color(o.at) }));
+  const out = [...all, ...extra].map((c, i) => ({ c, i })).sort((x, y) => x.c.at - y.c.at || x.i - y.i)
+    .map(({ c }): GradStop => [+c.at.toFixed(4), rgbToHex(c.rgb[0], c.rgb[1], c.rgb[2]), +alpha(c.at).toFixed(3)]);
+  return reverse ? out.reverse().map(([at, c, a]): GradStop => [+(1 - at).toFixed(4), c, a]) : out;
+}
+const hexRgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 
 /** null = מילוי שאי אפשר לערוך אצלנו (דוגמה, מעבר מורכב) */
 export function psdFill(v: VectorContent | undefined): Fill | null {
@@ -115,7 +162,7 @@ export function psdEffects(e: LayerEffectsInfo | undefined, globalAngle: number,
   const mode = (b: string | undefined, usual: string[], name: string) => { if (b && b !== 'normal' && !usual.includes(b)) warn(`מצב מיזוג בתוך ${name}`); };
 
   const ds = on(e.dropShadow, 'Drop Shadow');
-  if (ds) { fx.shadow = { on: true, color: psdColor(ds.color), opacity: ds.opacity ?? 0.75, angle: angle(ds), distance: px(ds.distance), blur: px(ds.size) }; mode(ds.blendMode, ['multiply'], 'Drop Shadow'); if (px(ds.choke) > 0) warn('Spread של צל'); }
+  if (ds) { fx.shadow = { on: true, color: psdColor(ds.color), opacity: ds.opacity ?? 0.75, angle: angle(ds), distance: px(ds.distance), blur: px(ds.size), ...(px(ds.choke) > 0 ? { spread: Math.min(1, px(ds.choke) / 100) } : {}) }; mode(ds.blendMode, ['multiply'], 'Drop Shadow'); }
   const is = on(e.innerShadow, 'Inner Shadow');
   if (is) { fx.innerShadow = { on: true, color: psdColor(is.color), opacity: is.opacity ?? 0.75, angle: angle(is), distance: px(is.distance), blur: px(is.size) }; mode(is.blendMode, ['multiply'], 'Inner Shadow'); }
   const og = one(e.outerGlow);
@@ -129,8 +176,9 @@ export function psdEffects(e: LayerEffectsInfo | undefined, globalAngle: number,
     const g = gradEnds(gr.gradient, gr.reverse);
     if (g) {
       const style = gr.type === 'radial' ? 'radial' : 'linear';
-      fx.gradient = { on: true, color: g.a, color2: g.b, opacity: gr.opacity ?? 1, angle: gr.angle ?? 90, style };
-      if (!g.exact || (gr.type && gr.type !== style) || (gr.scale ?? 1) !== 1) warn('Gradient Overlay עם יותר משני צבעים או סגנון מיוחד');
+      const stops = g.exact ? null : gradStops(gr.gradient as Grad, gr.reverse), scale = gr.scale ?? 1;
+      fx.gradient = { on: true, color: g.a, color2: g.b, opacity: gr.opacity ?? 1, angle: gr.angle ?? 90, style, ...(stops ? { stops } : {}), ...(scale !== 1 ? { scale } : {}) };
+      if ((gr.type && gr.type !== style) || gr.align === false || gr.offset?.x || gr.offset?.y) warn('Gradient Overlay בסגנון או במיקום מיוחד');
       mode(gr.blendMode, [], 'Gradient Overlay');
     } else warn('Gradient Overlay');
   }
@@ -138,8 +186,7 @@ export function psdEffects(e: LayerEffectsInfo | undefined, globalAngle: number,
   if (st) {
     const g = st.fillType === 'gradient' ? gradEnds(st.gradient, false) : null;
     const w = px(st.size, 1);
-    fx.stroke = { on: true, color: g ? g.a : psdColor(st.color), width: st.position === 'center' ? w / 2 : w, opacity: st.opacity ?? 1 };
-    if (st.position === 'inside') warn('Stroke פנימי (הוצג חיצוני)');
+    fx.stroke = { on: true, color: g ? g.a : psdColor(st.color), width: w, opacity: st.opacity ?? 1, ...(st.position === 'inside' || st.position === 'center' ? { pos: st.position } : {}) };
     if (st.fillType && st.fillType !== 'color') warn('Stroke במעבר צבע או בדוגמה');
   }
   if (one(e.bevel)) warn('Bevel & Emboss');

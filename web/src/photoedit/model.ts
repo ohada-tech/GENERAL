@@ -24,12 +24,16 @@ export const gco = (b: BlendMode): GlobalCompositeOperation => (b === 'normal' ?
 /** טרנספורם: x,y = מרכז השכבה בפיקסלים של המסמך; rot במעלות; sx/sy שליליים = היפוך */
 export interface Xf { x: number; y: number; sx: number; sy: number; rot: number }
 
+export type GradStop = [at: number, color: string, alpha: number];
+
 export interface Effects {
-  shadow: { on: boolean; color: string; opacity: number; angle: number; distance: number; blur: number };
-  stroke: { on: boolean; color: string; width: number; opacity: number };
+  /** spread 0-1 (חסר = 0): איזה חלק מ-blur הוא הרחבה אטומה */
+  shadow: { on: boolean; color: string; opacity: number; angle: number; distance: number; blur: number; spread?: number };
+  /** pos חסר = outside (קבצים ישנים) */
+  stroke: { on: boolean; color: string; width: number; opacity: number; pos?: 'outside' | 'inside' | 'center' };
   glow: { on: boolean; color: string; opacity: number; size: number };
   overlay: { on: boolean; color: string; opacity: number };
-  gradient: { on: boolean; color: string; color2: string; opacity: number; angle: number; style: 'linear' | 'radial' };
+  gradient: { on: boolean; color: string; color2: string; opacity: number; angle: number; style: 'linear' | 'radial'; /** [מיקום 0-1, צבע, שקיפות 0-1]; חסר = שני צבעים (color, color2) */ stops?: GradStop[]; /** חסר = 1 */ scale?: number };
   innerShadow: { on: boolean; color: string; opacity: number; angle: number; distance: number; blur: number };
   innerGlow: { on: boolean; color: string; opacity: number; size: number };
 }

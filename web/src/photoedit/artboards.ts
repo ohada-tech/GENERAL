@@ -219,6 +219,7 @@ export function artboardDoc(doc: Doc, a: Artboard, name = `${doc.name}-${a.name}
     if (isXf(n)) { n.t.x -= r.x; n.t.y -= r.y; }
     if (n.mask) n.mask = { ...n.mask, canvas: shiftMask(n.mask.canvas, -r.x, -r.y, r.w, r.h, true) };
   });
+  mapDocVectors(null, { a: 1, b: 0, c: 0, d: 1, e: -r.x, f: -r.y }, [g], false);
   const fill = abFill(a.artboard.bg);
   if (fill) {
     const bg = makeShape('rect', r.w / 2, r.h / 2, r.w, r.h, { type: 'solid', color: fill, color2: fill, angle: 0 }, { on: false, color: '#000000', width: 0 });

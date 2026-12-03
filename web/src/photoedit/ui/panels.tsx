@@ -696,12 +696,14 @@ function FxEditor({ ed, l }: { ed: Editor; l: Layer }) {
             <Num label="Angle" value={fx.shadow.angle} min={-180} max={180} unit="°" onChange={(v) => upd((f) => { f.shadow.angle = v; })} />
             <Num label="Distance" value={fx.shadow.distance} min={0} max={1000} unit="px" onChange={(v) => upd((f) => { f.shadow.distance = v; })} />
             <Num label="Size" value={fx.shadow.blur} min={0} max={250} unit="px" onChange={(v) => upd((f) => { f.shadow.blur = v; })} />
+            <Num label="Spread" value={Math.round((fx.shadow.spread ?? 0) * 100)} min={0} max={100} unit="%" onChange={(v) => upd((f) => { f.shadow.spread = v / 100; })} />
           </div>
         )}
       </div>
       <div className="pe-fx-block">
         <div className="pe-row"><Check label="Stroke" checked={fx.stroke.on} onChange={(v) => upd((f) => { f.stroke.on = v; })} /><ColorField value={fx.stroke.color} onChange={(c) => upd((f) => { f.stroke.color = c; })} /></div>
-        {fx.stroke.on && <div className="pe-grid2"><Num label="Size" value={fx.stroke.width} min={0} max={250} digits={1} unit="px" onChange={(v) => upd((f) => { f.stroke.width = v; })} /><Num label="Opacity" value={Math.round(fx.stroke.opacity * 100)} min={0} max={100} unit="%" onChange={(v) => upd((f) => { f.stroke.opacity = v / 100; })} /></div>}
+        {fx.stroke.on && <div className="pe-grid2"><Num label="Size" value={fx.stroke.width} min={0} max={250} digits={1} unit="px" onChange={(v) => upd((f) => { f.stroke.width = v; })} /><Num label="Opacity" value={Math.round(fx.stroke.opacity * 100)} min={0} max={100} unit="%" onChange={(v) => upd((f) => { f.stroke.opacity = v / 100; })} />
+          <label className="pe-row">Position <select value={fx.stroke.pos ?? 'outside'} onChange={(e) => upd((f) => { f.stroke.pos = e.target.value as 'outside' | 'inside' | 'center'; })}><option value="outside">Outside</option><option value="inside">Inside</option><option value="center">Center</option></select></label></div>}
       </div>
       <div className="pe-fx-block">
         <div className="pe-row"><Check label="Outer Glow" checked={fx.glow.on} onChange={(v) => upd((f) => { f.glow.on = v; })} /><ColorField value={fx.glow.color} onChange={(c) => upd((f) => { f.glow.color = c; })} /></div>
@@ -712,7 +714,9 @@ function FxEditor({ ed, l }: { ed: Editor; l: Layer }) {
         {fx.overlay.on && <Num label="Opacity" value={Math.round(fx.overlay.opacity * 100)} min={0} max={100} unit="%" onChange={(v) => upd((f) => { f.overlay.opacity = v / 100; })} />}
       </div>
       <div className="pe-fx-block">
-        <div className="pe-row"><Check label="Gradient Overlay" checked={fx.gradient.on} onChange={(v) => upd((f) => { f.gradient.on = v; })} /><ColorField value={fx.gradient.color} title="צבע התחלה" onChange={(c) => upd((f) => { f.gradient.color = c; })} /><ColorField value={fx.gradient.color2} title="צבע סיום" onChange={(c) => upd((f) => { f.gradient.color2 = c; })} /></div>
+        <div className="pe-row"><Check label="Gradient Overlay" checked={fx.gradient.on} onChange={(v) => upd((f) => { f.gradient.on = v; })} />{fx.gradient.stops?.length
+          ? fx.gradient.stops.map((s, i) => <ColorField key={i} value={s[1]} title={`צבע ${i + 1} (${Math.round(s[0] * 100)}%)`} onChange={(c) => upd((f) => { f.gradient.stops = f.gradient.stops!.map((q, j) => (j === i ? [q[0], c, q[2]] : q)); })} />)
+          : <><ColorField value={fx.gradient.color} title="צבע התחלה" onChange={(c) => upd((f) => { f.gradient.color = c; })} /><ColorField value={fx.gradient.color2} title="צבע סיום" onChange={(c) => upd((f) => { f.gradient.color2 = c; })} /></>}</div>
         {fx.gradient.on && (
           <>
             <Seg value={fx.gradient.style} onChange={(v) => upd((f) => { f.gradient.style = v; })} options={[['linear', 'Linear'], ['radial', 'Radial']]} />

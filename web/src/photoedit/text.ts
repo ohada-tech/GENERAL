@@ -33,10 +33,34 @@ export const clearTextCache = () => cache.clear();
 /** קובצי הפונט מחולקים לפי שפה: בלי אות עברית בדוגמה נטען רק החלק הלטיני, והעברית מצוירת בפונט חלופי */
 const FONT_SAMPLE = 'אשA1';
 
+/** פונט מותקן במחשב שהדפדפן מכיר רק בשם ה-PostScript שלו (NarkisBlockMF-Condensed): נרשם כמשפחה בשם הזה */
+const localTried = new Map<string, Promise<boolean>>();
+export function localFace(ps: string): Promise<boolean> {
+  let p = localTried.get(ps);
+  if (!p) {
+    p = (async () => {
+      try {
+        const f = new FontFace(ps, `local("${ps}")`);
+        await f.load();
+        document.fonts.add(f);
+        return true;
+      } catch { return false; }
+    })();
+    localTried.set(ps, p);
+  }
+  return p;
+}
+/** שם משפחה בצורת PostScript: ככה נשמרים במסמך פונטים שנרשמו ב-localFace */
+export const isPsName = (family: string) => /^[A-Za-z0-9_]+-[A-Za-z0-9]+$/.test(family);
+
 const pending = new Set<string>();
 /** מבקש טעינת פונט; מחזיר true אם הוא כבר זמין. כשייטען — onLoad יקרא כדי לרנדר מחדש */
 export function ensureFont(s: TextStyle, onLoad: () => void): boolean {
   const f = `${s.italic ? 'italic ' : ''}${s.weight} 40px "${s.family}"`;
+  if (isPsName(s.family) && !localTried.has(s.family)) {
+    void localFace(s.family).then((ok) => { if (ok) { cache.clear(); onLoad(); } });
+    return false;
+  }
   try {
     if (document.fonts.check(f, FONT_SAMPLE)) return true;
   } catch {
