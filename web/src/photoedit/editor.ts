@@ -1000,11 +1000,11 @@ export class Editor {
 
   /* ---------- הודעות ---------- */
 
-  toast(text: string, tone: 'info' | 'error' | 'ok' = 'info') {
+  toast(text: string, tone: 'info' | 'error' | 'ok' = 'info', ms = tone === 'error' ? 6000 : 3200) {
     this.toastMsg = { text, tone, id: Date.now() };
     this.emit();
     const id = this.toastMsg.id;
-    window.setTimeout(() => { if (this.toastMsg?.id === id) { this.toastMsg = null; this.emit(); } }, tone === 'error' ? 6000 : 3200);
+    window.setTimeout(() => { if (this.toastMsg?.id === id) { this.toastMsg = null; this.emit(); } }, ms);
   }
 
   /** סביבת העבודה: רוחב הדוק, הקבוצות, הטאבים שבהן, הגובה והכיווץ — נשמרת בדפדפן */
@@ -2137,7 +2137,7 @@ export class Editor {
     const input = document.createElement('input');
     input.type = 'file';
     input.multiple = true;
-    input.accept = asDoc ? 'image/png,image/jpeg,image/webp,image/svg+xml,.photoedit,.json' : 'image/png,image/jpeg,image/webp,image/svg+xml';
+    input.accept = asDoc ? 'image/png,image/jpeg,image/webp,image/svg+xml,.psd,.psb,.photoedit,.json' : 'image/png,image/jpeg,image/webp,image/svg+xml,.psd,.psb';
     input.onchange = () => { void this.importFiles([...(input.files ?? [])], asDoc); };
     input.click();
   }
@@ -2152,6 +2152,7 @@ export class Editor {
           this.addDoc(doc);
           continue;
         }
+        if (/\.(psd|psb)$/i.test(f.name)) { await this.openPsdFile(f); continue; }
         if (/\.(ttf|otf|woff2?)$/i.test(f.name)) { await this.uploadFont(f); continue; }
         if (!f.type.startsWith('image/')) { this.toast(`הקובץ ${f.name} לא נתמך`, 'error'); continue; }
         const c = await fileToCanvas(f, 1200);
@@ -2161,6 +2162,17 @@ export class Editor {
         this.toast(e instanceof Error ? e.message : String(e), 'error');
       }
     }
+  }
+
+  /** PSD נפתח תמיד כמסמך חדש עם שכבות (הממיר והספרייה נטענים רק כשצריך) */
+  async openPsdFile(f: File) {
+    this.toast(`פותח את ⁨${f.name}⁩…`, 'info', 60000);
+    const { openPsd } = await import('./psd');
+    const r = await openPsd(await f.arrayBuffer(), f.name, customFonts);
+    this.addDoc(r.doc);
+    const head = `נפתח ⁨${f.name}⁩: ${r.layers} שכבות, ${r.texts} טקסטים לעריכה`;
+    const notes = [...r.warnings, ...(r.reference ? ['המראה שונה מעט מפוטושופ: התמונה המקורית מחכה בשכבה העליונה, מוסתרת'] : [])];
+    this.toast(notes.length ? `${head}. לא הומר במלואו: ${notes.slice(0, 5).join(' · ')}${notes.length > 5 ? ` · ועוד ${notes.length - 5}` : ''}` : head, notes.length ? 'info' : 'ok', notes.length ? 12000 : 4500);
   }
 
   async uploadFont(f: File) {

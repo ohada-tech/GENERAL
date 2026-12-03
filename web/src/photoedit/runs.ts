@@ -64,7 +64,9 @@ export function shiftRuns(runs: TextRun[], before: string, after: string): TextR
   while (q < before.length - p && q < after.length - p && before[before.length - 1 - q] === after[after.length - 1 - q]) q++;
   const oldEnd = before.length - q, newEnd = after.length - q;
   const at = (i: number) => (i >= oldEnd ? i + newEnd - oldEnd : Math.min(i, p));
-  return normalize(runs.map((r) => ({ ...r, s: at(r.s), e: at(r.e) })));
+  // קטע שמתחיל באמצע מה שהוחלף לא צובע את מה שהוקלד במקומו (כמו בפוטושופ: הטקסט החדש יורש מתחילת הבחירה)
+  const start = (i: number) => (i > p && i < oldEnd ? newEnd : at(i));
+  return normalize(runs.map((r) => ({ ...r, s: start(r.s), e: r.s <= p && r.e > p && r.e < oldEnd ? newEnd : at(r.e) })));
 }
 
 /** קובץ שמור: קטע פגום או מחוץ לטקסט נזרק */

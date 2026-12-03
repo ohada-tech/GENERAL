@@ -1070,7 +1070,7 @@ function Home({ ed, projectId, projectName }: { ed: Editor; projectId: string | 
             </button>
           ))}
           <button type="button" onClick={() => ed.openDialog('new')}><span className="pe-preset-shape custom">+</span><b>Custom</b><small>כל מידה</small></button>
-          <button type="button" onClick={() => ed.pickFiles(true)}><span className="pe-preset-shape custom"><Ico n="folder" /></span><b>פתיחת קובץ</b><small>PNG · JPG · WEBP · SVG</small></button>
+          <button type="button" onClick={() => ed.pickFiles(true)}><span className="pe-preset-shape custom"><Ico n="folder" /></span><b>פתיחת קובץ</b><small>PSD · PNG · JPG · WEBP · SVG</small></button>
         </div>
       </section>
       {rec.length > 0 && (

@@ -19,6 +19,8 @@ describe('PHOTOEDIT text runs', () => {
     expect(shiftRuns(r, 'מבצע גדול היום', 'מבצע גדולX היום')).toEqual([{ s: 5, e: 10, color: '#f00' }]);
     expect(shiftRuns(r, 'מבצע גדול היום', 'מבצע  היום')).toEqual([]);
     expect(shiftRuns(r, 'מבצע גדול היום', '')).toEqual([]);
+    expect(shiftRuns([{ s: 10, e: 14, color: '#f00' }], 'מבצע גדול היום', 'שלח')).toEqual([]);
+    expect(shiftRuns([{ s: 0, e: 4, color: '#f00' }], 'מבצע גדול', 'שלום')).toEqual([{ s: 0, e: 4, color: '#f00' }]);
   });
 
   it('orders mixed Hebrew/English segments visually', () => {

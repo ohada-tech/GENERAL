@@ -140,7 +140,7 @@ function OpenDialog({ ed, projectId }: { ed: Editor; projectId: string | null })
   const [confirmDel, setConfirmDel] = useState<CloudDoc | null>(null);
   return (
     <Modal title="Open · פתיחה" onClose={() => ed.closeDialog()} wide
-      footer={<><button type="button" className="pe-btn" onClick={() => { ed.closeDialog(); ed.pickFiles(true); }}>מהמחשב… (PNG, JPG, WEBP, SVG, .photoedit)</button><button type="button" className="pe-btn" onClick={() => ed.closeDialog()}>ביטול</button></>}>
+      footer={<><button type="button" className="pe-btn" onClick={() => { ed.closeDialog(); ed.pickFiles(true); }}>מהמחשב… (PSD, PNG, JPG, WEBP, SVG, .photoedit)</button><button type="button" className="pe-btn" onClick={() => ed.closeDialog()}>ביטול</button></>}>
       <Seg value={tab} onChange={setTab} options={[['cloud', 'השמורים בענן'], ...(projectId ? [['project', 'תמונות מהפרויקט'] as ['project', string]] : []), ['recovery', `שחזור (${rec.length})`]]} />
       <div className="pe-open-body">
         {tab === 'cloud' && (err ? <p className="pe-hint">{err}</p> : !docs ? <p className="pe-hint">טוען…</p> : docs.length ? (
