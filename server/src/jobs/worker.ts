@@ -11,13 +11,22 @@ import { ProviderError } from '../providers/types.js';
 import { emit } from '../workflow/events.js';
 import { HANDLERS, type JobHandler } from './handlers.js';
 import { checkForgottenTimer } from '../services/time.js';
-import { needsOwner, resolveAttention } from '../services/attention.js';
+import { closeOldAttention, needsOwner, resolveAttention } from '../services/attention.js';
+import { sendMorningBrief } from '../services/morning.js';
 import { requeueStuckHfRuns } from '../services/hf-runs.js';
 import { retryDeferredShotImages } from '../services/actions.js';
 
 const WORKER = 'worker';
 /** כמה זמן משימה מחכה לגשר של ChatGPT לפני שהיא נכשלת */
 const BRIDGE_WAIT_MS = 24 * 3600_000;
+/**
+ * תיקון עצמי: משימת כתיבה שנפלה על תקלה רגעית (Chrome / גשר / פריסה באמצע) חוזרת לתור לבד במקום להישאר "נכשלה".
+ * רק טקסט — לא תמונות, וידאו או קריינות, שם הרצה כפולה עולה כסף. מספר מוגבל: תקלה קבועה עדיין מגיעה לאוהד.
+ */
+const HEAL_TYPES = new Set<JobType>(['script.generate', 'script.revise', 'storyboard.generate', 'shot.revise', 'feedback.review', 'lessons.distill']);
+const HEAL_CODES = new Set(['bridge_timeout', 'bridge_error', 'restart']);
+const MAX_HEALS = 3;
+const HEAL_DELAY_MS = 15 * 60_000;
 
 export function isRetryable(err: unknown): boolean {
   if (err instanceof ProviderError) return err.retryable;
@@ -93,6 +102,26 @@ export function failJob(ctx: Ctx, job: Job, err: unknown, handlers: Record<JobTy
       if (!told) {
         emit(ctx, { projectId: cur.projectId, type: 'job.retry_scheduled', actor: WORKER, message: `${JOB_LABELS[cur.type]}: ${message}`, payload: { jobId: cur.id, jobType: cur.type, error: message, runAfter } });
       }
+      return;
+    }
+    const heals = Number(cur.payload.heals ?? 0);
+    const transient = err instanceof ProviderError && HEAL_CODES.has(err.code) && HEAL_TYPES.has(cur.type);
+    const restarted = transient && (err as ProviderError).code === 'restart';
+    if (transient && heals < MAX_HEALS && ctx.now().getTime() - created < BRIDGE_WAIT_MS && (restarted || cur.attempts >= cur.maxAttempts)) {
+      const delay = restarted ? 5_000 : HEAL_DELAY_MS;
+      const runAfter = new Date(ctx.now().getTime() + delay).toISOString();
+      // ניסיון אחד חוזר: לא מתחילים מחדש סבב שלם של ניסיונות
+      ctx.db
+        .prepare("UPDATE jobs SET status = 'queued', attempts = MAX(attempts - 1, 0), run_after = ?, last_error = ?, heartbeat_at = NULL, payload = json_set(payload, '$.heals', ?) WHERE id = ?")
+        .run(runAfter, message, heals + 1, cur.id);
+      ctx.db.prepare('DELETE FROM job_attempts WHERE job_id = ? AND attempt = ?').run(cur.id, cur.attempts);
+      emit(ctx, {
+        projectId: cur.projectId,
+        type: 'job.retry_scheduled',
+        actor: WORKER,
+        message: `${JOB_LABELS[cur.type]}: תקלה רגעית (${message}). המערכת תנסה שוב לבד${restarted ? '' : ' בעוד 15 דקות'}.`,
+        payload: { jobId: cur.id, jobType: cur.type, error: message, runAfter, heal: heals + 1 },
+      });
       return;
     }
     if (retryable && cur.attempts < cur.maxAttempts) {
@@ -199,7 +228,7 @@ export function recoverStuckJobs(ctx: Ctx, opts: { all?: boolean } = {}) {
       new ProviderError(
         opts.all ? 'השרת הופעל מחדש באמצע הריצה' : `המשימה תקועה מעל ${ctx.config.jobs.stuckMinutes} דקות`,
         true,
-        'stuck',
+        opts.all ? 'restart' : 'stuck',
       ),
     );
   }
@@ -257,6 +286,12 @@ export function startWorker(ctx: Ctx, isCompleted: (projectId: string) => boolea
           // אוהד: חסמי "אין התקדמות מאז…" הוסרו — לא מזהים פרויקטים "תקועים" אוטומטית
           checkForgottenTimer(ctx);
           requeueStuckHfRuns(ctx);
+          try {
+            closeOldAttention(ctx);
+            sendMorningBrief(ctx);
+          } catch (err) {
+            console.error('[worker] attention / morning brief', err);
+          }
           // שוט שתוקן והתמונה החדשה שלו חיכתה להרצה אחרת — נשלח עכשיו אם אפשר
           try {
             retryDeferredShotImages(ctx);

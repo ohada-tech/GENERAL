@@ -126,7 +126,9 @@ export class AnthropicTextProvider implements TextProvider {
     } catch (e) {
       if (e instanceof ProviderError && e.code === 'insufficient_quota') b.apiQuotaError = e.message;
       if (e instanceof ProviderError && BRIDGE_FALLBACK.has(e.code) && b.usable(true)) return this.viaBridge(system, user, schema);
-      if (e instanceof ProviderError && BRIDGE_FALLBACK.has(e.code) && waitForBridge && e.code !== 'network') throw bridgeOffline('claude');
+      // אין קרדיט: מחכים למנוי גם אם הגשר עוד לא נראה מאז הפעלת השרת (lastSeen מתאפס בכל פריסה) — בלי זה כל המשימות נכשלו
+      const wait = waitForBridge || (b.mode === 'fallback' && e instanceof ProviderError && e.code === 'insufficient_quota');
+      if (e instanceof ProviderError && BRIDGE_FALLBACK.has(e.code) && wait && e.code !== 'network') throw bridgeOffline('claude');
       throw e;
     }
   }

@@ -3,7 +3,7 @@
  * נרשם בפעמון ובהיסטוריה של הפרויקט, וקופץ מיד כהתראת Push — כדי שפרויקט לא ייתקע שעה בלי שאוהד יודע.
  */
 import { GateError, NotFoundError, type Ctx } from '../context.js';
-import { getProject } from '../db/repo.js';
+import { getProject, listProjects } from '../db/repo.js';
 import { emit } from '../workflow/events.js';
 import { notify } from './notifications.js';
 import { assertReadableText } from './text-guard.js';
@@ -17,16 +17,34 @@ export function attentionTopic(text: string): string | null {
   return m ? m[1].trim().toLowerCase() : null;
 }
 
+/**
+ * הודעה שהגיעה בלי פרויקט: אם שם הלקוח או הפרויקט מופיע בטקסט ומתאים לפרויקט פעיל אחד בלבד — היא משויכת אליו.
+ * כמה התאמות (למשל לקוח עם שני סרטונים) = לא מנחשים.
+ */
+export function guessProject(ctx: Ctx, text: string): string | null {
+  const norm = (s: string) => s.toLowerCase().replace(/["'׳״]/g, '').replace(/\s+/g, ' ').trim();
+  const body = ` ${norm(text).replace(/[^\p{L}\p{N}+]+/gu, ' ')} `;
+  const hits = listProjects(ctx.db).filter((p) => {
+    if (p.deliveredAt) return false;
+    const keys = [p.clientName, p.name.split(/ [—–·-] /)[0]].map((k) => norm(k ?? '').replace(/[^\p{L}\p{N}+]+/gu, ' ').trim());
+    // גם עם אות יחס צמודה בעברית: "ל-KAMI", "בסופיה"
+    return keys.some((k) => k.length >= 4 && (body.includes(` ${k} `) || ['ב', 'ל', 'של', 'מ', 'ה'].some((x) => body.includes(` ${x}${k} `))));
+  });
+  return hits.length === 1 ? hits[0].id : null;
+}
+
 export function needsOwner(ctx: Ctx, input: { projectId?: string; text?: string; by?: string; link?: string }) {
   const text = String(input.text ?? '').trim().slice(0, 500);
   if (!text) throw new GateError('יש לכתוב מה צריך מאוהד', 400);
   assertReadableText(text);
   const by = String(input.by ?? '').trim().slice(0, 40) || 'Claude';
-  const p = input.projectId ? getProject(ctx.db, input.projectId) : null;
+  const guessed = input.projectId ? null : guessProject(ctx, text);
+  const p = input.projectId || guessed ? getProject(ctx.db, (input.projectId || guessed)!) : null;
   if (input.projectId && !p) throw new NotFoundError('פרויקט');
   const link = String(input.link ?? '').trim();
   // הודעה חדשה מאותו מקור על אותו פרויקט מחליפה את הקודמת — העבודה התקדמה לשלב הבא
-  if (p) resolveAttention(ctx, { projectId: p.id, titlePrefix: `⏳ ${by} מחכה לך` });
+  // (שיוך משוער לא סוגר כלום: כמה סשנים יכולים לחכות על אותו לקוח במקביל)
+  if (p && !guessed) resolveAttention(ctx, { projectId: p.id, titlePrefix: `⏳ ${by} מחכה לך` });
   // בלי פרויקט: הודעה על אותו נושא ("כונן C: …") מחליפה את הקודמת
   const topic = attentionTopic(text);
   if (!p && topic) supersedeTopic(ctx, by, topic);
@@ -69,6 +87,33 @@ export function resolveAttention(ctx: Ctx, f: { projectId?: string | null; match
   }
   const r = ctx.db.prepare(`UPDATE notifications SET read_at = ? WHERE ${where.join(' AND ')}`).run(ctx.now().toISOString(), ...args);
   return { resolved: Number(r.changes) };
+}
+
+/** כמה ימים הודעה פתוחה נחשבת רלוונטית: בלי פרויקט — הסשן ששלח אותה כמעט תמיד נגמר */
+const OLD_DAYS = { general: 4, project: 10 };
+
+/** סוגר לבד הודעות ישנות, ומודיע בפעמון מה נסגר — שום דבר לא נעלם בשקט */
+export function closeOldAttention(ctx: Ctx) {
+  const now = ctx.now();
+  const before = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
+  const rows = ctx.db
+    .prepare(
+      `SELECT id, body FROM notifications WHERE dedupe_key LIKE 'attention:%' AND read_at IS NULL
+         AND created_at < CASE WHEN project_id IS NULL THEN ? ELSE ? END ORDER BY created_at`,
+    )
+    .all(before(OLD_DAYS.general), before(OLD_DAYS.project)) as Array<{ id: string; body: string }>;
+  if (!rows.length) return 0;
+  const upd = ctx.db.prepare('UPDATE notifications SET read_at = ? WHERE id = ?');
+  for (const r of rows) upd.run(now.toISOString(), r.id);
+  notify(ctx, {
+    projectId: null,
+    kind: 'info',
+    title: `🧹 נסגרו ${rows.length} הודעות "מחכה לך" ישנות`,
+    body: rows.map((r) => `• ${r.body.slice(0, 120)}`).join('\n').slice(0, 4000),
+    link: '/',
+    dedupeKey: `attention-closed:${rows[0].id}`,
+  });
+  return rows.length;
 }
 
 /** סוגר הודעות פתוחות בלי פרויקט מאותו שולח ועל אותו נושא — נשארת רק החדשה שתיכנס עכשיו */

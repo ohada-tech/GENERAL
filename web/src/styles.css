@@ -539,7 +539,7 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .bell-list li.read .bell-item { opacity: 0.55; }
 .bell-text { display: flex; flex-direction: column; gap: 2px; }
 .bell-title { font-weight: 600; font-size: 13px; }
-.bell-body { font-size: 12px; color: var(--text-2); }
+.bell-body { font-size: 12px; color: var(--text-2); white-space: pre-line; }
 .bell-time { font-size: 11px; color: var(--faint); }
 
 /* ============================================================
