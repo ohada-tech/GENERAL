@@ -28,13 +28,11 @@ import { improveScript, type JsonCapableProvider } from '../providers/collab.js'
 import {
   CONCEPTS_JSON_SCHEMA,
   INTEL_JSON_SCHEMA,
-  QA_JSON_SCHEMA,
   SELECT_JSON_SCHEMA,
   conceptsSystemPrompt,
   conceptsUserPrompt,
   intelSystemPrompt,
   intelUserPrompt,
-  qaSystemPrompt,
   qaUserPrompt,
   selectSystemPrompt,
   selectUserPrompt,
@@ -42,10 +40,27 @@ import {
 import { ProviderError, type GenResult, type ProjectContext, type ScriptDraft, type TextProvider } from '../providers/types.js';
 import { writeScriptTwoStep, type TwoStepWriter } from '../providers/writer.js';
 import { updateBrief } from '../workflow/commands.js';
+import { autopilotActive } from './autopilot/active.js';
 import { siteText } from './auto-brief.js';
 import { normalizeTiming, scriptChecks } from './creative-checks.js';
+import { dnaContext, lessonsBesideDna } from './dna.js';
 import { playbookFor } from './knowledge.js';
 import { lessonsFor } from './learning.js';
+import {
+  BUDGET_RE,
+  completeAnswer,
+  evaluateScript,
+  judgePromptHash,
+  judgeSchema,
+  judgeSystem,
+  ruleFindings,
+  scriptArtifact,
+  scriptCodeIssues,
+  scriptJudgeRules,
+  scriptThreshold,
+  type JudgeAnswer,
+  type JudgedQa,
+} from './script-gate.js';
 
 /** סבבי תיקון אוטומטיים אחרי הניסיון הראשון */
 export const MAX_FIX_ROUNDS = 2;
@@ -60,8 +75,9 @@ export function writingContext(ctx: Ctx, projectId: string, extra: Partial<Proje
     name: p.name,
     clientName: p.clientName,
     brief: p.brief,
-    lessons: lessonsFor(ctx, p.clientName, ['script', 'audio', 'general']),
+    lessons: lessonsBesideDna(ctx, projectId, lessonsFor(ctx, p.clientName, ['script', 'audio', 'general'])),
     playbook: playbookFor(ctx, p.clientName, ['script', 'audio', 'general']),
+    ...dnaContext(ctx, projectId, 'script'),
     ...extra,
   };
 }
@@ -136,23 +152,56 @@ const bestOf = (cs: Concept[]) => cs.filter((c) => !c.rejected).sort((a, b) => c
 
 /* ---------- QA ---------- */
 
-export async function judgeScript(ctx: Ctx, projectId: string, draft: ScriptDraft): Promise<QaReport> {
+/**
+ * השיפוט של התסריט. מעבר לציון, השופט עונה על כללי ה-DNA של הבעלים אחד אחד: הפרה מוכחת של כלל ברזל
+ * נכנסת ל-critical עם מזהה הכלל, כלל חזק נכנס לממצאים. הציון עצמו לא משתנה.
+ */
+export async function judgeScript(ctx: Ctx, projectId: string, draft: ScriptDraft): Promise<JudgedQa> {
   const g = gptFor(ctx);
-  const pc = writingContext(ctx, projectId);
+  const rules = scriptJudgeRules(ctx, projectId);
+  const base = writingContext(ctx, projectId);
+  // הכללים נשאלים אחד אחד — בלי לחזור על אותו בלוק גם כטקסט חופשי
+  const pc = rules.length ? { ...base, dna: undefined } : base;
   const checks = scriptChecks(draft, pc.brief);
   const others = (pc.brief.conceptOptions ?? []).filter((c) => conceptText(c) !== pc.brief.concept);
-  const r = await g.json<{
-    scores: Record<string, { score: number; evidence: string }>;
-    detectors: Record<string, { found: boolean; evidence: string }>;
-    critical: string[];
-    unsupportedClaims: string[];
-    failStage: string;
-    fixes: string[];
-  }>('script_qa', QA_JSON_SCHEMA, qaSystemPrompt(pc), qaUserPrompt(pc, draft, [...checks.critical.map((c) => `[blocking] ${c}`), ...checks.issues.map((c) => `[note] ${c}`)], others), modelOf(ctx, projectId));
-  return gate(r.data ?? ({} as never), checks, `ChatGPT (${r.model})`);
+  const r = await g.json<JudgeAnswer>(
+    'script_qa',
+    judgeSchema(rules.length > 0),
+    judgeSystem(pc, rules),
+    qaUserPrompt(pc, draft, [...checks.critical.map((c) => `[blocking] ${c}`), ...checks.issues.map((c) => `[note] ${c}`)], others),
+    modelOf(ctx, projectId),
+  );
+  const answer = (r.data && typeof r.data === 'object' ? r.data : {}) as JudgeAnswer;
+  const found = ruleFindings(draft, rules, answer.ruleChecks);
+  const safeAnswer: Parameters<typeof gate>[0] = {
+    ...answer,
+    critical: Array.isArray(answer.critical) ? answer.critical : [],
+    unsupportedClaims: Array.isArray(answer.unsupportedClaims) ? answer.unsupportedClaims : [],
+    fixes: Array.isArray(answer.fixes) ? answer.fixes : [],
+    detectors: cleanDetectors(answer.detectors),
+  };
+  const qa: JudgedQa = gate(safeAnswer, checks, `ChatGPT (${r.model})`);
+  const iron = found.violations.filter((v) => v.strength === 'iron');
+  for (const v of found.violations) {
+    if (v.strength === 'iron') qa.critical.push(`[${v.id}] ${v.text}`);
+    else qa.detectors[`dna:${v.id}`] = { found: true, evidence: v.text };
+  }
+  const ruleFixes = [...iron, ...found.violations.filter((v) => v.strength !== 'iron')].filter((v) => v.fix).map((v) => `[${v.id}] ${v.fix}`);
+  qa.fixes = [...ruleFixes.slice(0, 5), ...qa.fixes].slice(0, 10);
+  const valid = completeAnswer(answer) && (!rules.length || found.complete);
+  // בלי כללים (אין DNA) ההתנהגות נשארת כמו שהייתה: gate כבר לא סופר ציון בלי ראיה
+  if (qa.passed && (iron.length || (rules.length > 0 && !valid))) {
+    qa.passed = false;
+    qa.failStage = 'writing';
+  }
+  return { ...qa, artifact: scriptArtifact(draft), promptHash: judgePromptHash(), valid, rulesChecked: found.checked };
 }
 
-const BUDGET_RE = /תקציב (ה)?(מילים|קריינות)|\d+\s*(\/|מול)\s*\d+\s*מילים|\d+\s*מילים מול|קריינות ארוכה מדי|word budget|word count/i;
+/** מודל שמחזיר צורה אחרת לא יפיל את כל הסבב */
+function cleanDetectors(d: unknown): Record<string, { found: boolean; evidence: string }> {
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return {};
+  return Object.fromEntries(Object.entries(d as Record<string, { found?: unknown; evidence?: unknown }>).map(([k, v]) => [k, { found: v?.found === true, evidence: String(v?.evidence ?? '') }]));
+}
 
 /** הוראת קיצור מדויקת לסבב הבא — כותבים נוטים "לקצר" ולהשאיר את אותו אורך */
 export function lengthNote(words: number, budget: number): string {
@@ -223,6 +272,15 @@ export function failureNotes(qa: QaReport): string {
     .join('\n');
 }
 
+/** הבעלים בחר או ניסח את הרעיון: לא אחת ההצעות, לא ההצעה שהמערכת הייתה בוחרת, או תשובה שלו בטייס */
+function conceptLocked(ctx: Ctx, projectId: string): boolean {
+  const b = getProject(ctx.db, projectId)?.brief;
+  if (!b?.concept.trim()) return false;
+  const top = bestOf(b.conceptOptions);
+  if (!top || conceptText(top) !== b.concept) return true;
+  return !!ctx.db.prepare("SELECT 1 FROM autopilot_decisions WHERE project_id = ? AND gate = 'concept' AND by_whom = 'owner' LIMIT 1").get(projectId);
+}
+
 /* ---------- הלולאה המלאה ---------- */
 
 export interface PipelineResult {
@@ -250,8 +308,13 @@ export async function runCreativePipeline(
     steps.push(`כיוון: ${c.chosen.title}`);
   }
 
+  // טייס פעיל: המעבר נקבע לפי הרף המכויל ובדיקות הקוד, ורעיון שהבעלים בחר לא מוחלף באמצע. בלי טייס — כרגיל
+  const auto = autopilotActive(ctx, projectId);
+  const threshold = auto ? scriptThreshold(ctx, projectId).value : QA_PASS_TOTAL;
+  const ownerConcept = auto && conceptLocked(ctx, projectId);
+
   let notes = opts.rewriteNotes?.trim() ?? '';
-  let best: { draft: GenResult<ScriptDraft>; qa: QaReport } | null = null;
+  let best: { draft: GenResult<ScriptDraft>; qa: JudgedQa; blockers: number } | null = null;
   let round = 0;
   for (; round <= MAX_FIX_ROUNDS; round++) {
     const pc = writingContext(ctx, projectId, { rewriteNotes: notes });
@@ -259,13 +322,20 @@ export async function runCreativePipeline(
     written.data = normalizeTiming(written.data, pc.brief);
     const qa = await judgeScript(ctx, projectId, written.data);
     steps.push(`סבב ${round + 1}: QA ${qa.total}/100${qa.passed ? ' ✓' : ` ✗ (${qa.failStage})`}`);
-    if (!best || qa.total > best.qa.total || (qa.passed && !best.qa.passed)) best = { draft: written, qa };
-    if (qa.passed || round === MAX_FIX_ROUNDS) break;
+    const code = auto ? scriptCodeIssues(ctx, projectId, written.data, { source: 'ai' }) : [];
+    const ev = auto ? evaluateScript(qa, code, threshold) : null;
+    const blockers = ev ? ev.critical.length + ev.unsupported.length + code.filter((i) => i.severity === 'fail').length + (qa.valid === false ? 1 : 0) : 0;
+    const better = !best || (auto ? blockers < best.blockers || (blockers === best.blockers && qa.total > best.qa.total) : qa.total > best.qa.total || (qa.passed && !best.qa.passed));
+    if (better) best = { draft: written, qa: ev ? { ...qa, passed: ev.verdict === 'pass', threshold, ...(ev.verdict === 'pass' ? { failStage: 'none' } : {}) } : qa, blockers };
+    // גם בטייס ממשיכים לשפר עד הרף הגבוה; הרף המכויל קובע רק אם מותר להתקדם בסוף
+    if ((qa.passed && !blockers) || round === MAX_FIX_ROUNDS) break;
 
     // חוזרים לשלב שממנו הכשל נובע — לא רק מחליפים מילים
     if (qa.failStage === 'product') {
       await extractIntel(ctx, projectId, opts.fetcher);
       steps.push('חזרה להבנת המוצר');
+    } else if (ownerConcept && (qa.failStage === 'concept' || qa.failStage === 'selection')) {
+      steps.push('הרעיון נבחר על ידי הבעלים — משפרים את הביצוע ולא מחליפים רעיון');
     } else if (qa.failStage === 'concept' || qa.failStage === 'selection') {
       const b = getProject(ctx.db, projectId)!.brief;
       const options = b.conceptOptions.map((c) => (conceptText(c) === b.concept ? { ...c, rejected: true } : c));
@@ -280,10 +350,12 @@ export async function runCreativePipeline(
       }
     }
     const len = scriptChecks(written.data, pc.brief);
-    notes = [opts.rewriteNotes?.trim() ? `Owner's note: ${opts.rewriteNotes.trim()}` : '', failureNotes(qa), lengthNote(len.words, len.budget)].filter(Boolean).join('\n\n');
+    const measured = code.length ? `Measured by code (fix every line marked MUST):\n${code.slice(0, 12).map((i) => `- ${i.severity === 'fail' ? 'MUST ' : ''}[${i.ruleId}] ${i.issue}. ${i.fix}`).join('\n')}` : '';
+    notes = [opts.rewriteNotes?.trim() ? `Owner's note: ${opts.rewriteNotes.trim()}` : '', failureNotes(qa), measured, lengthNote(len.words, len.budget)].filter(Boolean).join('\n\n');
   }
 
-  const qa: QaReport = { ...best!.qa, rounds: Math.min(round, MAX_FIX_ROUNDS) + 1, needsOwner: !best!.qa.passed };
+  // בטייס ההחלטה מה לעשות עם תסריט שלא עבר היא של המנוע, לא התראה נפרדת
+  const qa: JudgedQa = { ...best!.qa, rounds: Math.min(round, MAX_FIX_ROUNDS) + 1, needsOwner: !auto && !best!.qa.passed };
   let draft = best!.draft;
 
   // Claude: רק "מה רואים" (הקופי ננעל בקוד) — ורק על התסריט הסופי

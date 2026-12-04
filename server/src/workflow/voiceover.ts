@@ -3,30 +3,39 @@
  * בלי לחכות לתמונות ולהנפשה. הטקסט הוא הקריינות של התסריט כמו ש-ChatGPT כתב (לא נערך כאן).
  * כל לחיצה = טייק חדש (גרסה), אפשר להשוות ולבחור. הטייק המאושר הוא זה שנכנס לעריכה.
  */
-import { countWords, wordsPerSecond, type Media } from '@apos/shared';
+import { countWords, wordsPerSecond, type Media, type ScriptVersion } from '@apos/shared';
 import { GateError, NotFoundError, type Ctx } from '../context.js';
 import { json, tx, uid } from '../db/db.js';
 import { getMedia, getProject, listMedia, listScripts } from '../db/repo.js';
+import { activeRunPolicy } from '../services/autopilot/active.js';
 import { recordFeedback } from '../services/learning.js';
+import { projectPolicy } from '../services/preflight.js';
+import { cleanRespell, speechText, type Respell } from '../services/speech-text.js';
 import { emit } from './events.js';
+import { productionScript } from './production.js';
 import { enqueueJob } from './queue.js';
+
+export { requestMusic } from '../services/music.js';
 
 const ts = (ctx: Ctx) => ctx.now().toISOString();
 
 export type NarrationSource = 'client' | 'internal' | 'draft';
 
-/** הקריינות שתוקרא: מהתסריט שהלקוח אישר; אם אין — מהגרסה המאושרת פנימית; אם אין — מהגרסה האחרונה */
+const NONE = new Set(['', '—', '-', '–']);
+/** הקריינות של התסריט כמו שהיא, שורה לכל סצנה */
+export const narrationOf = (s: ScriptVersion): string =>
+  s.content.scenes
+    .map((x) => x.narration.trim())
+    .filter((x) => !NONE.has(x))
+    .join('\n');
+
+/** הקריינות שתוקרא: מהתסריט שההפקה עובדת לפיו; אם אין — מהגרסה המאושרת פנימית; אם אין — מהגרסה האחרונה. הטייס: רק מהתסריט של ההפקה */
 export function narrationSource(ctx: Ctx, projectId: string) {
   const all = listScripts(ctx.db, projectId);
-  const pick =
-    all.find((s) => s.status === 'client_approved') ?? all.find((s) => s.status === 'internal_approved') ?? all[0] ?? null;
+  const pick = productionScript(ctx, projectId) ?? (ctx.auto ? null : (all.find((s) => s.status === 'internal_approved') ?? all[0] ?? null));
   if (!pick) return null;
-  const text = pick.content.scenes
-    .map((x) => x.narration.trim())
-    .filter((x) => x && x !== '—' && x !== '-')
-    .join('\n');
   const source: NarrationSource = pick.status === 'client_approved' ? 'client' : pick.status === 'internal_approved' ? 'internal' : 'draft';
-  return { scriptId: pick.id, version: pick.version, label: `v${pick.label || pick.version}`, source, text };
+  return { scriptId: pick.id, version: pick.version, label: `v${pick.label || pick.version}`, source, text: narrationOf(pick) };
 }
 
 export function voiceoverTakes(ctx: Ctx, projectId: string): Media[] {
@@ -50,33 +59,71 @@ export function voiceoverOverview(ctx: Ctx, projectId: string) {
   };
 }
 
-/** טייק קריינות חדש ב-ElevenLabs. עולה תווים מהמכסה של ElevenLabs — רק בלחיצה של אוהד */
-export function generateVoiceover(
-  ctx: Ctx,
-  projectId: string,
-  input: { voiceId?: string; model?: string; note?: string } = {},
-  actor = ctx.config.ownerName,
-) {
+/** טקסט ארוך מזה הוא תקלה ולא קריינות של סרטון — הטייס לא משלם עליו לבד */
+const AUTO_MAX_CHARS = 5000;
+
+/** טייק "בהקלטה" שאין לו משימה (בוטלה, נמחקה) לא ייגמר לעולם ולא חוסם טייק חדש */
+function releaseOrphans(ctx: Ctx, takes: Media[]): Media[] {
+  return takes.map((m) => {
+    if (m.status !== 'generating') return m;
+    const job = ctx.db
+      .prepare("SELECT 1 FROM jobs WHERE project_id = ? AND type = 'voiceover.generate' AND status IN ('queued','running') AND json_extract(payload, '$.mediaId') = ? LIMIT 1")
+      .get(m.projectId, m.id);
+    if (job) return m;
+    ctx.db.prepare("UPDATE media SET status = 'failed', error = ?, updated_at = ? WHERE id = ? AND status = 'generating'").run('המשימה בוטלה לפני שהקריינות הגיעה', ts(ctx), m.id);
+    return getMedia(ctx.db, m.id)!;
+  });
+}
+
+/** הטייק מקריא את הטקסט הזה (קובץ שהועלה ביד שייך לתסריט שהוא מלווה) */
+export const readsText = (m: Media, text: string): boolean => m.provider === 'manual' || m.prompt.replace(/\s+/g, ' ').trim() === text.replace(/\s+/g, ' ').trim();
+
+export interface VoiceoverInput {
+  voiceId?: string;
+  model?: string;
+  note?: string;
+  /** כתיב אחר ל-TTS בטייק הזה בלבד. התסריט והכתוביות לא משתנים */
+  respell?: Respell[];
+}
+
+/**
+ * טייק קריינות חדש ב-ElevenLabs. עולה תווים מהמכסה של ElevenLabs — בלחיצה של אוהד, או בהרצה שהוא הפעיל.
+ * הטייס: כמה טייקים חיים זה לצד זה, לא נדחה טייק קודם, לא מוחלף טייק מאושר ולא משתנה הקול של הפרויקט.
+ */
+export function generateVoiceover(ctx: Ctx, projectId: string, input: VoiceoverInput = {}, actor = ctx.config.ownerName) {
   const project = getProject(ctx.db, projectId);
   if (!project) throw new NotFoundError('פרויקט');
   if (!ctx.providers.voice?.isConfigured()) throw new GateError('ElevenLabs לא מחובר — הדבק מפתח ב"מפתחות" בסרגל העליון.');
-  const voiceId = (input.voiceId ?? project.settings.elevenVoiceId).trim();
-  const model = (input.model ?? project.settings.elevenModel).trim() || 'eleven_v3';
+  const auto = !!ctx.auto;
+  const policy = auto ? (activeRunPolicy(ctx, projectId) ?? projectPolicy(ctx, projectId)) : null;
+  const voiceId = (input.voiceId ?? (policy?.voiceId || project.settings.elevenVoiceId)).trim();
+  const model = (input.model ?? (policy?.voiceModel || project.settings.elevenModel)).trim() || 'eleven_v3';
   if (!voiceId) throw new GateError('בחר קול ElevenLabs');
   const n = narrationSource(ctx, projectId);
-  if (!n) throw new GateError('אין עדיין תסריט — הקריינות נלקחת מהתסריט');
+  if (!n) throw new GateError(auto ? 'אין עדיין תסריט מאושר לקריינות' : 'אין עדיין תסריט — הקריינות נלקחת מהתסריט');
   if (!n.text) throw new GateError('אין קריינות בתסריט');
-  const takes = voiceoverTakes(ctx, projectId);
-  if (takes.some((m) => m.status === 'generating')) throw new GateError('קריינות כבר נוצרת — חכה שתסתיים');
+  const respell = cleanRespell(input.respell);
+  const spokenText = speechText(ctx, projectId, n.text, respell);
   const note = (input.note ?? '').trim();
   return tx(ctx.db, () => {
-    // הקול והמודל נשמרים לפרויקט — שלב הסאונד והטייק הבא משתמשים באותו קול
-    const settings = { ...project.settings, elevenVoiceId: voiceId, elevenModel: model };
-    ctx.db.prepare('UPDATE projects SET settings = ? WHERE id = ?').run(json(settings), projectId);
-    // הטייק הקודם מפנה מקום לחדש (נשאר ברשימה — אפשר לבחור בו שוב)
-    ctx.db
-      .prepare("UPDATE media SET status = 'rejected', updated_at = ? WHERE project_id = ? AND kind = 'voiceover' AND status IN ('ready', 'approved')")
-      .run(ts(ctx), projectId);
+    const takes = releaseOrphans(ctx, voiceoverTakes(ctx, projectId));
+    const running = takes.filter((m) => m.status === 'generating').length;
+    if (running && (!auto || running >= Math.max(1, policy!.voTakes))) throw new GateError('קריינות כבר נוצרת — חכה שתסתיים');
+    if (auto) {
+      if (spokenText.length > AUTO_MAX_CHARS) throw new GateError(`הקריינות ארוכה מדי להקלטה אוטומטית (${spokenText.length} תווים)`);
+      const made = takes.filter((m) => m.params.auto && m.params.scriptId === n.scriptId).length;
+      if (made >= Math.max(12, policy!.voTakes * 4)) throw new GateError(`כבר הוקלטו ${made} טייקים לתסריט הזה. כדאי להאזין ולבחור לפני שממשיכים.`);
+    } else {
+      // הקול והמודל נשמרים לפרויקט — שלב הסאונד והטייק הבא משתמשים באותו קול
+      const settings = { ...project.settings, elevenVoiceId: voiceId, elevenModel: model };
+      ctx.db.prepare('UPDATE projects SET settings = ? WHERE id = ?').run(json(settings), projectId);
+      // הטייק הקודם מפנה מקום לחדש (נשאר ברשימה — אפשר לבחור בו שוב)
+      ctx.db
+        .prepare("UPDATE media SET status = 'rejected', updated_at = ? WHERE project_id = ? AND kind = 'voiceover' AND status IN ('ready', 'approved')")
+        .run(ts(ctx), projectId);
+    }
+    // טייק מאושר שמקריא את התסריט הנוכחי נשאר במקומו, והחדש נכנס לצדו
+    const standing = auto ? takes.find((m) => m.status === 'approved' && m.assetId && readsText(m, n.text)) : undefined;
     const id = uid();
     const version = (takes[0]?.version ?? 0) + 1;
     ctx.db
@@ -90,19 +137,31 @@ export function generateVoiceover(
         version,
         `ElevenLabs · ${model}`,
         n.text,
-        json({ estCredits: 0, direct: 'elevenlabs', voiceId, ttsModel: model, scriptId: n.scriptId, scriptVersion: n.version, scriptSource: n.source }),
+        json({
+          estCredits: 0,
+          direct: 'elevenlabs',
+          voiceId,
+          ttsModel: model,
+          scriptId: n.scriptId,
+          scriptVersion: n.version,
+          scriptSource: n.source,
+          spokenText,
+          respell,
+          ...(auto ? { auto: true, autopilotRun: ctx.autoRun ?? null, requestedBy: actor } : {}),
+          ...(standing ? { besideApproved: standing.id } : {}),
+        }),
         note,
         ts(ctx),
         ts(ctx),
       );
     // יש טייק חדש לבדוק — אישור שלב הסאונד מתבטל
-    ctx.db.prepare("UPDATE stage_gates SET approved_at = NULL, approved_by = NULL WHERE project_id = ? AND stage = 'audio'").run(projectId);
+    if (!standing) ctx.db.prepare("UPDATE stage_gates SET approved_at = NULL, approved_by = NULL WHERE project_id = ? AND stage = 'audio'").run(projectId);
     enqueueJob(ctx, { projectId, type: 'voiceover.generate', payload: { mediaId: id, shotId: null }, idempotencyKey: `voiceover.generate:media:${id}`, actor });
     emit(ctx, {
       projectId,
       type: 'voiceover.requested',
       actor,
-      message: `קריינות ב-ElevenLabs: טייק ${version} (${n.text.length} תווים, תסריט ${n.label})${note ? ` — ${note}` : ''}`,
+      message: `קריינות ב-ElevenLabs: טייק ${version} (${spokenText.length} תווים, תסריט ${n.label})${respell.length ? `, כתיב אחר ל-${respell.length} מילים` : ''}${note ? ` — ${note}` : ''}`,
       payload: { mediaId: id, version, voiceId, model },
     });
     if (note) recordFeedback(ctx, projectId, 'audio', note);

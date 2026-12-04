@@ -30,6 +30,7 @@ import { UsageLine } from '../components/UsageLine';
 import { SystemNote } from '../components/SystemNote';
 import { RevisionsCard, type RevisionRound } from '../components/Revisions';
 import { ReviewOfferCard, ReviewTab } from './ReviewTab';
+import { AutopilotTab } from './AutopilotTab';
 
 export interface ProjectDetail {
   project: Project;
@@ -57,6 +58,7 @@ const TABS: Array<{ key: string; label: string }> = [
   { key: 'storyboard', label: '03–05 סטורי בורד ותמונות' },
   { key: 'production', label: '06–09 הפקה' },
   { key: 'review', label: '🎬 חדר תיקונים' },
+  { key: 'autopilot', label: 'טייס' },
   { key: 'time', label: 'זמן עבודה' },
   { key: 'activity', label: 'היסטוריה' },
   { key: 'jobs', label: 'משימות והרצות' },
@@ -65,6 +67,7 @@ const TABS: Array<{ key: string; label: string }> = [
 
 const EXTRA_TABS: Array<{ key: string; label: string; icon: string }> = [
   { key: 'overview', label: 'סקירה', icon: 'grid' },
+  { key: 'autopilot', label: 'טייס אוטומטי', icon: 'target' },
   { key: 'voiceover', label: 'קריינות (ElevenLabs)', icon: 'mic' },
   { key: 'review', label: 'חדר תיקונים', icon: 'clapper' },
   { key: 'time', label: 'זמן עבודה', icon: 'timer' },
@@ -255,6 +258,7 @@ export function ProjectPage({ health }: { health: Health | null }) {
         {tab === 'storyboard' && <StoryboardTab {...props} />}
         {tab === 'production' && <ProductionTab {...props} />}
         {tab === 'review' && <ReviewTab {...props} />}
+        {tab === 'autopilot' && <AutopilotTab {...props} />}
         {tab === 'time' && <TimeTab {...props} />}
         {tab === 'activity' && <ActivityTab {...props} />}
         {tab === 'jobs' && <JobsTab {...props} />}

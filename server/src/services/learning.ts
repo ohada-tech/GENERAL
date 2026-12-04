@@ -4,9 +4,11 @@
  * כך כל הפקה מתחילה ממה שכבר למדנו על הטעם שלך ושל הלקוח.
  */
 import type { Ctx } from '../context.js';
-import { uid } from '../db/db.js';
+import { json, tx, uid } from '../db/db.js';
 import { getProject } from '../db/repo.js';
+import { ProviderError } from '../providers/types.js';
 import { enqueueJob } from '../workflow/queue.js';
+import { maybeDnaLearn } from './dna-learn.js';
 
 export type LessonArea = 'script' | 'storyboard' | 'image' | 'motion' | 'audio' | 'editing' | 'general';
 export const LESSON_AREAS: LessonArea[] = ['script', 'storyboard', 'image', 'motion', 'audio', 'editing', 'general'];
@@ -40,7 +42,8 @@ export const clientScope = (client: string) => `client:${client.trim()}`;
 
 export function recordFeedback(ctx: Ctx, projectId: string | null, area: LessonArea, text: string, kind: 'revision' | 'approval' | 'note' = 'revision') {
   const t = text.trim();
-  if (!t) return;
+  // הערה שהטייס כתב לעצמו (QA) היא לא הטעם של הבעלים
+  if (!t || ctx.auto) return;
   // אותה הערה נרשמת לפעמים פעמיים (סימון "נדרשים שינויים" ואז "צור גרסה מתוקנת") — שומרים אותה פעם אחת
   const dup = ctx.db.prepare('SELECT 1 FROM feedback WHERE project_id IS ? AND text = ? LIMIT 1').get(projectId, t.slice(0, 2000));
   if (dup) return;
@@ -49,6 +52,7 @@ export function recordFeedback(ctx: Ctx, projectId: string | null, area: LessonA
     .prepare('INSERT INTO feedback (id, project_id, client, area, kind, text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .run(uid(), projectId, client, area, kind, t.slice(0, 2000), ctx.now().toISOString());
   maybeDistill(ctx, projectId);
+  maybeDnaLearn(ctx, projectId);
 }
 
 export function pendingFeedbackCount(ctx: Ctx) {
@@ -76,6 +80,9 @@ export function listLessons(ctx: Ctx): Lesson[] {
   return (ctx.db.prepare('SELECT * FROM lessons ORDER BY scope, area, created_at').all() as any[]).map(mapLesson);
 }
 
+/** כך מתחילה הערה טרייה (שעוד לא זוקקה) ברשימת הלקחים */
+export const FRESH_NOTE = 'הערה אחרונה של הבעלים';
+
 /** הכללים הפעילים לפרויקט: כלליים + של הלקוח, לתחומים שביקשת */
 export function lessonsFor(ctx: Ctx, client: string, areas: LessonArea[]): string[] {
   const rows = ctx.db
@@ -90,7 +97,7 @@ export function lessonsFor(ctx: Ctx, client: string, areas: LessonArea[]): strin
       `SELECT text, client FROM feedback WHERE distilled = 0 AND kind != 'approval' AND (client = '' OR client = ?) AND area IN (${areas.map(() => '?').join(',')}) ORDER BY created_at`,
     )
     .all(client.trim(), ...areas) as Array<{ text: string; client: string }>;
-  return [...learned, ...fresh.map((f) => `הערה אחרונה של הבעלים${f.client ? ` (${f.client})` : ''}: ${f.text.slice(0, 400)}`)];
+  return [...learned, ...fresh.map((f) => `${FRESH_NOTE}${f.client ? ` (${f.client})` : ''}: ${f.text.slice(0, 400)}`)];
 }
 
 export function addLesson(ctx: Ctx, input: { scope?: string; area?: string; text: string }) {
@@ -175,23 +182,75 @@ export function distillPrompts(ctx: Ctx) {
   return { system, user, feedbackIds: fb.map((f) => f.id as string) };
 }
 
-export function applyDistilled(ctx: Ctx, rows: Array<{ scope: string; area: string; text: string }>, feedbackIds: string[]) {
-  const now = ctx.now().toISOString();
-  // כללים שכיבית נשארים כבויים (והמודל מתבקש לא להחזיר אותם); הנלמדים הפעילים מוחלפים בסט המעודכן
-  ctx.db.prepare("DELETE FROM lessons WHERE source = 'learned' AND active = 1").run();
-  const ins = ctx.db.prepare("INSERT INTO lessons (id, scope, area, text, source, active, created_at, updated_at) VALUES (?, ?, ?, ?, 'learned', 1, ?, ?)");
-  let n = 0;
-  for (const r of rows.slice(0, 200)) {
-    const text = String(r.text ?? '').trim();
+/** תקרת הכללים הנלמדים הפעילים */
+const MAX_LEARNED = 200;
+/** מסט בגודל הזה ומעלה, ירידה מתחת ל-70% היא תשובה קטועה של המודל ולא החלטה */
+const SHRINK_FROM = 20;
+const SHRINK_MIN = 0.7;
+/** כמה סטים קודמים נשמרים לשחזור */
+const HISTORY_KEEP = 100;
+
+/** טקסט בלי ניקוד, פיסוק ורווחים כפולים: כלל שרק הפיסוק שלו השתנה הוא אותו כלל */
+const sameText = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+type DistilledRow = { scope: string; area: string; text: string };
+type LessonRow = DistilledRow & { id: string };
+
+/** שורות תקינות בלבד, בלי כפילויות (אותו כלל שחזר 50 פעם הוא לא 50 כללים) */
+function cleanDistilled(rows: unknown): DistilledRow[] {
+  const out = new Map<string, DistilledRow>();
+  for (const r of Array.isArray(rows) ? (rows as Array<Partial<DistilledRow> | null>) : []) {
+    const text = String(r?.text ?? '').trim().slice(0, 500);
     if (!text) continue;
-    const scope = r.scope === 'global' || /^client:.+/.test(r.scope) ? r.scope : 'global';
-    const area = (LESSON_AREAS as string[]).includes(r.area) ? r.area : 'general';
-    ins.run(uid(), scope, area, text.slice(0, 500), now, now);
-    n++;
+    const scope = /^client:.+/.test(String(r?.scope ?? '')) ? String(r!.scope) : 'global';
+    const area = (LESSON_AREAS as string[]).includes(String(r?.area ?? '')) ? String(r!.area) : 'general';
+    const key = `${scope}|${area}|${sameText(text)}`;
+    if (!out.has(key)) out.set(key, { scope, area, text });
+    if (out.size >= MAX_LEARNED) break;
   }
-  const mark = ctx.db.prepare('UPDATE feedback SET distilled = 1 WHERE id = ?');
-  for (const id of feedbackIds) mark.run(id);
-  return n;
+  return [...out.values()];
+}
+
+/**
+ * מחליף את הכללים הנלמדים בסט המעודכן. תשובה ריקה או קטועה לא מוחקת את מה שנלמד: נזרקת שגיאה,
+ * הכללים נשארים, וההערות נשארות לא מזוקקות (נכנסות לפרומפט כמו שהן, והסבב הבא מנסה שוב).
+ * כללי ה-DNA (dna_rules) לא קשורים לכאן ולא נוגעים בהם.
+ */
+export function applyDistilled(ctx: Ctx, rows: DistilledRow[], feedbackIds: string[]) {
+  return tx(ctx.db, () => {
+    const now = ctx.now().toISOString();
+    // כללים שכיבית נשארים כבויים (והמודל מתבקש לא להחזיר אותם); הנלמדים הפעילים מוחלפים בסט המעודכן
+    const old = ctx.db.prepare("SELECT * FROM lessons WHERE source = 'learned' AND active = 1 ORDER BY created_at, rowid").all() as LessonRow[];
+    const next = cleanDistilled(rows);
+    if (!next.length || (old.length >= SHRINK_FROM && next.length < Math.min(old.length, MAX_LEARNED) * SHRINK_MIN))
+      throw new ProviderError(`סבב הלמידה החזיר ${next.length} כללים במקום ${old.length}. הכללים הקיימים נשמרו כמו שהם`, true, 'distill_shrunk');
+    if (old.length) {
+      ctx.db.prepare("INSERT INTO lessons_history (id, at, reason, old_count, new_count, old) VALUES (?, ?, 'distill', ?, ?, ?)").run(uid(), now, old.length, next.length, json(old));
+      ctx.db.prepare('DELETE FROM lessons_history WHERE id NOT IN (SELECT id FROM lessons_history ORDER BY at DESC, rowid DESC LIMIT ?)').run(HISTORY_KEEP);
+    }
+    // כלל שהטקסט שלו לא השתנה שומר על המזהה והתאריך שלו: קודם התאמה מלאה, אחר כך רק לפי הטקסט
+    const left = new Map<string, LessonRow[]>();
+    for (const o of old) left.set(sameText(o.text), [...(left.get(sameText(o.text)) ?? []), o]);
+    const kept = new Map<DistilledRow, LessonRow>();
+    for (const exact of [true, false])
+      for (const r of next) {
+        const pool = left.get(sameText(r.text)) ?? [];
+        const i = kept.has(r) ? -1 : pool.findIndex((o) => !exact || (o.scope === r.scope && o.area === r.area));
+        if (i >= 0) kept.set(r, pool.splice(i, 1)[0]);
+      }
+    const del = ctx.db.prepare('DELETE FROM lessons WHERE id = ?');
+    for (const o of [...left.values()].flat()) del.run(o.id);
+    const ins = ctx.db.prepare("INSERT INTO lessons (id, scope, area, text, source, active, created_at, updated_at) VALUES (?, ?, ?, ?, 'learned', 1, ?, ?)");
+    const upd = ctx.db.prepare('UPDATE lessons SET scope = ?, area = ?, text = ?, updated_at = ? WHERE id = ?');
+    for (const r of next) {
+      const o = kept.get(r);
+      if (!o) ins.run(uid(), r.scope, r.area, r.text, now, now);
+      else if (o.scope !== r.scope || o.area !== r.area || o.text !== r.text) upd.run(r.scope, r.area, r.text, now, o.id);
+    }
+    const mark = ctx.db.prepare('UPDATE feedback SET distilled = 1 WHERE id = ?');
+    for (const id of feedbackIds) mark.run(id);
+    return next.length;
+  });
 }
 
 export interface FirstPassArea {

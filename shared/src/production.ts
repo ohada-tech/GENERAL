@@ -260,6 +260,31 @@ export function isFaceShot(s: { character?: string; imagePrompt?: string; animat
   return FACE_WORDS.test([s.imagePrompt, s.animationPrompt, s.action, s.shotType].filter(Boolean).join(' \n '));
 }
 
+/** יש בשוט דמות שצריך לשמור על הזהות שלה (פנים, גוף או בוק) */
+export const hasCharacter = (s: { character?: string }) => !NO_CHARACTER.test(s.character ?? '');
+
+/**
+ * מודל ההנפשה כשהוא ודאי, או null. videoModelForShot נופל בשקט למודל אחר (Seedance 2.5 רץ כ-Seedance 2.0,
+ * מודל לא מוכר רץ כברירת המחדל) — מותר כשאוהד רואה את המודל ולוחץ, אסור כשהטייס מוציא קרדיטים לבד.
+ * Kling 2.6 ו-Seedance 1.5 הם שמות ישנים שמנותבים לדור החדש (ראו VIDEO_MODELS); שני מודלים באותו שדה = לא ודאי.
+ */
+export function knownVideoModel(text: string): VideoModelDef | null {
+  const t = (text ?? '').trim().toLowerCase().replace(/[_-]+/g, ' ');
+  const kling = /\bkling(?:\s*ai)?\s*v?\s*(\d+(?:\.\d+)?)?/.exec(t);
+  const seedance = /\bseedance\s*v?\s*(\d+(?:\.\d+)?)?/.exec(t);
+  if (!!kling === !!seedance || OTHER_VARIANT.test(t)) return null;
+  const id = (kling ? KLING_VERSIONS : SEEDANCE_VERSIONS)[(kling ?? seedance)![1] ?? ''];
+  const found = id === 'seedance-2' && /\bmini\b/.test(t) ? 'seedance-2-mini' : id;
+  return VIDEO_MODELS.find((m) => m.id === found) ?? null;
+}
+const KLING_VERSIONS: Record<string, string> = { '': 'kling-3.0', '3': 'kling-3.0', '3.0': 'kling-3.0', '2.6': 'kling-3.0', '4': 'kling-4.0', '4.0': 'kling-4.0' };
+const SEEDANCE_VERSIONS: Record<string, string> = { '': 'seedance-2', '2': 'seedance-2', '2.0': 'seedance-2', '1.5': 'seedance-2' };
+/** וריאנטים שהם מודל אחר לגמרי באותה משפחה */
+const OTHER_VARIANT = /\b(omni|o\d|turbo|master|motion control|lip ?sync|avatar|fast|lite|draft)\b/;
+
+/** מודלים שרק אוהד מריץ (Seedance): הטייס לא מוציא עליהם קרדיטים בלי אישור מפורש להפקה */
+export const isOwnerOnlyModel = (idOrText: string) => /seedance/i.test(idOrText ?? '');
+
 /** משך הקליפ שיוזמן: המשך הנתמך הקצר ביותר שמכסה את השוט (העודף נחתך בעריכה). */
 export function clipDuration(model: VideoModelDef, shotSec: number): number {
   return model.durations.find((d) => d >= shotSec) ?? model.durations[model.durations.length - 1];

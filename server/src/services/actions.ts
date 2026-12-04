@@ -9,6 +9,7 @@ import { getMedia, getProject, getShot } from '../db/repo.js';
 import { externalRequests, latestMedia, regenerateItem, stalePreviewShots } from '../workflow/production.js';
 import { emit } from '../workflow/events.js';
 import { requestAgentTask } from './agent-tasks.js';
+import { autopilotActive } from './autopilot/active.js';
 import { requestHfRun } from './hf-runs.js';
 
 type Stage = 'images' | 'animation';
@@ -144,6 +145,8 @@ export function retryDeferredShotImages(ctx: Ctx) {
       for (const r of list) drop.run(r.shot_id);
       continue;
     }
+    // הטייס אחראי על ההרצות (תקציב, ניסיונות, QA) — אותו שוט לא נשלח משני מקומות
+    if (autopilotActive(ctx, projectId)) continue;
     const needFrame = new Set((externalRequests(ctx, projectId).images as Array<{ shotId?: string }>).map((i) => i.shotId).filter(Boolean) as string[]);
     const stale = stalePreviewShots(ctx, projectId);
     for (const preview of [false, true]) {

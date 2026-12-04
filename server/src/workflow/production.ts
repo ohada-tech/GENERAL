@@ -1,4 +1,5 @@
 import { recordFeedback, type LessonArea } from '../services/learning.js';
+import { activeRunPolicy, autopilotActive } from '../services/autopilot/active.js';
 import { lastHfRun } from '../services/hf-runs.js';
 /**
  * הפקה אוטומטית (שלבים 05–09): כל שלב מתחיל רק מאישור מפורש של המשתמש —
@@ -11,6 +12,7 @@ import { hfImageCredits, hfVideoCredits,
   creditsToUsd,
   imageModel,
   isCodeMotionShot,
+  isGenerativeShot,
   KIE_USD_PER_CREDIT,
   MUSIC,
   ttsModelFor,
@@ -61,7 +63,11 @@ function mustProject(ctx: Ctx, id: string) {
 export function latestMedia(ctx: Ctx, projectId: string) {
   const all = listMedia(ctx.db, projectId);
   const latest = new Map<string, Media>();
+  // טייק אוטומטי שנכנס לצד פריט מאושר לא מחליף אותו בתצוגה — עד שבוחרים בו או שהאישור מתבטל
+  const approved = new Set(all.filter((m) => m.status === 'approved').map((m) => m.id));
+  const aside = (m: Media) => approved.has((m.params as { besideApproved?: string }).besideApproved ?? '');
   for (const m of all) {
+    if (aside(m)) continue;
     const key = `${m.kind}:${m.shotId ?? ''}`;
     const cur = latest.get(key);
     if (!cur || m.version > cur.version) latest.set(key, m);
@@ -71,7 +77,7 @@ export function latestMedia(ctx: Ctx, projectId: string) {
     const at = (m.params as { pickedAt?: string }).pickedAt;
     if (!at) continue;
     const key = `${m.kind}:${m.shotId ?? ''}`;
-    const newer = all.some((x) => `${x.kind}:${x.shotId ?? ''}` === key && x.createdAt > at);
+    const newer = all.some((x) => `${x.kind}:${x.shotId ?? ''}` === key && x.createdAt > at && !aside(x));
     const cur = latest.get(key)!;
     const curAt = (cur.params as { pickedAt?: string }).pickedAt;
     if (!newer && (!curAt || at > curAt || cur.id === m.id)) latest.set(key, m);
@@ -79,8 +85,19 @@ export function latestMedia(ctx: Ctx, projectId: string) {
   return { all, latest };
 }
 
-function approvedScript(ctx: Ctx, projectId: string) {
-  return listScripts(ctx.db, projectId).find((s) => s.status === 'client_approved') ?? null;
+/**
+ * התסריט שההפקה עובדת לפיו — מקום אחד לקריינות, לסאונד ולעריכה: זה שעליו נבנה הסטורי בורד הנוכחי (אם אושר פנימית או ע"י הלקוח),
+ * כדי שלא יקריאו גרסה אחת ויראו גרסה אחרת. אין סטורי בורד כזה — התסריט שהלקוח אישר.
+ */
+export function productionScript(ctx: Ctx, projectId: string) {
+  const all = listScripts(ctx.db, projectId);
+  const sb = currentStoryboard(ctx.db, projectId);
+  const built = sb ? all.find((s) => s.id === sb.scriptVersionId && (s.status === 'client_approved' || s.status === 'internal_approved')) : null;
+  const client = built ?? all.find((s) => s.status === 'client_approved') ?? null;
+  if (client) return client;
+  // הבעלים בחר בהפקה הזאת להמשיך על אישור פנימי, בלי לחכות ללקוח
+  if (activeRunPolicy(ctx, projectId)?.clientApproval === 'skip') return all.find((s) => s.status === 'internal_approved') ?? null;
+  return null;
 }
 
 /** הסטורי בורד הנוכחי נפתח לעריכה אחרי שכבר אושר (לא גרסה חדשה) — מה שנוצר בהפקה נשאר בתוקף */
@@ -186,7 +203,7 @@ function approvedShots(ctx: Ctx, projectId: string): Shot[] {
 }
 
 function narrationText(ctx: Ctx, projectId: string) {
-  const s = approvedScript(ctx, projectId);
+  const s = productionScript(ctx, projectId);
   return s ? s.content.scenes.map((x) => x.narration.trim()).filter(Boolean).join('\n') : '';
 }
 
@@ -203,8 +220,9 @@ export function planStage(ctx: Ctx, project: Project, stage: ProductionStage) {
         shotId: s.id,
         credits: 0,
         label: stage === 'images' ? 'תמונה · Higgsfield' : 'קליפ · Higgsfield',
-        hfCredits:
-          stage === 'images'
+        hfCredits: !isGenerativeShot(s, stage === 'images' ? 'frame' : 'clip')
+          ? 0
+          : stage === 'images'
             ? hfImageCredits(project.settings.imageModel)
             : hfVideoCredits(videoModelForShot(s.animationModel, project.settings.videoModel).id, s.durationSec || 5),
       });
@@ -490,12 +508,15 @@ export const KIND_HE: Record<MediaKind, string> = {
   final: 'סרטון סופי',
 };
 
-/** בדיקת איכות של Claude על פריט (עובר / נפסל + הערה). לא מאשר ולא דוחה — אוהד מחליט */
-export function setMediaQa(ctx: Ctx, mediaId: string, input: { verdict?: string; note?: string }) {
+/** בדיקת איכות של Claude על פריט (עובר / נפסל / לא ודאי + הערה). לא מאשר ולא דוחה — אוהד מחליט. לא ודאי לעולם לא נחשב עובר */
+export function setMediaQa(ctx: Ctx, mediaId: string, input: { verdict?: string; note?: string; rules?: unknown }) {
   const m = getMedia(ctx.db, mediaId);
   if (!m) throw new NotFoundError('פריט');
-  const verdict = input.verdict === 'pass' ? 'pass' : 'fail';
-  const params = { ...m.params, qa: { verdict, note: String(input.note ?? '').slice(0, 400), at: ts(ctx) } };
+  const verdict = input.verdict === 'pass' ? 'pass' : input.verdict === 'unsure' ? 'unsure' : 'fail';
+  const rules = Array.isArray(input.rules) ? input.rules.map((r) => String(r).slice(0, 80)).slice(0, 80) : undefined;
+  const prev = (m.params as { qa?: { verdict?: string; note?: string; at?: string } }).qa;
+  const history = prev ? [...(((m.params as { qaHistory?: unknown[] }).qaHistory ?? []) as unknown[]), prev].slice(-5) : undefined;
+  const params = { ...m.params, qa: { verdict, note: String(input.note ?? '').slice(0, 400), at: ts(ctx), ...(rules ? { rules } : {}) }, ...(history ? { qaHistory: history } : {}) };
   ctx.db.prepare('UPDATE media SET params = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(params), ts(ctx), m.id);
   return getMedia(ctx.db, m.id)!;
 }
@@ -563,6 +584,11 @@ export function approveStage(ctx: Ctx, projectId: string, stage: ProductionStage
   const running = items.filter((m) => m?.status === 'generating').length;
   if (running) throw new GateError(`${running} פריטים עדיין בתהליך יצירה`);
   if (missing) throw new GateError(`${missing} פריטים חסרים או נכשלו — צור אותם מחדש לפני האישור`);
+  // הטייס לא מאשר דבר שלא נבדק: כל תמונה / קליפ חייבים לעבור QA, או להיות מאושרים כבר ע"י אוהד
+  if (ctx.auto && (stage === 'images' || stage === 'animation')) {
+    const bad = items.filter((m) => m && m.status !== 'approved' && (m.params as { qa?: { verdict?: string } }).qa?.verdict !== 'pass').length;
+    if (bad) throw new GateError(`${bad} פריטים לא עברו בדיקת איכות — הטייס לא מאשר אותם`);
+  }
   const result = tx(ctx.db, () => {
     for (const m of items) if (m && kinds.includes(m.kind)) ctx.db.prepare("UPDATE media SET status = 'approved', updated_at = ? WHERE id = ?").run(ts(ctx), m.id);
     ctx.db
@@ -682,7 +708,9 @@ export function nextStage(stage: ProductionStage): ProductionStage | null {
 export interface ExternalMediaInput {
   kind: MediaKind;
   shotId?: string | null;
-  data: Buffer;
+  /** תוכן הקובץ; קובץ גדול (סרטון סופי) מגיע ב-filePath — כבר על הדיסק של השרת, בלי לעבור בזיכרון */
+  data?: Buffer;
+  filePath?: string;
   mime: string;
   filename: string;
   model?: string;
@@ -695,14 +723,30 @@ export interface ExternalMediaInput {
   note?: string;
   /** טייק נוסף (וריאציה): לא דוחה את הטייקים הקודמים — בוחרים ביניהם בהשוואה */
   variant?: boolean;
+  /** מזהה התוצר אצל הספק (או hash): העלאה חוזרת של אותו תוצר לא יוצרת כפילות */
+  sourceKey?: string;
+  /** שדות נוספים ל-params (למשל מזהה הרצת העריכה) */
+  extra?: Record<string, unknown>;
 }
 
 const EXT_MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', mp4: 'video/mp4', mov: 'video/quicktime', mp3: 'audio/mpeg', wav: 'audio/wav' };
 
-/** מוסיף גרסה חדשה לפריט מתוצר שנוצר מחוץ למערכת. הגרסה הקודמת מסומנת "הוחלף", והשלב חוזר לבדיקה. */
+/**
+ * מוסיף גרסה חדשה לפריט מתוצר שנוצר מחוץ למערכת. הגרסה הקודמת מסומנת "הוחלף", והשלב חוזר לבדיקה.
+ * כשהטייס פעיל, מה שאושר לא מוחלף ע"י מכונה: תוצר אוטומטי לפריט מאושר שעדיין נכון נכנס כטייק נוסף לצידו
+ * (בקשת תיקון מסמנת "נדחה" לפני שמייצרים מחדש, ושוט ששונה מאז מוחלף כרגיל).
+ */
 export function addExternalMedia(ctx: Ctx, projectId: string, input: ExternalMediaInput, actor = ctx.config.ownerName) {
   const project = mustProject(ctx, projectId);
   const kind = input.kind;
+  const sourceKey = input.sourceKey?.trim().slice(0, 200) || null;
+  if (sourceKey) {
+    const dup = ctx.db.prepare('SELECT id FROM media WHERE project_id = ? AND kind = ? AND source_key = ?').get(projectId, kind, sourceKey) as { id: string } | undefined;
+    if (dup) {
+      if (input.filePath) fs.rmSync(input.filePath, { force: true });
+      return getMedia(ctx.db, dup.id)!;
+    }
+  }
   if (!['frame', 'clip', 'voiceover', 'music', 'final'].includes(kind)) throw new GateError('סוג תוצר לא מוכר', 400);
   const shotId = kind === 'frame' || kind === 'clip' ? (input.shotId ?? null) : null;
   if ((kind === 'frame' || kind === 'clip') && !shotId) throw new GateError('חסר שוט לתמונה/קליפ', 400);
@@ -719,11 +763,18 @@ export function addExternalMedia(ctx: Ctx, projectId: string, input: ExternalMed
   fs.mkdirSync(dir, { recursive: true });
   const id = uid();
   const file = path.join(dir, `${kind}-${id}.${EXT_MIME[ext] ? ext : (Object.entries(EXT_MIME).find(([, m]) => m === mime)?.[0] ?? 'bin')}`);
-  fs.writeFileSync(file, input.data);
+  if (input.filePath) fs.renameSync(input.filePath, file);
+  else fs.writeFileSync(file, input.data ?? Buffer.alloc(0));
+  const size = fs.statSync(file).size;
+  const source = input.source || 'manual';
   return tx(ctx.db, () => {
     const { latest } = latestMedia(ctx, projectId);
     const prev = latest.get(`${kind}:${shotId ?? ''}`);
-    if (!input.variant && prev && prev.status !== 'failed' && prev.status !== 'rejected') {
+    const madeFor = (prev?.params as { shotSignature?: string | null } | undefined)?.shotSignature;
+    // הפריט המאושר עדיין נכון: השוט לא שונה מאז ואין עליו בקשת תיקון
+    const standing = prev?.status === 'approved' && (!targetShot || (targetShot.approval !== 'needs_revision' && (!madeFor || madeFor === frameSignature(targetShot))));
+    const beside = !!input.variant || (standing && source !== 'manual' && kind !== 'final' && autopilotActive(ctx, projectId));
+    if (!beside && prev && prev.status !== 'failed' && prev.status !== 'rejected') {
       ctx.db.prepare("UPDATE media SET status = 'rejected', updated_at = ? WHERE id = ?").run(ts(ctx), prev.id);
     }
     const last = ctx.db
@@ -732,14 +783,13 @@ export function addExternalMedia(ctx: Ctx, projectId: string, input: ExternalMed
     const assetId = uid();
     ctx.db
       .prepare('INSERT INTO assets (id, project_id, filename, stored_path, mime, size, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(assetId, projectId, input.filename, file, mime, input.data.length, `media:${kind}`, ts(ctx));
-    const source = input.source || 'manual';
+      .run(assetId, projectId, input.filename, file, mime, size, `media:${kind}`, ts(ctx));
     const provider = source.startsWith('higgsfield') ? 'higgsfield' : 'manual';
     const label = input.model || (source === 'higgsfield-unlimited' ? 'Higgsfield · Unlimited' : source === 'higgsfield-credits' ? 'Higgsfield' : 'הועלה ידנית');
     ctx.db
       .prepare(
-        `INSERT INTO media (id, project_id, shot_id, kind, version, status, provider, model, prompt, params, asset_id, note, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO media (id, project_id, shot_id, kind, version, status, provider, model, prompt, params, asset_id, note, source_key, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -751,18 +801,20 @@ export function addExternalMedia(ctx: Ctx, projectId: string, input: ExternalMed
         label,
         input.prompt ?? '',
         // החתימה של השוט ברגע ההעלאה: סגירת עריכה לא תפסול תוצר שכבר מתאים לתוכן החדש
-        json({ source, hfCredits: input.hfCredits ?? null, sourceUrl: input.sourceUrl ?? null, shotSignature: targetShot ? frameSignature(targetShot) : null }),
+        json({ ...(input.extra ?? {}), source, hfCredits: input.hfCredits ?? null, sourceUrl: input.sourceUrl ?? null, shotSignature: targetShot ? frameSignature(targetShot) : null, ...(beside && !input.variant ? { besideApproved: prev!.id } : {}) }),
         assetId,
         input.note ?? '',
+        sourceKey,
         ts(ctx),
         ts(ctx),
       );
-    ctx.db
-      .prepare(
-        `INSERT INTO stage_gates (project_id, stage, started_at) VALUES (?, ?, ?)
-         ON CONFLICT(project_id, stage) DO UPDATE SET approved_at = NULL, approved_by = NULL, started_at = COALESCE(stage_gates.started_at, excluded.started_at)`,
-      )
-      .run(projectId, stage, ts(ctx));
+    if (!(beside && !input.variant))
+      ctx.db
+        .prepare(
+          `INSERT INTO stage_gates (project_id, stage, started_at) VALUES (?, ?, ?)
+           ON CONFLICT(project_id, stage) DO UPDATE SET approved_at = NULL, approved_by = NULL, started_at = COALESCE(stage_gates.started_at, excluded.started_at)`,
+        )
+        .run(projectId, stage, ts(ctx));
     const shot = shotId ? getShot(ctx.db, shotId) : null;
     emit(ctx, {
       projectId,
@@ -782,12 +834,13 @@ export function externalRequests(ctx: Ctx, projectId: string, opts: { shotIds?: 
   const project = mustProject(ctx, projectId);
   const { latest } = latestMedia(ctx, projectId);
   const all = approvedShots(ctx, projectId);
-  // שוטי מושן גרפיק נבנים בקוד — לא נכנסים לתור של היגספילד / KIE
-  const shots = all.filter((s) => !isCodeMotionShot(s));
+  // שוטי מושן נבנים בקוד, ושוט שלא נוצר במודל (צילום אמיתי, ידני, תנועה בעריכה) — לא נכנסים לתור של היגספילד / KIE. שוט שנבחר במפורש נכנס
+  const inQueue = (s: Shot, kind: 'frame' | 'clip') => (opts.shotIds ? !isCodeMotionShot(s) : isGenerativeShot(s, kind));
   const aspect = aspectFor(project.brief.aspectRatio);
   const gates = listGates(ctx.db, projectId);
   const pending = (kind: 'frame' | 'clip') =>
-    shots
+    all
+      .filter((s) => inQueue(s, kind))
       .map((s) => {
         const cur = latest.get(`${kind}:${s.id}`);
         if (opts.shotIds) {
@@ -823,5 +876,9 @@ export function externalRequests(ctx: Ctx, projectId: string, opts: { shotIds?: 
     motion: all
       .filter((s) => isCodeMotionShot(s))
       .map((s) => ({ shotId: s.id, shotNumber: s.number, durationSec: s.durationSec, narration: s.narration, action: s.action, spec: s.animationPrompt, design: s.imagePrompt })),
+    // לא נוצרים במודל: צריך להעלות קובץ (או שהעריכה בונה מהסטיל)
+    manual: all
+      .filter((s) => !isCodeMotionShot(s) && (!isGenerativeShot(s, 'frame') || !isGenerativeShot(s, 'clip')))
+      .map((s) => ({ shotId: s.id, shotNumber: s.number, durationSec: s.durationSec, frame: !isGenerativeShot(s, 'frame'), clip: !isGenerativeShot(s, 'clip'), imageModel: s.imageModel, animationModel: s.animationModel })),
   };
 }

@@ -18,6 +18,7 @@ import { autofillBrief } from '../services/auto-brief.js';
 import { previewScript, proposeConcepts } from '../services/concepts.js';
 import { judgeScript } from '../services/creative.js';
 import { bridges, engineOf, setBridgeMode } from '../services/bridge.js';
+import { beat } from '../services/worker-beats.js';
 import { planUsage, setPlanUsage, syncUsage } from '../services/usage.js';
 import { textProviderFor } from '../jobs/handlers.js';
 import { morningLines } from '../services/morning.js';
@@ -148,6 +149,7 @@ export function registerServerOnlyRoutes(app: FastifyInstance, ctx: Ctx) {
   });
   app.get('/api/bridge/next', async (req, reply) => {
     const q = req.query as { wait?: string; worker?: string; engine?: string };
+    beat(ctx, engineOf(q.engine) === 'claude' ? 'claude' : 'gpt', String(q.worker ?? 'codex').slice(0, 60));
     const r = await bridges[engineOf(q.engine)].next(String(q.worker ?? 'codex'), Math.min(Math.max(Number(q.wait) || 0, 0), 25) * 1000);
     if (!r) return reply.code(204).send();
     return r;

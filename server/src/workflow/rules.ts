@@ -7,6 +7,7 @@ import { JOB_LABELS, type JobType, type ProjectEvent } from '@apos/shared';
 import type { Ctx } from '../context.js';
 import { getProject } from '../db/repo.js';
 import { notify } from '../services/notifications.js';
+import { autopilotActive } from '../services/autopilot/active.js';
 import { enqueueJob } from './queue.js';
 import { approveStage, latestMedia, nextStage, planStage, startStage, type ProductionStage } from './production.js';
 
@@ -18,9 +19,12 @@ export function applyRules(ctx: Ctx, e: ProjectEvent) {
   const project = getProject(ctx.db, projectId);
   if (!project) return;
   const p = e.payload as Record<string, any>;
+  // הטייס האוטומטי מקדם את הפרויקט לבד, בודק ושואל — ההפעלה האוטומטית וההתראות "מוכן לבדיקה" שלו מיותרות
+  const piloted = autopilotActive(ctx, projectId);
 
   switch (e.type) {
     case 'brief.completed': {
+      if (piloted) return;
       if (!project.settings.autoGenerateScript || project.pipelineState === 'stopped') return;
       const hasScript = ctx.db.prepare('SELECT 1 FROM script_versions WHERE project_id = ? LIMIT 1').get(projectId);
       if (hasScript) return; // יש כבר תסריט — הרצה חוזרת רק ביוזמה ידנית
@@ -35,6 +39,7 @@ export function applyRules(ctx: Ctx, e: ProjectEvent) {
     }
 
     case 'script.version_created': {
+      if (piloted) return;
       notify(ctx, {
         projectId,
         kind: 'approval_needed',
@@ -47,6 +52,7 @@ export function applyRules(ctx: Ctx, e: ProjectEvent) {
     }
 
     case 'script.internal_approved': {
+      if (piloted) return;
       notify(ctx, {
         projectId,
         kind: 'approval_needed',
@@ -59,6 +65,7 @@ export function applyRules(ctx: Ctx, e: ProjectEvent) {
     }
 
     case 'script.client_approved': {
+      if (piloted) return;
       if (!project.settings.autoGenerateStoryboard || project.pipelineState === 'stopped') return;
       enqueueJob(ctx, {
         projectId,
@@ -73,6 +80,7 @@ export function applyRules(ctx: Ctx, e: ProjectEvent) {
     }
 
     case 'storyboard.created': {
+      if (piloted) return;
       notify(ctx, {
         projectId,
         kind: 'approval_needed',
@@ -85,6 +93,7 @@ export function applyRules(ctx: Ctx, e: ProjectEvent) {
     }
 
     case 'storyboard.approved': {
+      if (piloted) return;
       // נסגר אחרי עריכה בלי לשנות שום שוט — התמונות שכבר נוצרו נשארות, לא מפעילים כלום
       const { latest } = latestMedia(ctx, projectId);
       const plan = planStage(ctx, project, 'images');
@@ -121,11 +130,13 @@ export function applyRules(ctx: Ctx, e: ProjectEvent) {
         });
         return;
       }
+      if (piloted) return;
       autoStart(ctx, projectId, next, `stage.approved:${e.id}`);
       return;
     }
 
     case 'media.ready': {
+      if (piloted) return;
       // כשכל הפריטים בשלב מוכנים — התראה אחת לבדיקה ואישור
       const stage = STAGE_OF[p.kind as string];
       if (!stage) return;

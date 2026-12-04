@@ -15,12 +15,15 @@ import { finishFixBatch } from '../workflow/commands.js';
 import { MEDIA_HANDLERS } from './media.js';
 import { applyDistilled, DISTILL_SCHEMA, distillPrompts, lessonsFor, type LessonArea } from '../services/learning.js';
 import { playbookFor } from '../services/knowledge.js';
+import { dnaContext, lessonsBesideDna } from '../services/dna.js';
+import { STUDIO_HANDLERS } from './studio.js';
 import { lockToTargets, scopeLabel, targetScenes } from '../workflow/revision-scope.js';
 import { improveScript, type JsonCapableProvider } from '../providers/collab.js';
 import type { FeedbackReview } from '../services/client-feedback.js';
 import { runFeedbackReview, saveReview } from '../services/feedback-review.js';
 import { runCreativePipeline } from '../services/creative.js';
 import { needsOwner, resolveAttention } from '../services/attention.js';
+import { saveScriptQuality } from '../services/script-calibrate.js';
 import { QA_STAGES, type QaReport } from '@apos/shared';
 
 const AREAS_FOR: Record<'script' | 'storyboard', LessonArea[]> = {
@@ -54,8 +57,9 @@ function projectContext(ctx: Ctx, projectId: string, purpose: 'script' | 'storyb
     name: p.name,
     clientName: p.clientName,
     brief: p.brief,
-    lessons: lessonsFor(ctx, p.clientName, AREAS_FOR[purpose]),
+    lessons: lessonsBesideDna(ctx, projectId, lessonsFor(ctx, p.clientName, AREAS_FOR[purpose])),
     playbook: playbookFor(ctx, p.clientName, AREAS_FOR[purpose]),
+    ...dnaContext(ctx, projectId, purpose),
   };
 }
 
@@ -73,7 +77,8 @@ const lessonsDistill: JobHandler<{ rows: Array<{ scope: string; area: string; te
       if (!p.json) continue;
       try {
         const r = await p.json<{ lessons: Array<{ scope: string; area: string; text: string }> }>('lessons', DISTILL_SCHEMA, system, user);
-        return { rows: r.data.lessons ?? [], feedbackIds, model: r.model ?? '' };
+        if (!Array.isArray(r.data?.lessons)) throw new ProviderError('תשובת הלמידה חזרה בלי רשימת לקחים', true, 'bad_response');
+        return { rows: r.data.lessons, feedbackIds, model: r.model ?? '' };
       } catch (e) {
         if (e instanceof ProviderError && SOFT.has(e.code)) continue;
         throw e;
@@ -161,6 +166,20 @@ function creativeRoute(ctx: Ctx, projectId: string): { visualBy: TextProvider | 
   return { visualBy: provider.id === 'collab' ? (ctx.providers.text.claude ?? null) : null };
 }
 
+/**
+ * דוח איכות מכויל (עובר / לא עובר / לא ידוע) לגרסה שנשפטה כבר בזמן הכתיבה, כדי שהטייס יקרא הכרעה ולא ציון גולמי.
+ * בלי קריאה למודל: רק הדוח של השופט שכבר שמור בגרסה, מול הרף והבדיקות בקוד. אידמפוטנטי (דוח זהה לא נשמר פעמיים).
+ * גרסה שלא נשפטה (שיפור ידני, הדגמה) נשארת "לא ידוע" עד שמבקשים לה בדיקה (requestScriptQa).
+ * תקלה כאן לא מפילה את שמירת הגרסה.
+ */
+function scriptQualityReport(ctx: Ctx, scriptVersionId: string) {
+  try {
+    saveScriptQuality(ctx, scriptVersionId);
+  } catch {
+    /* הדוח יחושב שוב בבקשת בדיקה */
+  }
+}
+
 /** הערת הגרסה + עצירה ובקשת החלטה כשה-QA לא עבר אחרי סבבי התיקון */
 function qaNote(qa?: QaReport) {
   if (!qa) return '';
@@ -198,6 +217,7 @@ const scriptGenerate: JobHandler<ScriptRun> = {
       changeNote: `טיוטה ראשונה מהאפיון${qaNote(r.draft.data.qa)}`,
       isDemo: r.isDemo,
     });
+    scriptQualityReport(ctx, out.scriptVersionId);
     flagIfStuck(ctx, job.projectId, out.label, r.draft.data.qa);
     return out;
   },
@@ -256,6 +276,7 @@ const scriptRevise: JobHandler<ScriptRun & { baseId: string; feedback: string; t
           : `${who ? `שיפור ${who}` : 'תיקון'} ל-v${base?.label ?? '?'}${scope ? ` (${scope})` : ''}`,
       isDemo: r.isDemo,
     });
+    scriptQualityReport(ctx, out.scriptVersionId);
     flagIfStuck(ctx, job.projectId, out.label, r.draft.data.qa);
     if (fromClient) {
       ctx.db.prepare("UPDATE client_feedback SET result_version_id = ?, status = 'applied' WHERE id = ?").run(out.scriptVersionId, fromClient);
@@ -304,7 +325,8 @@ const storyboardGenerate: JobHandler<StoryboardRun> = {
       return { scriptVersionId, shots, source: 'skeleton', provider: null, model: null };
     }
 
-    const pc = projectContext(ctx, job.projectId, 'storyboard');
+    const notes = String(job.payload.notes ?? '').trim().slice(0, 4000);
+    const pc = { ...projectContext(ctx, job.projectId, 'storyboard'), ...(notes ? { rewriteNotes: notes } : {}) };
     // אוהד: את הסטורי בורד עושה Claude בלבד (ChatGPT עוזר בשוטים רק דרך Chrome, מחוץ למערכת). מצב הדגמה נשאר הדגמה.
     const { provider: projectProvider } = textProviderFor(ctx, job.projectId);
     const provider = projectProvider.isDemo ? projectProvider : ctx.providers.text.claude;
@@ -464,4 +486,5 @@ export const HANDLERS: Record<JobType, JobHandler<any>> = {
   'lessons.distill': lessonsDistill,
   'feedback.review': feedbackReview,
   ...MEDIA_HANDLERS,
+  ...STUDIO_HANDLERS,
 };

@@ -29,6 +29,7 @@ import { autoLogo, hideLogo } from '../services/logo.js';
 import * as rev from '../services/revisions.js';
 import * as review from '../services/review-room.js';
 import * as hf from '../services/hf-runs.js';
+import { reportHfItem, type HfItemReport } from '../services/hf-ledger.js';
 import * as agent from '../services/agent-tasks.js';
 import * as act from '../services/actions.js';
 import { runNextStep } from '../services/next-step.js';
@@ -457,12 +458,14 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   // שלב הקריינות (ElevenLabs) — מיד אחרי התסריט, בלי לחכות להנפשה
   app.get('/api/projects/:id/voiceover', async (req) => vo.voiceoverOverview(ctx, (req.params as any).id));
   app.post('/api/projects/:id/voiceover/generate', async (req, reply) => {
-    const b = (req.body ?? {}) as { voiceId?: string; model?: string; note?: string };
+    const b = (req.body ?? {}) as { voiceId?: string; model?: string; note?: string; respell?: unknown };
     reply.code(201);
     return vo.generateVoiceover(ctx, (req.params as any).id, {
       voiceId: typeof b.voiceId === 'string' ? b.voiceId : undefined,
       model: typeof b.model === 'string' ? b.model : undefined,
       note: typeof b.note === 'string' ? b.note : undefined,
+      // כתיב אחר לטייק הזה בלבד (cleanRespell מסנן קלט לא תקין)
+      respell: Array.isArray(b.respell) ? (b.respell as vo.VoiceoverInput['respell']) : undefined,
     });
   });
   app.get('/api/projects/:id/production/requests', async (req) => {
@@ -490,13 +493,29 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       otherResolution: str(b.otherResolution),
     });
   });
-  // העובד המקומי (~/.apos/hf-worker.cjs)
-  app.get('/api/hf/next', async (_req, reply) => {
-    const r = hf.nextHfRun(ctx);
+  // העובד המקומי (~/.apos/hf-worker.cjs). worker = שם העובד; בלי שם זו הגרסה הישנה, שלא מקבלת הרצות של הטייס
+  app.get('/api/hf/next', async (req, reply) => {
+    const q = req.query as { worker?: string; balance?: string };
+    const worker = String(q.worker ?? '');
+    hf.hfBeat(ctx, worker, q.balance);
+    const r = hf.nextHfRun(ctx, worker);
     if (!r) return reply.code(204).send();
     return r;
   });
-  app.post('/api/hf/runs/:rid', async (req) => hf.reportHfRun(ctx, (req.params as any).rid, (req.body ?? {}) as { done?: number; status?: string; error?: string }));
+  app.get('/api/hf/runs/:rid', async (req) => hf.getHfRun(ctx, (req.params as any).rid));
+  app.post('/api/hf/runs/:rid', async (req) => {
+    const b = (req.body ?? {}) as { done?: number; status?: string; error?: string; claim?: number; items?: unknown; worker?: string; balance?: unknown };
+    hf.hfBeat(ctx, String(b.worker ?? ''), b.balance, (req.params as any).rid);
+    return hf.reportHfRun(ctx, (req.params as any).rid, b);
+  });
+  // פריט אחד: נשלח (עם מזהה הג'וב, לפני שעוקבים אחריו) / הועלה / נכשל / לא ידוע
+  app.post('/api/hf/runs/:rid/items/:iid', async (req) => {
+    const { rid, iid } = req.params as { rid: string; iid: string };
+    const b = (req.body ?? {}) as HfItemReport & { worker?: string; balance?: unknown };
+    hf.hfBeat(ctx, String(b.worker ?? ''), b.balance, rid);
+    return reportHfItem(ctx, rid, iid, b);
+  });
+  app.post('/api/hf/runs/:rid/cancel', async (req) => hf.cancelHfRun(ctx, (req.params as any).rid));
   // העלאת תוצר שנוצר מחוץ למערכת (Higgsfield / ידני) — קובץ
   app.post('/api/projects/:id/media/upload', async (req, reply) => {
     const q = req.query as Record<string, string>;
@@ -515,6 +534,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       source: q.source || 'manual',
       hfCredits: q.hfCredits ? Number(q.hfCredits) : null,
       note: q.note,
+      sourceKey: q.sourceKey,
     });
   });
   // אותו דבר מקישור (למשל rawUrl מ-Higgsfield) — השרת מוריד בעצמו
@@ -547,6 +567,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       sourceUrl: url,
       note: b.note,
       variant: !!b.variant,
+      sourceKey: typeof b.sourceKey === 'string' ? b.sourceKey : undefined,
     });
   });
   app.post('/api/media/:mid/approve', async (req) => prod.setItemApproval(ctx, (req.params as any).mid, true));
@@ -556,25 +577,27 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/api/media/:mid/fix', async (req) => act.fixItem(ctx, (req.params as any).mid, String(((req.body ?? {}) as Body).feedback ?? '')));
   app.post('/api/media/:mid/variants', async (req) => act.variants(ctx, (req.params as any).mid, Number(((req.body ?? {}) as Body).count ?? 3)));
   app.post('/api/projects/:id/production/:stage/fix-qa', async (req) => act.fixQaFailures(ctx, (req.params as any).id, (req.params as any).stage === 'animation' ? 'animation' : 'images'));
-  app.post('/api/media/:mid/qa', async (req) => prod.setMediaQa(ctx, (req.params as any).mid, (req.body ?? {}) as { verdict?: string; note?: string }));
+  app.post('/api/media/:mid/qa', async (req) => prod.setMediaQa(ctx, (req.params as any).mid, (req.body ?? {}) as { verdict?: string; note?: string; rules?: unknown }));
   // משימות ל-Claude מכפתור: הרצה באנלימיטד, בדיקת איכות
   app.get('/api/projects/:id/agent', async (req) => agent.listTasks(ctx, (req.params as any).id));
   app.post('/api/projects/:id/agent', async (req, reply) => {
     reply.code(201);
-    return agent.requestAgentTask(
-      ctx,
-      (req.params as any).id,
-      (req.body ?? {}) as { kind?: string; stage?: string; scope?: string; note?: string; group?: string; model?: string; faceModel?: string; otherModel?: string; resolution?: string; faceResolution?: string; otherResolution?: string },
-    );
+    // by לא מגיע מבחוץ: לחיצה היא תמיד של אוהד
+    const body = (req.body ?? {}) as Parameters<typeof agent.requestAgentTask>[2];
+    return agent.requestAgentTask(ctx, (req.params as any).id, { ...body, by: undefined });
   });
   app.post('/api/agent/:tid/cancel', async (req) => agent.cancelTask(ctx, (req.params as any).tid));
-  app.get('/api/agent/next', async (_req, reply) => {
-    const t = agent.nextTask(ctx);
+  // העובד המקומי (~/.apos/agent-worker.cjs). worker = שם העובד; כל פנייה היא סימן חיים
+  app.get('/api/agent/next', async (req, reply) => {
+    const t = agent.nextTask(ctx, String((req.query as { worker?: string }).worker ?? ''));
     if (!t) return reply.code(204).send();
     return t;
   });
   app.get('/api/agent/:tid', async (req) => agent.getTask(ctx, (req.params as any).tid));
-  app.post('/api/agent/:tid', async (req) => agent.reportTask(ctx, (req.params as any).tid, (req.body ?? {}) as { status?: string; log?: string; result?: string }));
+  // דיווח: running = סימן חיים + יומן; done / failed = תוצאה (שורת RESULT_JSON בסוף נקראת לנתונים). התשובה כוללת status
+  app.post('/api/agent/:tid', async (req) =>
+    agent.reportTask(ctx, (req.params as any).tid, (req.body ?? {}) as { status?: string; log?: string; result?: string; worker?: string }),
+  );
   app.post('/api/media/:mid/unapprove', async (req) => prod.setItemApproval(ctx, (req.params as any).mid, false));
   app.post('/api/media/:mid/regenerate', async (req) =>
     prod.regenerateItem(ctx, (req.params as any).mid, String(((req.body ?? {}) as Body).feedback ?? '')),

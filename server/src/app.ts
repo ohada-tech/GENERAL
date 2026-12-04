@@ -9,10 +9,14 @@ import { ZodError } from 'zod';
 import { registerRoutes } from './api/routes.js';
 import { registerServerOnlyRoutes } from './api/server-routes.js';
 import { registerPhotoeditRoutes } from './api/photoedit-routes.js';
+import { registerDnaRoutes } from './api/dna-routes.js';
+import { registerAutopilotRoutes } from './api/autopilot-routes.js';
+import { registerEditRoutes } from './api/edit-routes.js';
 import { REPO_ROOT } from './config.js';
 import { GateError, type Ctx } from './context.js';
 import { registerAuth } from './auth.js';
 import { tidyAttention } from './services/attention.js';
+import { registerActionLog } from './services/action-log.js';
 
 /** מה-boot-log שה-index כותב: כמה הפעלות ב-24 שעות, האחרונות, והקריסה האחרונה */
 function bootInfo(dataDir: string) {
@@ -84,9 +88,13 @@ export async function buildApp(ctx: Ctx, opts: { logger?: boolean; serveWeb?: bo
   // הפירוט המלא (כולל טקסט השגיאה) רק אחרי התחברות
   app.get('/api/admin/boot', async () => bootInfo(ctx.config.dataDir));
   registerAuth(app, ctx.config);
+  registerActionLog(app, ctx);
   await registerRoutes(app, ctx);
   registerServerOnlyRoutes(app, ctx);
   registerPhotoeditRoutes(app, ctx);
+  registerDnaRoutes(app, ctx);
+  registerAutopilotRoutes(app, ctx);
+  registerEditRoutes(app, ctx);
   // "מחכה לך" נקי מכפולים ומפרויקטים שנמסרו כבר מהרגע שהשרת עולה
   try {
     tidyAttention(ctx);

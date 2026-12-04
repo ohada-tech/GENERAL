@@ -1167,3 +1167,35 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .rr-kind { display: inline-block; font-size: 11px; padding: 1px 8px; margin-inline-end: 6px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); }
 .review-room .link-btn { background: none; border: 0; padding: 0; margin-inline-end: 6px; color: var(--brand-cyan); cursor: pointer; font: inherit; text-decoration: underline; }
 .rr-offer { border-color: color-mix(in srgb, var(--brand-violet) 45%, transparent); }
+
+/* ============================================================
+   טייס אוטומטי, מדדי עצמאות ו-DNA
+   ============================================================ */
+.ap-tab h3 { margin: 4px 0 0; font-size: 14px; }
+.ap-pf-group { border-top: 1px solid var(--border); padding-top: 10px; }
+.ap-trust { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.ap-trust-opt { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface-2); cursor: pointer; }
+.ap-trust-opt > span { display: flex; flex-direction: column; gap: 2px; }
+.ap-trust-opt.on { border-color: var(--brand-violet); background: var(--violet-bg); }
+.ap-policy-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.ap-plan-wrap { overflow-x: auto; }
+.ap-start { border-color: color-mix(in srgb, var(--brand-violet) 45%, transparent); }
+.ap-start-btn { align-self: flex-start; font-size: 16px; padding: 12px 28px; }
+.ap-ack ul { margin: 0; padding-inline-start: 20px; }
+.ap-question { border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
+.ap-q-text { white-space: pre-line; margin: 0; }
+.ap-rec { font-weight: 400; opacity: 0.85; }
+.ap-shot-label { min-width: 56px; }
+.ap-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); display: inline-block; }
+.ap-dot.on { background: var(--ok); }
+.ap-trace { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ap-trace li { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.ap-trace-todo, .ap-trace-skipped { opacity: 0.6; }
+.ap-log li { align-items: baseline; }
+.ap-metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0; }
+.ap-metrics-grid > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--surface-2); border-radius: var(--r-md); }
+.ap-metrics-grid dt { font-size: 12px; color: var(--muted); }
+.ap-metrics-grid dd { margin: 0; font-size: 18px; font-weight: 700; }
+.dna-rule { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.dna-rule:last-child { border-bottom: none; }
+.dna-doc { font-family: var(--font-mono, monospace); font-size: 13px; }

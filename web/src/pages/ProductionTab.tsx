@@ -23,7 +23,7 @@ interface StageView {
   /** בהיגספילד: כמה השלב עולה בקרדיטים (באנלימיטד 0 בפועל) */
   hfCredits?: number;
   /** ההרצה האחרונה בהיגספילד בלחיצה (העובד במחשב) */
-  hfRun?: { id: string; scope: 'pilot' | 'all'; status: 'queued' | 'running' | 'done' | 'failed'; total: number; done: number; credits: number; error: string } | null;
+  hfRun?: { id: string; scope: 'pilot' | 'all'; status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'; total: number; done: number; credits: number; error: string } | null;
 }
 
 interface Overview {

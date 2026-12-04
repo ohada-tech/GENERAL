@@ -20,16 +20,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { GateError, type Ctx } from '../context.js';
 import { json, uid } from '../db/db.js';
-import { getAssetRow, getMedia, getProject, getShot, listRefsForStoryboard, listScripts } from '../db/repo.js';
+import { getAssetRow, getMedia, getProject, getShot, listRefsForStoryboard } from '../db/repo.js';
 import { ProviderError } from '../providers/types.js';
+import { musicDirection, musicPrompt, musicSeconds } from '../services/music.js';
+import { paidFileReady, payOnce } from '../services/paid-audio.js';
 import { ffprobeDuration, renderVideo } from '../services/render.js';
+import { speechText } from '../services/speech-text.js';
 import { emit } from '../workflow/events.js';
-import { latestMedia } from '../workflow/production.js';
+import { latestMedia, productionScript } from '../workflow/production.js';
 import type { JobHandler } from './handlers.js';
 
 interface MediaOut {
   mediaId: string;
   file: string;
+  /** שם הקובץ כפי שהוא מוצג, כשהוא שונה מהשם בדיסק */
+  filename?: string;
   mime: string;
   size: number;
   durationSec: number | null;
@@ -124,7 +129,7 @@ function persistMedia(ctx: Ctx, job: Job, r: MediaOut) {
   const ts = ctx.now().toISOString();
   ctx.db
     .prepare('INSERT INTO assets (id, project_id, filename, stored_path, mime, size, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(assetId, m.projectId, path.basename(r.file), r.file, r.mime, r.size, `media:${m.kind}`, ts);
+    .run(assetId, m.projectId, r.filename ?? path.basename(r.file), r.file, r.mime, r.size, `media:${m.kind}`, ts);
   ctx.db
     .prepare(
       "UPDATE media SET status = 'ready', asset_id = ?, model = ?, duration_sec = ?, cost_credits = ?, prompt = COALESCE(?, prompt), params = ?, error = NULL, updated_at = ? WHERE id = ?",
@@ -221,58 +226,92 @@ const clipGenerate: JobHandler<MediaOut> = {
 };
 
 function approvedScriptText(ctx: Ctx, projectId: string) {
-  const s = listScripts(ctx.db, projectId).find((x) => x.status === 'client_approved');
+  const s = productionScript(ctx, projectId);
   if (!s) throw new GateError('אין תסריט מאושר');
   return s.content.scenes.map((x) => x.narration.trim()).filter(Boolean).join('\n');
 }
 
-/** שמירת אודיו שהתקבל ישירות (ElevenLabs) לקובץ */
-async function saveBytes(ctx: Ctx, m: Media, data: Buffer, ext: string, mime: string) {
-  const file = path.join(mediaDir(ctx, m.projectId), `${m.kind}-${m.id}.${ext}`);
-  fs.writeFileSync(file, data);
-  return { file, mime, size: data.length, durationSec: await ffprobeDuration(file) };
+/** הקובץ של הספק (קריינות / מוזיקה): נשמר לפני כל דבר אחר, ומשמש בכל הרצה חוזרת של אותו פריט */
+const providerFile = (ctx: Ctx, m: Pick<Media, 'id' | 'projectId'>) => path.join(mediaDir(ctx, m.projectId), `${m.id}.provider.mp3`);
+
+/** כמו mustMedia, אבל פריט שנכשל אחרי ששולם עליו (הקובץ כבר אצלנו) מסתיים בלי תשלום נוסף */
+function mustAudio(ctx: Ctx, job: Job): Media {
+  const m = getMedia(ctx.db, String(job.payload.mediaId ?? ''));
+  if (m?.status === 'failed' && !m.assetId && paidFileReady(providerFile(ctx, m))) {
+    ctx.db.prepare("UPDATE media SET status = 'generating', error = NULL, updated_at = ? WHERE id = ? AND status = 'failed'").run(ctx.now().toISOString(), m.id);
+  }
+  return mustMedia(ctx, job);
+}
+
+const setParams = (ctx: Ctx, id: string, patch: Record<string, unknown>) =>
+  ctx.db.prepare('UPDATE media SET params = json_patch(params, ?), updated_at = ? WHERE id = ?').run(json(patch), ctx.now().toISOString(), id);
+
+/** קריאה לספק פעם אחת לפריט; params.providerSavedAt נרשם ברגע שהקובץ בדיסק */
+async function paidAudio(ctx: Ctx, m: Media, what: string, call: () => Promise<Buffer>) {
+  const r = await payOnce(providerFile(ctx, m), what, call, () => {
+    if (!getMedia(ctx.db, m.id)?.params.providerSavedAt) setParams(ctx, m.id, { providerSavedAt: ctx.now().toISOString() });
+  });
+  return { file: r.file, filename: `${m.kind}-${m.id}.mp3`, mime: 'audio/mpeg', size: r.size, durationSec: await ffprobeDuration(r.file) };
+}
+
+function elevenVoice(ctx: Ctx) {
+  const v = ctx.providers.voice;
+  if (!v?.isConfigured()) throw new GateError('ElevenLabs לא מחובר — הדבק מפתח ב"מפתחות" בסרגל העליון.');
+  return v;
+}
+
+/** מה נשלח ל-TTS: נקבע פעם אחת לטייק ונשמר לפני ששולחים, כדי שהרצה חוזרת והבדיקה יעבדו מול אותו טקסט */
+function spokenFor(ctx: Ctx, m: Media, text: string): string {
+  if (typeof m.params.spokenText === 'string' && m.params.spokenText) return m.params.spokenText;
+  const spokenText = speechText(ctx, m.projectId, text, (Array.isArray(m.params.respell) ? m.params.respell : []) as Array<{ word: string; say: string }>);
+  setParams(ctx, m.id, { spokenText });
+  return spokenText;
 }
 
 const voiceoverGenerate: JobHandler<MediaOut> = {
   async run(ctx, job) {
-    const m = mustMedia(ctx, job);
+    const m = mustAudio(ctx, job);
     const project = getProject(ctx.db, m.projectId)!;
     // טייק משלב הקריינות: הטקסט, הקול והמודל נקבעו ברגע הלחיצה (גם לפני אישור הלקוח)
     if (m.params.direct === 'elevenlabs') {
-      if (!ctx.providers.voice?.isConfigured()) throw new GateError('ElevenLabs לא מחובר — הדבק מפתח ב"מפתחות" בסרגל העליון.');
       const voiceId = String(m.params.voiceId ?? '');
       const model = String(m.params.ttsModel ?? '') || 'eleven_v3';
       if (!voiceId || !m.prompt) throw new GateError('חסר קול או טקסט לקריינות');
-      const data = await ctx.providers.voice.tts(m.prompt, voiceId, model);
-      const saved = await saveBytes(ctx, m, data, 'mp3', 'audio/mpeg');
-      return { mediaId: m.id, ...saved, credits: null, model: `ElevenLabs · ${model}`, prompt: m.prompt, extraParams: { voiceId, chars: m.prompt.length } };
+      const spoken = spokenFor(ctx, m, m.prompt);
+      const saved = await paidAudio(ctx, m, 'הקריינות', async () => elevenVoice(ctx).tts(spoken, voiceId, model));
+      return { mediaId: m.id, ...saved, credits: null, model: `ElevenLabs · ${model}`, prompt: m.prompt, extraParams: { voiceId, chars: spoken.length } };
     }
-    const text = approvedScriptText(ctx, m.projectId);
+    // הטקסט של פריט שכבר התחיל נשאר אותו טקסט גם אם התסריט התחלף בינתיים
+    const text = (typeof m.params.spokenText === 'string' && m.params.spokenText && m.prompt) || approvedScriptText(ctx, m.projectId);
     if (!text) throw new GateError('אין קריינות בתסריט המאושר');
+    const spoken = spokenFor(ctx, m, text);
+    if (text !== m.prompt) ctx.db.prepare('UPDATE media SET prompt = ? WHERE id = ?').run(text, m.id);
     if (project.settings.audioProvider === 'elevenlabs' && ctx.providers.voice) {
-      const { elevenVoiceId, elevenModel } = project.settings;
+      const elevenVoiceId = String(m.params.voiceId ?? '') || project.settings.elevenVoiceId;
+      const model = String(m.params.ttsModel ?? '') || project.settings.elevenModel || 'eleven_v3';
       if (!elevenVoiceId) throw new GateError('לא נבחר קול ElevenLabs בהגדרות הפרויקט');
-      const data = await ctx.providers.voice.tts(text, elevenVoiceId, elevenModel || 'eleven_v3');
-      const saved = await saveBytes(ctx, m, data, 'mp3', 'audio/mpeg');
-      return { mediaId: m.id, ...saved, credits: null, model: `ElevenLabs · ${elevenModel || 'eleven_v3'}`, prompt: text, extraParams: { voiceId: elevenVoiceId, chars: text.length } };
+      const voice = ctx.providers.voice;
+      const saved = await paidAudio(ctx, m, 'הקריינות', () => voice.tts(spoken, elevenVoiceId, model));
+      return { mediaId: m.id, ...saved, credits: null, model: `ElevenLabs · ${model}`, prompt: text, extraParams: { voiceId: elevenVoiceId, ttsModel: model, chars: spoken.length } };
     }
     const tts = ttsModelFor(project.brief.language);
     const voice = project.settings.voiceId;
-    let taskId = m.params.taskId as string | undefined;
+    const cur = getMedia(ctx.db, m.id)!;
+    let taskId = cur.params.taskId as string | undefined;
     if (!taskId) {
       const input =
         tts === TTS_V3
-          ? { dialogue: [{ text, voice }], stability: 0.5, language_code: 'he' }
-          : { text, voice, output_format: 'mp3_44100_128' };
+          ? { dialogue: [{ text: spoken, voice }], stability: 0.5, language_code: 'he' }
+          : { text: spoken, voice, output_format: 'mp3_44100_128' };
       taskId = await ctx.providers.media.createTask(tts.apiModel, input);
-      rememberTask(ctx, m, taskId, { voice, ttsModel: tts.apiModel });
+      rememberTask(ctx, cur, taskId, { voice, ttsModel: tts.apiModel });
     }
     const res = await ctx.providers.media.waitTask(taskId, heartbeat(ctx, job));
     const saved = await saveDownload(ctx, m, res.urls[0]);
     return {
       mediaId: m.id,
       ...saved,
-      credits: res.creditsConsumed ?? Math.ceil((text.length / 1000) * tts.creditsPer1000),
+      credits: res.creditsConsumed ?? Math.ceil((spoken.length / 1000) * tts.creditsPer1000),
       model: tts === TTS_V3 ? 'ElevenLabs v3' : 'ElevenLabs Multilingual v2',
       prompt: text,
     };
@@ -281,30 +320,19 @@ const voiceoverGenerate: JobHandler<MediaOut> = {
   onFinalFail: failMedia,
 };
 
-function musicPrompt(ctx: Ctx, projectId: string, feedback: string) {
-  const p = getProject(ctx.db, projectId)!;
-  const b = p.brief;
-  const parts = [
-    `Instrumental background music for a ${b.durationSec ?? 30}-second ${b.videoType || 'commercial'} video`,
-    b.tone && `tone: ${b.tone}`,
-    b.visualStyle && `visual style: ${b.visualStyle}`,
-    b.targetAudience && `audience: ${b.targetAudience}`,
-    'modern, clean mix, no vocals, suitable under voice-over',
-    feedback && `adjust: ${feedback}`,
-  ].filter(Boolean);
-  return parts.join('; ').slice(0, 480);
-}
-
 const musicGenerate: JobHandler<MediaOut> = {
   async run(ctx, job) {
-    const m = mustMedia(ctx, job);
+    const m = mustAudio(ctx, job);
     const project = getProject(ctx.db, m.projectId)!;
     let taskId = m.params.taskId as string | undefined;
     const prompt = m.prompt || musicPrompt(ctx, m.projectId, String(m.params.feedback ?? ''));
-    if (project.settings.audioProvider === 'elevenlabs' && ctx.providers.voice) {
-      const seconds = (project.brief.durationSec ?? 30) + 3;
-      const data = await ctx.providers.voice.music(prompt, seconds * 1000);
-      const saved = await saveBytes(ctx, m, data, 'mp3', 'audio/mpeg');
+    const direct = m.params.direct === 'elevenlabs';
+    if (direct || (project.settings.audioProvider === 'elevenlabs' && ctx.providers.voice)) {
+      // בלי כיוון מוזיקלי שנקבע לפרויקט — האורך כמו תמיד (אורך הסרטון + 3)
+      const seconds = Number(m.params.seconds) || (musicDirection(ctx, m.projectId) ? musicSeconds(ctx, m.projectId) : (project.brief.durationSec ?? 30) + 3);
+      ctx.db.prepare('UPDATE media SET prompt = ? WHERE id = ?').run(prompt, m.id);
+      setParams(ctx, m.id, { seconds });
+      const saved = await paidAudio(ctx, m, 'המוזיקה', async () => (direct ? elevenVoice(ctx) : ctx.providers.voice!).music(prompt, seconds * 1000));
       return { mediaId: m.id, ...saved, credits: null, model: 'ElevenLabs · Music', prompt };
     }
     if (!taskId) {
@@ -375,3 +403,4 @@ export const MEDIA_HANDLERS = {
 };
 
 export { ProviderError };
+export { requestMusic } from '../services/music.js';

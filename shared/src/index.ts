@@ -10,3 +10,7 @@ export * from './creative.js';
 export * from './usage.js';
 export * from './nudge.js';
 export * from './script-import.js';
+export * from './dna.js';
+export * from './autopilot.js';
+export * from './edl.js';
+export * from './edl-build.js';

@@ -14,6 +14,8 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly details?: string[],
+    /** שדות נוספים שהשרת צירף לשגיאה (למשל blockers / ack של הטייס) */
+    readonly data?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -36,7 +38,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   const data = text ? JSON.parse(text) : undefined;
-  if (!res.ok) throw new ApiError(data?.error ?? `שגיאה ${res.status}`, res.status, data?.details);
+  if (!res.ok) throw new ApiError(data?.error ?? `שגיאה ${res.status}`, res.status, data?.details, data && typeof data === 'object' ? data : undefined);
   return data as T;
 }
 

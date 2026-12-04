@@ -144,3 +144,8 @@ export const IMAGE_MODEL_OPTIONS = ['Nano Banana 2', 'Nano Banana Pro', 'Seedrea
 export const ANIMATION_MODEL_OPTIONS = ['Kling 3.0', 'Kling 4', 'Seedance 2.0', 'Seedance 2.0 Mini', 'Seedance 2.5', 'Seedance 2.5 Draft', CODE_MOTION_MODEL, 'ידני / אחר'];
 export const isCodeMotionShot = (s: { imageModel?: string; animationModel?: string }) =>
   [s.imageModel, s.animationModel].some((m) => /מושן גרפיק בקוד|code motion/i.test(m ?? ''));
+/** לא נוצר במודל: ידני, צילום אמיתי, חומר של הלקוח, תנועה בעריכה על סטיל, הקלטת מסך */
+const NOT_GENERATED = /ידני|\bmanual\b|חומר (גלם|מצולם)|צילום (אמיתי|של הלקוח|לקוח)|\b(client|live|stock|real) footage\b|\bfootage only\b|ken ?burns|edit[- ]only|רק בעריכה|הקלטת מסך|screen recording/i;
+/** האם התמונה / הקליפ של השוט נוצרים במודל. שוט שלא — לא נשלח להיגספילד ולא נספר בעלות */
+export const isGenerativeShot = (s: { imageModel?: string; animationModel?: string }, kind: 'frame' | 'clip') =>
+  !isCodeMotionShot(s) && !NOT_GENERATED.test((kind === 'frame' ? s.imageModel : s.animationModel) ?? '');

@@ -460,4 +460,211 @@ export const MIGRATIONS: string[] = [
     created_at TEXT NOT NULL
   );
   `,
+  /* v28 — ה-DNA הקריאטיבי: כללי שיקול הדעת של הבעלים (נטענים ב-API, אף פעם לא מהקוד), הראיות לכל כלל, ומסמכים (persona, סוגי סרטונים, הגייה) */ `
+  CREATE TABLE dna_rules (
+    id TEXT PRIMARY KEY,
+    stage TEXT NOT NULL,
+    area TEXT NOT NULL DEFAULT '',
+    scope TEXT NOT NULL DEFAULT 'studio',
+    strength TEXT NOT NULL DEFAULT 'prefer',
+    rule TEXT NOT NULL,
+    why TEXT NOT NULL DEFAULT '',
+    evidence TEXT NOT NULL DEFAULT '',
+    evidence_count INTEGER NOT NULL DEFAULT 1,
+    check_text TEXT NOT NULL DEFAULT '',
+    check_how TEXT NOT NULL DEFAULT 'text',
+    fix TEXT NOT NULL DEFAULT '',
+    origin TEXT NOT NULL DEFAULT 'review',
+    status TEXT NOT NULL DEFAULT 'active',
+    owner_edited INTEGER NOT NULL DEFAULT 0,
+    conflicts_with TEXT,
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_dna_rules_stage ON dna_rules(stage, status);
+  CREATE TABLE dna_docs (key TEXT PRIMARY KEY, content TEXT NOT NULL, updated_at TEXT NOT NULL);
+  CREATE TABLE dna_evidence (
+    id TEXT PRIMARY KEY,
+    rule_id TEXT NOT NULL REFERENCES dna_rules(id) ON DELETE CASCADE,
+    project_id TEXT,
+    feedback_id TEXT,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_dna_evidence_rule ON dna_evidence(rule_id);
+  ALTER TABLE feedback ADD COLUMN dna_seen INTEGER NOT NULL DEFAULT 0;
+  UPDATE feedback SET dna_seen = 1;
+  CREATE TABLE lessons_history (
+    id TEXT PRIMARY KEY,
+    at TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    old_count INTEGER NOT NULL,
+    new_count INTEGER NOT NULL,
+    old TEXT NOT NULL
+  );
+  `,
+  /* v29 — הטייס האוטומטי: שאלות מקדימות, הרצות, יומן, דוחות איכות, דופק של העובדים המקומיים והרצות עריכה */ `
+  CREATE TABLE preflight (
+    project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    answers TEXT NOT NULL DEFAULT '{}',
+    gaps TEXT NOT NULL DEFAULT '[]',
+    gaps_at TEXT,
+    policy TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE autopilot_runs (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,
+    step TEXT NOT NULL,
+    waiting_for TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT '',
+    policy TEXT NOT NULL,
+    question TEXT,
+    state TEXT NOT NULL DEFAULT '{}',
+    spent_credits REAL NOT NULL DEFAULT 0,
+    waiting_since TEXT,
+    next_tick_at TEXT,
+    started_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    finished_at TEXT
+  );
+  CREATE INDEX idx_autopilot_runs_project ON autopilot_runs(project_id, started_at);
+  CREATE UNIQUE INDEX uq_autopilot_active ON autopilot_runs(project_id) WHERE status IN ('running','waiting','paused');
+  CREATE TABLE autopilot_log (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES autopilot_runs(id) ON DELETE CASCADE,
+    at TEXT NOT NULL,
+    step TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    message TEXT NOT NULL,
+    action_key TEXT,
+    data TEXT
+  );
+  CREATE INDEX idx_autopilot_log_run ON autopilot_log(run_id, at);
+  CREATE UNIQUE INDEX uq_autopilot_action ON autopilot_log(run_id, action_key) WHERE action_key IS NOT NULL;
+  CREATE TABLE autopilot_decisions (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES autopilot_runs(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    gate TEXT NOT NULL,
+    type TEXT NOT NULL,
+    options TEXT NOT NULL DEFAULT '[]',
+    recommended TEXT NOT NULL DEFAULT '',
+    why TEXT NOT NULL DEFAULT '',
+    chosen TEXT NOT NULL DEFAULT '',
+    by_whom TEXT NOT NULL DEFAULT '',
+    chips TEXT NOT NULL DEFAULT '[]',
+    note TEXT NOT NULL DEFAULT '',
+    agreed INTEGER,
+    critical INTEGER NOT NULL DEFAULT 0,
+    asked_at TEXT NOT NULL,
+    answered_at TEXT
+  );
+  CREATE INDEX idx_autopilot_decisions_gate ON autopilot_decisions(gate, asked_at);
+  CREATE INDEX idx_autopilot_decisions_run ON autopilot_decisions(run_id, asked_at);
+  CREATE TABLE quality_reports (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    subject TEXT NOT NULL,
+    subject_id TEXT NOT NULL DEFAULT '',
+    round INTEGER NOT NULL DEFAULT 1,
+    passed INTEGER NOT NULL DEFAULT 0,
+    verdict TEXT NOT NULL DEFAULT 'fail',
+    artifact TEXT NOT NULL DEFAULT '',
+    rules_checked TEXT NOT NULL DEFAULT '[]',
+    score REAL,
+    issues TEXT NOT NULL DEFAULT '[]',
+    summary TEXT NOT NULL DEFAULT '',
+    by_whom TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_quality_reports_subject ON quality_reports(project_id, subject, created_at);
+  CREATE TABLE worker_beats (name TEXT PRIMARY KEY, at TEXT NOT NULL, info TEXT NOT NULL DEFAULT '');
+  ALTER TABLE agent_tasks ADD COLUMN data TEXT;
+  ALTER TABLE agent_tasks ADD COLUMN requested_by TEXT NOT NULL DEFAULT '';
+  ALTER TABLE agent_tasks ADD COLUMN input TEXT;
+  ALTER TABLE agent_tasks ADD COLUMN beat_at TEXT;
+  ALTER TABLE agent_tasks ADD COLUMN requeued INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE agent_tasks ADD COLUMN autopilot_run TEXT;
+  ALTER TABLE hf_runs ADD COLUMN requested_by TEXT NOT NULL DEFAULT '';
+  ALTER TABLE hf_runs ADD COLUMN autopilot_run TEXT;
+  ALTER TABLE hf_runs ADD COLUMN beat_at TEXT;
+  ALTER TABLE hf_runs ADD COLUMN requeued INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE hf_run_items (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES hf_runs(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL,
+    shot_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    variant INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'queued',
+    provider_job_id TEXT,
+    result_url TEXT,
+    media_id TEXT,
+    est_credits REAL NOT NULL DEFAULT 0,
+    credits REAL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    error TEXT NOT NULL DEFAULT '',
+    submitted_at TEXT,
+    updated_at TEXT NOT NULL,
+    UNIQUE(run_id, shot_id, variant)
+  );
+  CREATE INDEX idx_hf_run_items_project ON hf_run_items(project_id, status);
+  ALTER TABLE media ADD COLUMN source_key TEXT;
+  CREATE UNIQUE INDEX uq_media_source_key ON media(project_id, kind, source_key) WHERE source_key IS NOT NULL;
+  CREATE TABLE edit_runs (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,
+    round INTEGER NOT NULL DEFAULT 1,
+    edl TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    log TEXT NOT NULL DEFAULT '',
+    report TEXT,
+    media_id TEXT,
+    error TEXT NOT NULL DEFAULT '',
+    edl_hash TEXT NOT NULL DEFAULT '',
+    worker TEXT NOT NULL DEFAULT '',
+    requeued INTEGER NOT NULL DEFAULT 0,
+    autopilot_run TEXT,
+    requested_by TEXT NOT NULL DEFAULT '',
+    requested_at TEXT NOT NULL,
+    started_at TEXT,
+    beat_at TEXT,
+    finished_at TEXT
+  );
+  CREATE INDEX idx_edit_runs_status ON edit_runs(status, requested_at);
+  CREATE TABLE sound_effects (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    label TEXT NOT NULL DEFAULT '',
+    prompt TEXT NOT NULL,
+    seconds REAL NOT NULL DEFAULT 2,
+    status TEXT NOT NULL DEFAULT 'queued',
+    asset_id TEXT,
+    shot_id TEXT,
+    offset_sec REAL NOT NULL DEFAULT 0,
+    error TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_sound_effects_project ON sound_effects(project_id, created_at);
+  CREATE TABLE action_log (
+    id TEXT PRIMARY KEY,
+    at TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    method TEXT NOT NULL,
+    route TEXT NOT NULL,
+    project_id TEXT,
+    ref TEXT NOT NULL DEFAULT '',
+    status INTEGER NOT NULL
+  );
+  CREATE INDEX idx_action_log_at ON action_log(at);
+  CREATE INDEX idx_action_log_project ON action_log(project_id, at);
+  `,
+  /* v30 — "מחכה לך" לפי סשן: התראה נסגרת לבד כשאוהד עונה באותו סשן */ `
+  ALTER TABLE notifications ADD COLUMN session TEXT;
+  `,
 ];

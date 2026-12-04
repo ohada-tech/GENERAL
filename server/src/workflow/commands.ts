@@ -24,6 +24,7 @@ import {
 } from '@apos/shared';
 import { z } from 'zod';
 import { clientScope, recordFeedback } from '../services/learning.js';
+import { renameDnaClient } from '../services/dna-store.js';
 import { GateError, NotFoundError, type Ctx } from '../context.js';
 import { json, tx, uid } from '../db/db.js';
 import {
@@ -107,6 +108,7 @@ export function updateProject(
       if (!others) {
         ctx.db.prepare('UPDATE lessons SET scope = ? WHERE scope = ?').run(clientScope(clientName), clientScope(p.clientName));
         ctx.db.prepare('UPDATE feedback SET client = ? WHERE client = ?').run(clientName, p.clientName);
+        renameDnaClient(ctx, p.clientName, clientName);
       }
     }
     const changed = Object.keys(input.settings ?? {});
@@ -135,6 +137,9 @@ export function setPipelineState(ctx: Ctx, id: string, action: 'pause' | 'resume
         )
         .run(ts(ctx), id);
       cancelled = Number(res.changes);
+      // גם מה שמחכה לעובדים במחשב או רץ בהם: בלי זה "עצור" לא היה עוצר הוצאת קרדיטים
+      for (const t of ['hf_runs', 'agent_tasks', 'edit_runs'])
+        cancelled += Number(ctx.db.prepare(`UPDATE ${t} SET status = 'cancelled', finished_at = ? WHERE project_id = ? AND status IN ('queued','running')`).run(ts(ctx), id).changes);
     }
     const label = { pause: 'הושהה', resume: 'הופעל מחדש', stop: 'נעצר' }[action];
     emit(ctx, {

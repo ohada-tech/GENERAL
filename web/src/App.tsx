@@ -13,6 +13,7 @@ import { Loading, Tag } from './components/ui';
 import { api, isCloud, useApi } from './lib/api';
 import { Dashboard } from './pages/Dashboard';
 import { LessonsPage } from './pages/LessonsPage';
+import { DnaPage } from './pages/DnaPage';
 import { InstallApp } from './components/InstallApp';
 import { DevChat } from './components/DevChat';
 import { ProjectPage } from './pages/ProjectPage';
@@ -71,6 +72,9 @@ function Shell({ canLogout }: { canLogout: boolean }) {
           <Link to="/learning" className="btn-link small" title="ספר הידע והכללים שהמערכת למדה">
             <Icon n="brain" holo /> המוח
           </Link>
+          <Link to="/dna" className="btn-link small" title="ה-DNA הקריאטיבי: הכללים שהטייס כותב ובודק לפיהם">
+            <Icon n="star" /> ה-DNA
+          </Link>
           <TimerWidget />
           {health.error ? (
             <Tag tone="danger">השרת לא זמין</Tag>
@@ -101,6 +105,7 @@ function Shell({ canLogout }: { canLogout: boolean }) {
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/learning" element={<LessonsPage />} />
+          <Route path="/dna" element={<DnaPage />} />
           <Route path="/whats-new" element={<WhatsNew />} />
           <Route path="/projects/:id" element={<ProjectPage health={health.data} />} />
           <Route path="/projects/:id/:tab" element={<ProjectPage health={health.data} />} />

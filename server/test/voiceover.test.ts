@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildApp } from '../src/app.js';
 import { getProject, listMedia, listScripts } from '../src/db/repo.js';
 import { drain } from '../src/jobs/worker.js';
 import * as cmd from '../src/workflow/commands.js';
@@ -61,5 +62,30 @@ describe('Voiceover stage (ElevenLabs)', () => {
       [1, 'rejected'],
     ]);
     expect(calls[1].voiceId).toBe('voice-abc');
+  });
+
+  it('passes the per-take respelling from the API to the TTS text only', async () => {
+    const ctx = makeCtx();
+    const calls = withVoice(ctx);
+    const p = projectWithBrief(ctx);
+    cmd.completeBrief(ctx, p.id);
+    await drain(ctx);
+    const text = vo.voiceoverOverview(ctx, p.id).narration!.text;
+    const word = text.split(/\s+/).find((w) => /^[\p{L}]{3,}$/u.test(w))!;
+    expect(word).toBeTruthy();
+    const app = await buildApp(ctx);
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/projects/${p.id}/voiceover/generate`,
+      payload: { voiceId: 'v1', respell: [{ word, say: 'מילהחלופית' }, { bogus: true }] },
+    });
+    expect(res.statusCode).toBe(201);
+    const m = res.json() as { id: string; prompt: string; params: { respell: Array<{ word: string; say: string }>; spokenText: string } };
+    expect(m.params.respell).toEqual([{ word, say: 'מילהחלופית' }]);
+    expect(m.params.spokenText).toContain('מילהחלופית');
+    expect(m.prompt).toBe(text);
+    await drain(ctx);
+    expect(calls[0].text).toContain('מילהחלופית');
+    await app.close();
   });
 });

@@ -7,7 +7,7 @@ import type { Ctx } from '../context.js';
 
 export interface RunningItem {
   id: string;
-  kind: 'job' | 'agent' | 'hf';
+  kind: 'job' | 'agent' | 'hf' | 'edit';
   projectId: string;
   projectName: string;
   label: string;
@@ -24,6 +24,12 @@ const JOB_LABEL: Record<string, [string, string]> = {
   'storyboard.generate': ['Claude בונה סטורי בורד', 'storyboard'],
   'shot.revise': ['Claude מתקן שוט', 'storyboard'],
   'feedback.review': ['ChatGPT עובר על הערות הלקוח', 'script'],
+  'concept.propose': ['ChatGPT מציע רעיונות', 'autopilot'],
+  'preflight.gaps': ['בודק מה חסר באפיון', 'autopilot'],
+  'storyboard.qa': ['בדיקת הסטורי בורד', 'storyboard'],
+  'script.qa': ['ChatGPT בודק את התסריט', 'script'],
+  'voice.qa': ['בדיקת הקריינות', 'voiceover'],
+  'sfx.generate': ['יצירת אפקטים', 'production'],
 };
 
 export function runningNow(ctx: Ctx): RunningItem[] {
@@ -53,6 +59,12 @@ export function runningNow(ctx: Ctx): RunningItem[] {
   for (const r of runs) {
     const what = r.stage === 'images' ? 'תמונות' : 'הנפשה';
     out.push({ id: r.id, kind: 'hf', projectId: r.project_id, projectName: name(r.project_id), label: `היגספילד בקרדיטים · ${what} ${r.done}/${r.total} (${r.credits} קרדיטים)`, status: r.status === 'running' ? 'running' : 'queued', since: r.requested_at, cancel: null, tab: r.stage === 'images' ? 'storyboard' : 'production' });
+  }
+  const edits = ctx.db
+    .prepare("SELECT id, project_id, status, round, requested_at, started_at FROM edit_runs WHERE status IN ('queued','running') ORDER BY requested_at")
+    .all() as { id: string; project_id: string; status: string; round: number; requested_at: string; started_at: string | null }[];
+  for (const e of edits) {
+    out.push({ id: e.id, kind: 'edit', projectId: e.project_id, projectName: name(e.project_id), label: `עריכה ורינדור${e.round > 1 ? ` · סבב ${e.round}` : ''}`, status: e.status === 'running' ? 'running' : 'queued', since: e.started_at ?? e.requested_at, cancel: `/api/edit/${e.id}/cancel`, tab: 'production' });
   }
   return out.sort((a, b) => (a.status === b.status ? a.since.localeCompare(b.since) : a.status === 'running' ? -1 : 1));
 }

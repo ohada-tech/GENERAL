@@ -9,7 +9,17 @@ export interface Ctx {
   providers: Providers;
   /** ניתן לדרוס בבדיקות */
   now: () => Date;
+  /** הפעולה נעשית ע"י הטייס האוטומטי (לא ע"י אוהד) — הערות שלו לא נרשמות כטעם של הבעלים */
+  auto?: boolean;
+  /** מזהה הרצת הטייס שבשמה נעשית הפעולה (לייחוס הוצאות ומשימות) */
+  autoRun?: string;
 }
+
+/** השם שמופיע ביומן ובאישורים כשהטייס האוטומטי פועל */
+export const AUTOPILOT_ACTOR = 'טייס אוטומטי';
+
+/** אותו הקשר, אבל הפעולות נרשמות על שם הטייס ולא על שם הבעלים */
+export const autoCtx = (ctx: Ctx, runId?: string): Ctx => ({ ...ctx, auto: true, autoRun: runId, config: { ...ctx.config, ownerName: AUTOPILOT_ACTOR } });
 
 /** שגיאה עסקית: פעולה לא מותרת במצב הנוכחי (נקודת אישור, סטטוס וכד'). */
 export class GateError extends Error {

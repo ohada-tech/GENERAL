@@ -15,6 +15,11 @@ import { closeOldAttention, needsOwner, resolveAttention } from '../services/att
 import { sendMorningBrief } from '../services/morning.js';
 import { requeueStuckHfRuns } from '../services/hf-runs.js';
 import { retryDeferredShotImages } from '../services/actions.js';
+import { autopilotTick } from '../services/autopilot/engine.js';
+import { requeueStuckAgentTasks } from '../services/agent-tasks.js';
+import { requeueStuckEdits } from '../services/edit-plan.js';
+import { dnaLearnSweep } from '../services/dna-learn.js';
+import { pruneActionLog } from '../services/action-log.js';
 
 const WORKER = 'worker';
 /** כמה זמן משימה מחכה לגשר של ChatGPT לפני שהיא נכשלת */
@@ -23,7 +28,7 @@ const BRIDGE_WAIT_MS = 24 * 3600_000;
  * תיקון עצמי: משימת כתיבה שנפלה על תקלה רגעית (Chrome / גשר / פריסה באמצע) חוזרת לתור לבד במקום להישאר "נכשלה".
  * רק טקסט — לא תמונות, וידאו או קריינות, שם הרצה כפולה עולה כסף. מספר מוגבל: תקלה קבועה עדיין מגיעה לאוהד.
  */
-const HEAL_TYPES = new Set<JobType>(['script.generate', 'script.revise', 'storyboard.generate', 'shot.revise', 'feedback.review', 'lessons.distill']);
+const HEAL_TYPES = new Set<JobType>(['script.generate', 'script.revise', 'storyboard.generate', 'shot.revise', 'feedback.review', 'lessons.distill', 'dna.learn', 'concept.propose', 'preflight.gaps', 'storyboard.qa', 'script.calibrate', 'script.qa']);
 const HEAL_CODES = new Set(['bridge_timeout', 'bridge_error', 'restart']);
 const MAX_HEALS = 3;
 const HEAL_DELAY_MS = 15 * 60_000;
@@ -268,12 +273,27 @@ export interface WorkerHandle {
   stop(): Promise<void>;
 }
 
+/**
+ * תחזוקה של מה שרץ אצל העובדים המקומיים: משימת Claude או רינדור שהעובד הפסיק לדווח עליהם חוזרים לתור פעם אחת
+ * (בלי לשלם פעמיים) ואז מדווחים כתקלה — גם כשאף עובד לא פונה לשרת (העובד נפל ולא קם). רץ מהלולאה פעם בדקה.
+ */
+export function sweepLocalWork(ctx: Ctx) {
+  for (const [name, run] of [['agent', requeueStuckAgentTasks], ['edit', requeueStuckEdits], ['dna', dnaLearnSweep], ['action-log', pruneActionLog]] as const) {
+    try {
+      run(ctx);
+    } catch (err) {
+      console.error(`[worker] ${name}`, err);
+    }
+  }
+}
+
 /** לולאת Worker בתהליך השרת. */
 export function startWorker(ctx: Ctx, isCompleted: (projectId: string) => boolean): WorkerHandle {
   recoverStuckJobs(ctx, { all: true });
   let stopped = false;
   let running: Promise<void> = Promise.resolve();
   let lastMaintenance = 0;
+  let lastPilot = 0;
 
   // כמה משימות במקביל (יצירת תמונות/וידאו לכמה שוטים בבת אחת)
   const inFlight = new Set<Promise<void>>();
@@ -286,6 +306,7 @@ export function startWorker(ctx: Ctx, isCompleted: (projectId: string) => boolea
           // אוהד: חסמי "אין התקדמות מאז…" הוסרו — לא מזהים פרויקטים "תקועים" אוטומטית
           checkForgottenTimer(ctx);
           requeueStuckHfRuns(ctx);
+          sweepLocalWork(ctx);
           try {
             closeOldAttention(ctx);
             sendMorningBrief(ctx);
@@ -297,6 +318,15 @@ export function startWorker(ctx: Ctx, isCompleted: (projectId: string) => boolea
             retryDeferredShotImages(ctx);
           } catch (err) {
             console.error('[worker] deferred shot images', err);
+          }
+        }
+        // הטייס האוטומטי: צעד אחד לכל פרויקט בכל סיבוב — כל העבודה עצמה רצה בתור המשימות ובעובדים
+        if (Date.now() - lastPilot > 15_000) {
+          lastPilot = Date.now();
+          try {
+            autopilotTick(ctx);
+          } catch (err) {
+            console.error('[worker] autopilot', err);
           }
         }
         let claimed = false;

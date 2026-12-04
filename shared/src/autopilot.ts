@@ -1,0 +1,374 @@
+/**
+ * הטייס האוטומטי: מאפיון לסרטון גמור. כאן רק הטיפוסים, התוויות והגבולות המשותפים לשרת ולממשק.
+ * השלבים נגזרים ממצב הפרויקט בפועל — הטייס לא מחזיק "אמת" משלו.
+ */
+import { z } from 'zod';
+import type { Brief } from './brief.js';
+
+export const AUTOPILOT_STEPS = ['brief', 'concept', 'script', 'voice', 'storyboard', 'look', 'images', 'animation', 'motion', 'sound', 'edit', 'qa', 'review'] as const;
+export type AutopilotStep = (typeof AUTOPILOT_STEPS)[number];
+export const AUTOPILOT_STEP_LABELS: Record<AutopilotStep, string> = {
+  brief: 'אפיון',
+  concept: 'רעיון',
+  script: 'תסריט',
+  voice: 'קריינות',
+  storyboard: 'סטורי בורד',
+  look: 'דמויות ולוק',
+  images: 'תמונות',
+  animation: 'הנפשה',
+  motion: 'מושן גרפיק',
+  sound: 'מוזיקה וסאונד',
+  edit: 'עריכה',
+  qa: 'בדיקה סופית',
+  review: 'אצלך לאישור',
+};
+
+/** נקודות שבהן הטייס עוצר ושואל — לפי רמת האמון שנבחרה מראש */
+export const AUTOPILOT_STOPS = {
+  concept: 'בחירת הרעיון',
+  script: 'אישור התסריט',
+  voice: 'אישור הקריינות',
+  storyboard: 'אישור הסטורי בורד',
+  look: 'אישור הדמויות והלוק',
+  images: 'אישור התמונות לפני הנפשה',
+  final: 'אישור הסרטון לפני שהוא יוצא ללקוח',
+} as const;
+export type AutopilotStop = keyof typeof AUTOPILOT_STOPS;
+
+export const TRUST_LEVELS = [1, 2, 3] as const;
+export type TrustLevel = (typeof TRUST_LEVELS)[number];
+export const TRUST_LABELS: Record<TrustLevel, { label: string; what: string }> = {
+  1: { label: 'ליווי צמוד', what: 'עוצר בכל צומת יצירתי ומחכה לאישור שלך' },
+  2: { label: '3 תחנות', what: 'עוצר בתסריט, בתמונות לפני ההנפשה ובסרטון הסופי' },
+  3: { label: 'עד הסוף', what: 'רץ לבד בתוך התקרה ועוצר רק בסרטון הסופי או בהחלטה שאין לה תשובה' },
+};
+export const TRUST_STOPS: Record<TrustLevel, AutopilotStop[]> = {
+  1: ['concept', 'script', 'voice', 'storyboard', 'look', 'images', 'final'],
+  2: ['script', 'images', 'final'],
+  3: ['final'],
+};
+/** תחנות שאף פעם לא ממשיכים מהן לבד אחרי שעה בלי תשובה */
+export const PROTECTED_STOPS: readonly AutopilotStop[] = ['images', 'final'];
+/** שוט יחיד שעולה יותר מזה (קרדיטים) תמיד עוצר ושואל — גם כשהתקרה גבוהה */
+export const CREDIT_USD = 0.04;
+
+/** מדיניות ההפקה: מה שאוהד קבע בשאלות המקדימות. ברירות המחדל שמרניות — שום הוצאה בלי תקרה שהוא כתב */
+export const autopilotPolicySchema = z.object({
+  trust: z.union([z.literal(1), z.literal(2), z.literal(3)]).default(2),
+  /** unlimited = חינם ואיטי בדפדפן; credits = CLI בקרדיטים, רק עד התקרה */
+  route: z.enum(['unlimited', 'credits']).default('unlimited'),
+  /** תקרת קרדיטים של היגספילד לכל ההפקה. 0 = לא מוציאים קרדיט */
+  capCredits: z.number().min(0).max(20_000).default(0),
+  /** ג'וב בודד שעולה יותר מזה תמיד עוצר ושואל */
+  maxJobCredits: z.number().min(0).max(2_000).default(100),
+  /** wait = מחכים שהלקוח יאשר את התסריט; skip = ממשיכים על אישור פנימי בלבד */
+  clientApproval: z.enum(['wait', 'skip']).default('wait'),
+  /** רף ה-QA של התסריט (מכויל מול תסריטים שאושרו), וכמה נמוך מותר לרדת בלי לשאול אחרי שנגמרו סבבי הכתיבה (0 = לא ממשיכים מתחת לרף) */
+  scriptMinQa: z.number().min(0).max(100).default(72),
+  scriptAcceptQa: z.number().min(0).max(100).default(0),
+  scriptRewrites: z.number().int().min(0).max(4).default(2),
+  storyboardRounds: z.number().int().min(0).max(4).default(2),
+  shotRetries: z.number().int().min(1).max(5).default(3),
+  voTakes: z.number().int().min(1).max(5).default(3),
+  finalFixRounds: z.number().int().min(0).max(4).default(2),
+  captions: z.enum(['auto', 'on', 'off']).default('auto'),
+  sfx: z.boolean().default(true),
+  music: z.enum(['auto', 'none']).default('auto'),
+  musicBrief: z.string().max(400).default(''),
+  grade: z.enum(['none', 'subtle']).default('subtle'),
+  /** שוטים במודלים שרק אוהד מריץ: ask = עוצרים ושואלים; replace = מחליפים במודל ברירת המחדל; allow = אישור מפורש להפקה הזאת */
+  ownerOnlyModels: z.enum(['ask', 'replace', 'allow']).default('ask'),
+  /** כמה דקות מחכים לתשובה לפני שממשיכים עם ההמלצה (0 = מחכים תמיד). לא חל על הוצאה, שליחה, התחברות, התחנה שלפני ההנפשה והסרטון הסופי */
+  answerTimeoutMin: z.number().int().min(0).max(1440).default(60),
+  /** בלי התראות בין 00:00 ל-08:00 — השאלה מחכה לבוקר */
+  quietHours: z.boolean().default(true),
+  /** קרדיטים ביום לכל היותר (0 = רק התקרה הכוללת) */
+  dailyCredits: z.number().min(0).max(20_000).default(0),
+  /** קול הקריינות (ElevenLabs voice id) ומודל; ריק = מהגדרות הפרויקט */
+  voiceId: z.string().max(80).default(''),
+  voiceModel: z.string().max(60).default(''),
+  /** זום בעריכה: ברירת מחדל — רק תנועת מצלמה שבתוך השוט */
+  editZoom: z.boolean().default(false),
+  /** יחסי תמונה נוספים מעבר ליחס הראשי (למשל 16:9, 4:5) */
+  versions: z.array(z.string().max(8)).max(4).default([]),
+  /** מי מאשר אצל הלקוח (לתצוגה בלבד; שום דבר לא נשלח) */
+  approver: z.string().max(120).default(''),
+});
+export type AutopilotPolicy = z.infer<typeof autopilotPolicySchema>;
+export const defaultPolicy = (): AutopilotPolicy => autopilotPolicySchema.parse({});
+export const policyStops = (p: Pick<AutopilotPolicy, 'trust'>): AutopilotStop[] => TRUST_STOPS[p.trust];
+
+export type AutopilotStatus = 'running' | 'waiting' | 'paused' | 'done' | 'stopped';
+export const AUTOPILOT_STATUS_LABELS: Record<AutopilotStatus, string> = {
+  running: 'עובד',
+  waiting: 'מחכה',
+  paused: 'מושהה',
+  done: 'הושלם',
+  stopped: 'נעצר',
+};
+/** למי / למה הטייס מחכה */
+export type AutopilotWait = '' | 'owner' | 'client' | 'job' | 'worker';
+
+/** gate = תחנת אישור · choice = בחירה · info = מידע חסר · payment = הוצאה · ops = תקלה טכנית שצריך אותך */
+export const QUESTION_TYPES = ['gate', 'choice', 'info', 'payment', 'ops'] as const;
+export type QuestionType = (typeof QUESTION_TYPES)[number];
+
+/** סיבות קצרות לבקשת תיקון — לחיצה במקום כתיבה, ומקור ללמידה */
+export const REASON_CHIPS = ['לא דומה', 'המוצר', 'טקסט', 'אנטומיה', 'גנרי', 'מצלמה', 'קצב', 'הגייה', 'לא מה שביקשתי'] as const;
+
+export interface AutopilotQuestion {
+  /** מזהה יציב של ההחלטה (למשל script:<id>) — תשובה אחת לכל החלטה */
+  key: string;
+  type: QuestionType;
+  step: AutopilotStep;
+  /** התחנה, אם זו תחנת אישור */
+  stop: AutopilotStop | null;
+  title: string;
+  text: string;
+  options: Array<{ id: string; label: string; primary?: boolean; danger?: boolean }>;
+  /** ההמלצה של המערכת (מזהה אפשרות) ולמה — "מה אוהד היה עונה" */
+  recommended: string;
+  why: string;
+  /** מתי ממשיכים לבד עם ההמלצה; null = מחכים */
+  deadline: string | null;
+  /** כמה תעלה האפשרות המומלצת */
+  cost: { credits: number; usd: number } | null;
+  /** מותר לצרף הערה חופשית (נשלחת לסבב התיקון) */
+  allowNote: boolean;
+  chips: string[];
+  /** מה לראות לפני שעונים */
+  items: Array<{ label: string; link: string }>;
+  link: string;
+  /** השוטים שאפשר לכתוב לכל אחד מהם הערה ("לתקן" שנוגע לשוטים מסוימים) */
+  shots?: Array<{ shotId: string; number: number }>;
+}
+
+/** כל החלטה שנשאלה: מה המליצה המערכת, מה נבחר — מצב צל לכיול התחנות */
+export interface AutopilotDecision {
+  id: string;
+  runId: string;
+  projectId: string;
+  key: string;
+  gate: string;
+  type: QuestionType;
+  recommended: string;
+  why: string;
+  chosen: string;
+  /** owner = בממשק · operator = סשן שהעביר את התשובה של הבעלים · timeout = עבר הזמן והמשיך עם ההמלצה */
+  by: 'owner' | 'operator' | 'timeout' | '';
+  chips: string[];
+  note: string;
+  agreed: boolean | null;
+  critical: boolean;
+  askedAt: string;
+  answeredAt: string | null;
+}
+
+export type AutopilotStepStatus = 'done' | 'active' | 'waiting' | 'todo' | 'skipped';
+export interface AutopilotStepView {
+  key: AutopilotStep;
+  label: string;
+  status: AutopilotStepStatus;
+  detail: string;
+}
+
+export interface AutopilotLogEntry {
+  id: string;
+  at: string;
+  step: AutopilotStep;
+  kind: 'action' | 'qa' | 'fix' | 'wait' | 'owner' | 'done' | 'error' | 'info';
+  message: string;
+  data?: Record<string, unknown> | null;
+}
+
+export interface WorkerBeat {
+  name: string;
+  at: string;
+  online: boolean;
+  info: string;
+}
+
+export interface AutopilotRunView {
+  id: string;
+  projectId: string;
+  status: AutopilotStatus;
+  step: AutopilotStep;
+  waitingFor: AutopilotWait;
+  reason: string;
+  policy: AutopilotPolicy;
+  question: AutopilotQuestion | null;
+  steps: AutopilotStepView[];
+  spentCredits: number;
+  log: AutopilotLogEntry[];
+  workers: WorkerBeat[];
+  startedAt: string;
+  updatedAt: string;
+  finishedAt: string | null;
+}
+
+/* ---------- שאלות מקדימות ---------- */
+
+export type PreflightSource = 'brief' | 'policy' | 'dna' | 'ai';
+export const PREFLIGHT_STAGES = ['brief', 'production', 'creative', 'voice', 'visual', 'music', 'edit', 'gap'] as const;
+export type PreflightStage = (typeof PREFLIGHT_STAGES)[number];
+export const PREFLIGHT_STAGE_LABELS: Record<PreflightStage, string> = {
+  brief: 'מה חסר באפיון',
+  production: 'איך להפיק',
+  creative: 'רעיון וטון',
+  voice: 'קריינות',
+  visual: 'דמויות, מוצר ולוק',
+  music: 'מוזיקה',
+  edit: 'עריכה וסיום',
+  gap: 'שאלות שעלו מהאפיון',
+};
+
+export interface PreflightQuestion {
+  id: string;
+  stage: PreflightStage;
+  q: string;
+  why: string;
+  format: 'text' | 'choice' | 'multi' | 'number' | 'bool' | 'voice' | 'link';
+  options: Array<{ id: string; label: string }>;
+  /** מה יקרה אם לא עונים, ומאיפה ברירת המחדל (למשל "כמו בסרטון הקודם של הלקוח") */
+  default: string;
+  defaultFrom: string;
+  answer: string;
+  /** שאלת חובה: בלי תשובה (או ברירת מחדל) לא יוצאים להפקה */
+  required: boolean;
+  source: PreflightSource;
+  /** התשובה נכתבת לשדה באפיון */
+  field?: keyof Brief;
+  /** התשובה נכתבת למדיניות ההפקה */
+  policyKey?: keyof AutopilotPolicy;
+}
+
+export interface AutopilotPlanStep {
+  key: AutopilotStep;
+  label: string;
+  what: string;
+  credits: number;
+  stop: boolean;
+  needsPc: boolean;
+  minutes: number;
+}
+export interface AutopilotPlan {
+  steps: AutopilotPlanStep[];
+  shots: number;
+  credits: number;
+  usd: number;
+  capCredits: number;
+  overCap: boolean;
+  minutes: number;
+  warnings: string[];
+  /** בלי לפתור אותם אי אפשר להתחיל */
+  blockers: string[];
+}
+
+export interface PreflightView {
+  projectId: string;
+  questions: PreflightQuestion[];
+  policy: AutopilotPolicy;
+  requiredLeft: number;
+  answered: number;
+  gapsAt: string | null;
+  gapsRunning: boolean;
+  plan: AutopilotPlan;
+  ready: boolean;
+}
+
+/* ---------- דוחות איכות ---------- */
+
+export const QUALITY_SUBJECTS = ['script', 'voice', 'storyboard', 'images', 'animation', 'final'] as const;
+export type QualitySubject = (typeof QUALITY_SUBJECTS)[number];
+export interface QualityIssue {
+  shotId?: string | null;
+  shotNumber?: number | null;
+  ruleId?: string;
+  severity: 'fail' | 'warn';
+  issue: string;
+  fix: string;
+  source: 'code' | 'llm' | 'vision' | 'audio';
+  atSec?: number | null;
+  /** מי מתקן: עריכה, שוט, קריינות או מוזיקה */
+  level?: 'edit' | 'shot' | 'voice' | 'music' | 'script';
+  mediaId?: string | null;
+}
+export type QualityVerdict = 'pass' | 'fail' | 'unsure';
+export interface QualityReport {
+  id: string;
+  projectId: string;
+  subject: QualitySubject;
+  subjectId: string;
+  round: number;
+  passed: boolean;
+  /** unsure = לא נבדק עד הסוף / סתירה בין בודקים: לעולם לא נחשב עובר */
+  verdict: QualityVerdict;
+  /** טביעת אצבע של מה שנבדק — דוח ישן לא מאשר תוכן חדש */
+  artifact: string;
+  /** מזהי כללי ה-DNA שנבדקו */
+  rulesChecked: string[];
+  score: number | null;
+  issues: QualityIssue[];
+  summary: string;
+  by: string;
+  createdAt: string;
+}
+
+/* ---------- מדדים ---------- */
+
+export interface AutonomyMetrics {
+  /** פעולות שאוהד עשה ידנית בפרויקט (אישורים, תיקונים, העלאות) */
+  interventions: number;
+  byKind: Array<{ kind: string; label: string; count: number }>;
+  /** הערות תיקון של אוהד / הלקוח */
+  corrections: number;
+  clientCorrections: number;
+  /** תיקונים שהמערכת עשתה לבד לפני שמישהו ביקש */
+  selfFixes: number;
+  /** שעות מהאפיון לתוצר הסופי (לוח שנה), ושעות עבודה מתועדות */
+  leadHours: number | null;
+  workHours: number;
+  credits: number;
+  usd: number;
+  firstPass: Array<{ area: string; label: string; total: number; firstPass: number }>;
+  qualityScore: number | null;
+  autopilot: { runs: number; waits: number; ownerQuestions: number } | null;
+  /** עצירות שחיכו לבעלים (כל הודעת "מחכה לך" ושאלה של הטייס), שעות חסומות, וכמה מהן בלילה */
+  stops: number;
+  blockedHours: number;
+  nightStops: number;
+  /** הערות שחוזרות על כלל שכבר היה ידוע — מה שהבדיקות היו אמורות לתפוס */
+  repeatCorrections: number;
+  /** מצב צל: כמה פעמים ההמלצה של המערכת הייתה מה שאוהד בחר */
+  gates: GateAgreement[];
+  trend: Array<{ week: string; interventions: number; corrections: number; stops: number; delivered: number }>;
+  /** מי פעל: אוהד בדפדפן, סשן עם מפתח מפעיל, או לא ידוע (נרשם בשם הבעלים לפני שהיה יומן פעולות) */
+  by?: { interventions: AutonomyWhoCount; corrections: AutonomyWhoCount };
+}
+
+export interface AutonomyWhoCount {
+  owner: number;
+  operator: number;
+  unknown: number;
+}
+
+export interface GateAgreement {
+  gate: string;
+  label: string;
+  total: number;
+  agreed: number;
+  critical: number;
+  /** הסכמה ב-20 האחרונות (0–1); null = אין מספיק */
+  last20: number | null;
+  /** מותר להפוך את התחנה לאוטומטית: 90% הסכמה ב-20 האחרונות ובלי טעות קריטית */
+  canAutomate: boolean;
+}
+
+/** היעדים שלפיהם נמדדת כל גרסה של הטייס */
+export const AUTONOMY_TARGETS = {
+  stopsPerVideo: { base: 22, next: 10, goal: 5 },
+  ownerMessages: { base: 94, next: 50, goal: 20 },
+  firstPass: { base: 0.3, next: 0.6, goal: 0.9 },
+  repeatCorrections: { base: 62, next: 20, goal: 0 },
+  blockedHoursMonth: { base: 500, next: 150, goal: 40 },
+} as const;

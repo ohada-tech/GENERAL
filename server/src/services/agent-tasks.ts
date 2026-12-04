@@ -1,19 +1,42 @@
 /**
  * Claude כמנוע מאחורי הקלעים: כפתור במערכת יוצר משימה עם כל ההקשר, ועובד מקומי במחשב של אוהד
  * (~/.apos/agent-worker.cjs) מריץ אותה ב-Claude Code (מנוי Max, עם Chrome והסקילים שלו) ומחזיר תוצאה למסך.
- * סוגי משימות קבועים — ההוראות נבנות כאן, לא נכתבות בצ'אט.
+ * סוגי משימות קבועים — ההוראות נבנות ב-agent-prompts.ts, לא נכתבות בצ'אט.
+ *
+ * "הסתיים" של העובד הוא לא "נוצר": השרת סופר בעצמו מה באמת הגיע למערכת מאז שהמשימה התחילה (produced מול expected),
+ * והדוח של Claude (שורת RESULT_JSON בסוף התשובה) יכול רק להוריד את המספר. outcome נגזר מזה.
+ * חכירה: כל דיווח של העובד הוא סימן חיים (beat_at); 20 דקות שקט ← חוזרת לתור פעם אחת, ואז נכשלת.
  */
-import { VIDEO_MODELS, hfVideoRes, isFaceShot, isVideoRes, videoModel, videoModelForShot, videoResLabel, type VideoRes } from '@apos/shared';
+import { VIDEO_MODELS, hfVideoRes, isFaceShot, isVideoRes, videoModel, videoModelForShot, videoResLabel } from '@apos/shared';
 import type { Ctx } from '../context.js';
-import { GateError, NotFoundError } from '../context.js';
-import { uid } from '../db/db.js';
-import { currentStoryboard, getProject, listShots } from '../db/repo.js';
+import { AUTOPILOT_ACTOR, GateError, NotFoundError } from '../context.js';
+import { json, parse, tx, uid } from '../db/db.js';
+import { currentStoryboard, getMedia, getProject, listShots } from '../db/repo.js';
 import { emit } from '../workflow/events.js';
 import { externalRequests, latestMedia } from '../workflow/production.js';
+import {
+  AGENT_KINDS,
+  BLOCK_CODES,
+  KIND_STAGE,
+  STAGE_HE,
+  buildAgentPrompt,
+  parseAgentResult,
+  restartNote,
+  type AgentKind,
+  type AgentStage,
+  type AnimPlanItem,
+} from './agent-prompts.js';
+import { dnaChecks } from './dna.js';
+import { artifactOf, cleanIssue, saveQualityReport } from './quality.js';
+import { beat } from './worker-beats.js';
 
-export const AGENT_KINDS = ['hf_unlimited', 'qa'] as const;
-export type AgentKind = (typeof AGENT_KINDS)[number];
-export type AgentStage = 'images' | 'animation';
+export { AGENT_KINDS, type AgentKind, type AgentStage, type AnimPlanItem };
+
+export type AgentOutcome = 'active' | 'done' | 'partial' | 'blocked' | 'failed' | 'cancelled';
+export interface AgentBlock {
+  code: string;
+  detail: string;
+}
 
 export interface AgentTask {
   id: string;
@@ -28,6 +51,20 @@ export interface AgentTask {
   requestedAt: string;
   startedAt: string | null;
   finishedAt: string | null;
+  /** מי ביקש, ובשם איזו הרצת טייס (null = לחיצה) */
+  requestedBy: string;
+  autopilotRun: string | null;
+  /** הקלט של המשימה (mediaId, round, issues…) */
+  input: Record<string, unknown>;
+  /** RESULT_JSON של Claude ({} כשלא הגיע או שהיה פגום) */
+  data: Record<string, unknown>;
+  beatAt: string | null;
+  requeued: number;
+  /** כמה באמת הגיע למערכת מאז שהמשימה התחילה, מתוך כמה שביקשו (null = לא נספר בסוג הזה) */
+  produced: number | null;
+  expected: number | null;
+  blockedBy: AgentBlock[];
+  outcome: AgentOutcome;
 }
 
 type Row = {
@@ -47,38 +84,145 @@ type Row = {
   shot_ids?: string | null;
   preview?: number;
   note?: string;
+  data?: string | null;
+  requested_by?: string;
+  input?: string | null;
+  beat_at?: string | null;
+  requeued?: number;
+  autopilot_run?: string | null;
 };
-const map = (r: Row): AgentTask => ({
-  id: r.id,
-  projectId: r.project_id,
-  kind: r.kind,
-  stage: r.stage,
-  scope: r.scope,
-  title: r.title,
-  status: r.status,
-  log: r.log,
-  result: r.result,
-  requestedAt: r.requested_at,
-  startedAt: r.started_at,
-  finishedAt: r.finished_at,
-});
 
-const STAGE_HE: Record<AgentStage, string> = { images: 'תמונות', animation: 'הנפשה' };
+const ts = (ctx: Ctx) => ctx.now().toISOString();
+const rowOf = (ctx: Ctx, id: string) => ctx.db.prepare('SELECT * FROM agent_tasks WHERE id = ?').get(id) as Row | undefined;
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : null);
 
-function title(kind: AgentKind, stage: AgentStage, scope: 'pilot' | 'all') {
+/* ---------- כמה באמת נוצר ---------- */
+
+/** סוגים שהתוצאה שלהם היא הדוח עצמו: בלי RESULT_JSON תקין אין מה להמשיך ממנו */
+const NEEDS_DATA: Partial<Record<AgentKind, (d: Record<string, unknown>) => boolean>> = {
+  final_qa: (d) => typeof d.passed === 'boolean',
+  flight: (d) => Array.isArray(d.checks),
+  edit_fix: (d) => Array.isArray(d.changes) || Array.isArray(d.unfixable),
+  look: (d) => Array.isArray(d.characters) || Array.isArray(d.shotsCovered) || !!d.product,
+};
+
+const FLIGHT_CODE: Record<string, string> = { chrome: 'chrome_offline', higgsfield: 'not_logged_in', unlimited: 'no_unlimited', chatgpt: 'not_logged_in', disk: 'disk' };
+
+/** מה עצר את המשימה. בבדיקת המוכנות — גם בדיקה שנכשלה, אם Claude לא רשם אותה */
+function blocksOf(kind: AgentKind, data: Record<string, unknown>): AgentBlock[] {
+  const out = (Array.isArray(data.blockedBy) ? data.blockedBy : [])
+    .map(obj)
+    .map((b) => ({ code: (BLOCK_CODES as readonly string[]).includes(String(b.code)) ? String(b.code) : 'other', detail: String(b.detail ?? '').trim().slice(0, 300) }))
+    .slice(0, 10);
+  if (kind === 'flight' && !out.length)
+    for (const c of (Array.isArray(data.checks) ? data.checks : []).map(obj))
+      if (c.ok === false && c.id !== 'elevenlabs') out.push({ code: FLIGHT_CODE[String(c.id)] ?? 'other', detail: `${String(c.id ?? '')}: ${String(c.detail ?? '')}`.slice(0, 300) });
+  return out;
+}
+
+/** מה Claude אמר שעשה — יכול רק להוריד את הספירה של השרת */
+function said(kind: AgentKind, d: Record<string, unknown>): number | null {
+  if (kind === 'qa') {
+    const parts = [d.passed, d.failed, d.unsure].map(num).filter((n): n is number => n !== null);
+    if (parts.length) return parts.reduce((a, b) => a + b, 0);
+    return Array.isArray(d.judged) ? d.judged.length : null;
+  }
+  if (Array.isArray(d.produced)) return d.produced.length;
+  return num(d.produced);
+}
+
+/** מה השרת רואה במערכת מאז שהמשימה התחילה, על המטרות שנקבעו בבקשה */
+function serverCount(ctx: Ctx, r: Row, input: Record<string, unknown>): { produced: number | null; expected: number | null } {
+  const targets = Array.isArray(input._targets) ? (input._targets as unknown[]).map(String) : null;
+  const expected = num(input._expected);
+  if (!targets || expected === null) return { produced: null, expected: null };
+  if (!r.started_at) return { produced: 0, expected };
+  // מה שהגיע אחרי שהמשימה נסגרה הוא לא שלה
+  const since = r.started_at;
+  const until = r.finished_at ?? '9999';
+  if (r.kind === 'qa') {
+    const judged = targets.filter((id) => {
+      const m = ctx.db.prepare("SELECT json_extract(params, '$.qa.at') AS at FROM media WHERE id = ?").get(id) as { at: string | null } | undefined;
+      return !!m?.at && m.at >= since && m.at <= until;
+    });
+    return { produced: judged.length, expected };
+  }
+  const kind = r.kind === 'motion' || r.stage === 'animation' ? 'clip' : 'frame';
+  const per = Math.max(1, num(input._variants) ?? 1);
+  let produced = 0;
+  for (const shotId of targets) {
+    const n = ctx.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM media WHERE project_id = ? AND shot_id = ? AND kind = ? AND status != 'failed' AND created_at >= ? AND created_at <= ?
+           AND COALESCE(json_extract(params, '$.source'), '') != 'manual'`,
+      )
+      .get(r.project_id, shotId, kind, since, until) as { n: number };
+    produced += Math.min(per, Number(n.n));
+  }
+  return { produced, expected };
+}
+
+function map(ctx: Ctx, r: Row): AgentTask {
+  const input = obj(parse<unknown>(r.input ?? null, {}));
+  const data = obj(parse<unknown>(r.data ?? null, {}));
+  const finished = r.status === 'done' || r.status === 'failed';
+  const blockedBy = finished ? blocksOf(r.kind, data) : [];
+  const c = serverCount(ctx, r, input);
+  const claim = finished && r.data ? said(r.kind, data) : null;
+  const produced = c.produced === null ? null : claim === null ? c.produced : Math.min(c.produced, claim);
+  const expected = c.expected ?? (r.data ? num(data.expected) : null);
+  const valid = NEEDS_DATA[r.kind];
+  const outcome: AgentOutcome =
+    r.status === 'queued' || r.status === 'running'
+      ? 'active'
+      : r.status === 'cancelled'
+        ? 'cancelled'
+        : blockedBy.length
+          ? 'blocked'
+          : r.status === 'failed' || (valid && !valid(data))
+            ? 'failed'
+            : produced !== null && expected !== null && produced < expected
+              ? 'partial'
+              : 'done';
+  return {
+    id: r.id,
+    projectId: r.project_id,
+    kind: r.kind,
+    stage: r.stage,
+    scope: r.scope,
+    title: r.title,
+    status: r.status,
+    log: r.log,
+    result: r.result,
+    requestedAt: r.requested_at,
+    startedAt: r.started_at,
+    finishedAt: r.finished_at,
+    requestedBy: r.requested_by ?? '',
+    autopilotRun: r.autopilot_run ?? null,
+    input: Object.fromEntries(Object.entries(input).filter(([k]) => !k.startsWith('_'))),
+    data,
+    beatAt: r.beat_at ?? null,
+    requeued: r.requeued ?? 0,
+    produced,
+    expected,
+    blockedBy,
+    outcome,
+  };
+}
+
+/* ---------- בקשה ---------- */
+
+function title(kind: AgentKind, stage: AgentStage, scope: 'pilot' | 'all', input: Record<string, unknown>, count: number) {
   if (kind === 'qa') return `בדיקת איכות · ${STAGE_HE[stage]}`;
+  if (kind === 'look') return 'דמויות ולוק · רפרנסים מאושרים לשוטים';
+  if (kind === 'motion') return `מושן גרפיק בקוד · ${count === 1 ? 'שוט אחד' : `${count} שוטים`}${Array.isArray(input.redo) && input.redo.length ? ' · תיקון' : ''}`;
+  if (kind === 'final_qa') return `בדיקה סופית של הסרטון · סבב ${Number(input.round) || 1}`;
+  if (kind === 'edit_fix') return `תיקון עריכה לפי הבדיקה הסופית · סבב ${Number(input.round) || 1}`;
+  if (kind === 'flight') return 'בדיקת מוכנות · דפדפן, היגספילד ודיסק';
   return `היגספילד אנלימיטד · ${STAGE_HE[stage]} · ${scope === 'pilot' ? 'פיילוט (שוט אחד)' : 'כל השוטים'}`;
 }
 
-/** הנפשה מותאמת: אילו שוטים ובאיזה מודל — Ohad בחר בכפתור */
-export interface AnimPlanItem {
-  shotId: string;
-  shotNumber: number;
-  face: boolean;
-  model: string;
-  /** איכות ההנפשה שתרוץ בפועל במודל (720p / 1080p / 4k) */
-  resolution: VideoRes;
-}
 type Group = 'all' | 'faces' | 'others';
 const GROUP_HE: Record<Group, string> = { all: 'כל השוטים', faces: 'שוטי פנים', others: 'שוטים בלי פנים' };
 
@@ -116,109 +260,66 @@ function animationPlan(
 
 const modelName = (id: string) => videoModel(id).label.split(' · ')[0];
 
-/** התמונה הנוכחית של כל שוט שמתקנים — הבסיס לעריכה */
-function currentTakes(ctx: Ctx, projectId: string, shotIds: string[]) {
-  const { latest } = latestMedia(ctx, projectId);
-  const sb = currentStoryboard(ctx.db, projectId);
-  const nums = new Map((sb ? listShots(ctx.db, sb.id) : []).map((x) => [x.id, x.number]));
-  return shotIds
-    .map((id) => {
-      const m = latest.get(`frame:${id}`);
-      return m && m.status !== 'failed' && m.status !== 'generating' ? `shot ${nums.get(id) ?? '?'} (id ${id}) → /api/media/${m.id}/file` : '';
-    })
-    .filter(Boolean)
-    .join('; ');
-}
-
-/** ההוראות ל-Claude Code. באנגלית לדיוק; התוצאה לאוהד — בעברית */
-function buildPrompt(
+/**
+ * על מה השרת יספור: שוטים (יצירה) או טייקים (בדיקה), וכמה מצפים לקבל.
+ * null = הסוג הזה לא נספר (לוק, בדיקה סופית, תיקון עריכה, מוכנות, תמונות סטורי בורד בטיוטה).
+ */
+function targetsOf(
   ctx: Ctx,
   projectId: string,
   kind: AgentKind,
   stage: AgentStage,
   scope: 'pilot' | 'all',
-  note: string,
-  target: { shotIds?: string[]; variants?: number; plan?: AnimPlanItem[]; preview?: boolean } = {},
-) {
-  const p = getProject(ctx.db, projectId)!;
-  const api = `API base: ${process.env.PUBLIC_URL || 'https://ai-production-ap.onrender.com'} — every request needs the header "Authorization: Bearer <token>", token = contents of ~/.apos-operator-token (strip whitespace; never print it).`;
-  // תיקון ממוקד (שוטים מסוימים, טייק אחד): מהיר — בלי טעינת סקילים, כל השוטים במקביל, העלאה מיד כשמוכן
-  const quickFix = kind === 'hf_unlimited' && stage === 'images' && !!target.shotIds?.length && (target.variants ?? 1) <= 1;
-  const common = [
-    `You are working for Ohad's AI video studio on project "${p.name}" (id ${projectId}) in the AI Production AP system. You were started by a button in the system — there is no human in this conversation; do the job end to end and do not ask questions.`,
-    api,
-    quickFix
-      ? 'Follow the standing rules in ~/.claude/CLAUDE.md. This is a QUICK FIX that Ohad is watching live — do NOT load or read any skills, do not explore the system, do not send project updates; go straight to Higgsfield.'
-      : 'Follow the standing rules in ~/.claude/CLAUDE.md and the relevant skills (video-qc, ai-video-director, ai-engine-selection) — they are part of this job.',
-    note ? `Ohad's note for this run: ${note}` : '',
-  ];
-  const speed = quickFix
-    ? [
-        'SPEED (Ohad expects to see each new image within 1–2 minutes): open ONE Higgsfield tab and submit ALL the listed shots right away, one after another, without waiting for results (use every Unlimited slot). Then collect them. Upload EACH image the moment it is ready and passes a quick look — do not wait for the others. One take per shot; retry a shot at most once, only for a clear defect (broken anatomy, wrong text, the fix not applied). No long reports.',
-        'ACCURACY: this is an EDIT, not a new shot. Put the current image of the shot as the FIRST reference in Nano Banana Pro and write the prompt as an edit: "Keep this exact image — same place, set and its condition, people, faces, wardrobe, props, framing, light and style. Change only: <the fix>". Never redesign the location (do not make it older, poorer, dirtier or different) unless the fix says so.',
-      ]
-    : [];
-  if (kind === 'hf_unlimited' && target.preview && target.shotIds?.length) {
-    // סטורי בורד בטיוטה: התמונה של השוט היא תמונה שהועלתה לשוט (previewAssetId), לא טייק של הפקה
-    const ids = target.shotIds.join(', ');
-    return [
-      ...common,
-      ...speed,
-      "TASK: the storyboard is still a draft. These shots were corrected (Claude rewrote their prompts from Ohad's notes), but the image on each shot is the OLD one. Make a NEW storyboard image for each of them in Higgsfield (higgsfield.ai) in Ohad's Chrome, UNLIMITED ONLY.",
-      `ONLY these shots (ids): ${ids}. GET /api/projects/:id/storyboard → "shots": for each listed shot use its corrected "imagePrompt" (plus character / wardrobe / composition), and "revisionNote" is what Ohad asked to change. Download the current image (GET /api/assets/<previewAssetId>/file with the auth header) and use it as a reference: change ONLY what the note asks for and keep everything else (characters, faces, framing, light, style) — Ohad said the rest is good. Use the approved references in "references" for that shot when there are any.`,
-      `Model: Nano Banana Pro at 2K unless the project says otherwise (project imageModel: ${p.settings.imageModel}). Aspect ratio = the project's (GET /api/projects/:id → brief.aspectRatio).`,
-      'HARD RULES: before every click on Generate, read the button — it must say "Unlimited". NEVER click a button that shows credits. If Unlimited is not available for this model, stop and report it.',
-      'For each result: QA it at full resolution (anatomy, hands, faces/eyes, text letter by letter, the note was really fixed). Then upload it: POST /api/projects/:id/assets?kind=shot_image (multipart field "file") → {id}, and set it on the shot: PATCH /api/shots/<shotId> {"previewAssetId": <id>}. Do NOT use /media endpoints (the storyboard is not approved yet) and do not change any other shot field.',
-      'Close the Chrome tabs you opened when done.',
-      'FINAL ANSWER (it is shown to Ohad in the system): Hebrew, short — which shots got a new image, what changed in each, and anything that blocked you.',
-    ]
-      .filter(Boolean)
-      .join('\n');
+  t: { shotIds?: string[]; plan?: AnimPlanItem[]; variants?: number; preview?: boolean },
+): { _targets: string[]; _expected: number; _variants: number } | null {
+  const variants = Math.max(1, Math.min(4, Math.round(t.variants ?? 1)));
+  if (kind === 'hf_unlimited' && !t.preview) {
+    let ids = t.shotIds?.length ? t.shotIds : t.plan ? t.plan.map((i) => i.shotId) : null;
+    if (!ids) {
+      const req = externalRequests(ctx, projectId);
+      ids = (stage === 'images' ? req.images : (req.animation as Array<{ approvedFrame?: unknown }>).filter((i) => i.approvedFrame)).map((i) => (i as { shotId: string }).shotId);
+      if (scope === 'pilot') ids = ids.slice(0, 1);
+    }
+    return { _targets: ids, _expected: ids.length * variants, _variants: variants };
   }
-  if (kind === 'hf_unlimited') {
-    const what =
-      stage === 'images'
-        ? 'GET /api/projects/:id/production/requests → "images": one still per shot (prompt, aspect, characters, visualStyle, feedback from a rejected version).'
-        : 'GET /api/projects/:id/production/requests → "animation": one clip per shot with an approved frame (approvedFrame.fileUrl — download it with the auth header and use it as the start frame).';
-    const takes = quickFix ? currentTakes(ctx, projectId, target.shotIds!) : '';
-    return [
-      ...common,
-      ...speed,
-      `TASK: generate ${STAGE_HE[stage]} in Higgsfield (higgsfield.ai) in Ohad's Chrome, UNLIMITED ONLY.`,
-      what,
-      takes ? `Current image of each shot (download with the auth header and use it as the first reference): ${takes}` : '',
-      target.plan
-        ? `ONLY these shots, each in the animation model Ohad chose for it (do NOT switch models): ${target.plan
-            .map((i) => `shot ${i.shotNumber} (id ${i.shotId}, ${i.face ? 'face shot' : 'no face'}) → ${modelName(i.model)} at ${videoResLabel(i.resolution)}`)
-            .join('; ')}. Set the resolution / quality in Higgsfield to the one listed for each shot. If Unlimited is not available for a listed model, skip those shots and report it — never fall back to credits. If Unlimited is not available at the listed resolution, use the highest resolution that Unlimited allows for that model and say so in your report.`
-        : target.shotIds
-        ? `ONLY these shots (ids): ${target.shotIds.join(', ')} — call GET /api/projects/:id/production/requests?shotIds=${target.shotIds.join(',')} to get them even if they already have a take. "feedback" is what must be fixed — fix only that and keep everything else.`
-        : scope === 'pilot'
-          ? 'PILOT: do only the FIRST pending shot, then stop.'
-          : 'Do ALL pending shots, one after another (open Unlimited slots in parallel when Higgsfield allows).',
-      (target.variants ?? 1) > 1 ? `Make ${target.variants} different takes per shot and upload ALL of them with "variant": true (Ohad compares and picks).` : '',
-      target.plan
-        ? ''
-        : `Model: images — Nano Banana Pro at 2K unless the project says otherwise (project imageModel: ${p.settings.imageModel}); animation — the shot's animation model (Kling 3.0 default). Aspect ratio from the requests response.`,
-      'HARD RULES: before every click on Generate, read the button — it must say "Unlimited". NEVER click a button that shows credits. If Unlimited is not available for this model, stop and report it. Use approved references attached to the shot when there are any.',
-      'For each result: QA it at full resolution (anatomy, hands, faces/eyes, product text read letter by letter, matches the shot prompt). Upload every take you keep with POST /api/projects/:id/media/from-url {"url": <result url>, "kind": "' +
-        (stage === 'images' ? 'frame' : 'clip') +
-        '", "shotId": <shotId>, "source": "higgsfield-unlimited", "model": <model>, "prompt": <prompt>, "note": <your QA finding in Hebrew, one line>}. If the URL needs login, download the file and use POST /api/projects/:id/media/upload?kind=..&shotId=..&source=higgsfield-unlimited (multipart field "file").',
-      'Close the Chrome tabs you opened when done.',
-      'FINAL ANSWER (it is shown to Ohad in the system): Hebrew, short — how many shots were generated and uploaded, QA problems per shot, and anything that blocked you.',
-    ]
-      .filter(Boolean)
-      .join('\n');
+  if (kind === 'motion') return t.shotIds ? { _targets: t.shotIds, _expected: t.shotIds.length, _variants: 1 } : null;
+  if (kind === 'qa') {
+    const { latest } = latestMedia(ctx, projectId);
+    const sb = currentStoryboard(ctx.db, projectId);
+    const shots = (sb ? listShots(ctx.db, sb.id) : []).filter((s) => !t.shotIds?.length || t.shotIds.includes(s.id));
+    const ids = shots
+      .map((s) => latest.get(`${stage === 'animation' ? 'clip' : 'frame'}:${s.id}`))
+      .filter((m) => m && (m.status === 'ready' || (!!t.shotIds?.length && m.status === 'approved')))
+      .map((m) => m!.id);
+    return { _targets: ids, _expected: ids.length, _variants: 1 };
   }
-  return [
-    ...common,
-    `TASK: quality check of the ${STAGE_HE[stage]} that wait for Ohad's approval.`,
-    'GET /api/projects/:id/production → stages[stage="' + stage + '"].items: each item.media with status "ready" is a candidate. Download each file (GET /api/media/:mid/file with the auth header) and check it at full resolution per the video-qc skill: anatomy, hands, faces and eyes, product shape/size/text letter by letter, set continuity against the other shots, match to the shot prompt (GET /api/projects/:id/storyboard for the shots). For video: at least 4 full frames per clip.',
-    'Write your verdict on each media item: POST /api/media/:mid/qa {"verdict": "pass" | "fail", "note": "<Hebrew, one line: what is wrong and how to fix>"}. Do NOT approve or reject anything yourself — Ohad decides.',
-    'FINAL ANSWER (shown to Ohad): Hebrew, short — how many passed, which failed and why, and the one fix you recommend first.',
-  ]
-    .filter(Boolean)
-    .join('\n');
+  return null;
+}
+
+/** הקלט החופשי של המשימה: אובייקט JSON קטן בלבד */
+function cleanInput(v: unknown): Record<string, unknown> {
+  if (v === undefined || v === null) return {};
+  if (typeof v !== 'object' || Array.isArray(v)) throw new GateError('קלט המשימה צריך להיות אובייקט', 400);
+  const text = JSON.stringify(v);
+  if (text.length > 20_000) throw new GateError('קלט המשימה גדול מדי', 413);
+  return Object.fromEntries(Object.entries(JSON.parse(text) as Record<string, unknown>).filter(([k]) => !k.startsWith('_')));
+}
+
+/** בדיקות לפי סוג: יש על מה לעבוד */
+function checkKind(ctx: Ctx, projectId: string, kind: AgentKind, input: Record<string, unknown>, shotIds: string[] | undefined) {
+  if (kind === 'look' && !currentStoryboard(ctx.db, projectId)) throw new GateError('אין עדיין סטורי בורד שאפשר לצרף אליו רפרנסים', 409);
+  if (kind === 'motion') {
+    const motion = externalRequests(ctx, projectId).motion.map((s) => s.shotId);
+    const ids = shotIds?.length ? shotIds.filter((id) => motion.includes(id)) : motion;
+    if (!ids.length) throw new GateError('אין שוטי מושן גרפיק לבנות', 409);
+    return ids;
+  }
+  if (kind === 'final_qa' || kind === 'edit_fix') {
+    const m = typeof input.mediaId === 'string' ? getMedia(ctx.db, input.mediaId) : null;
+    if (!m || m.projectId !== projectId || m.kind !== 'final') throw new GateError('חסר הסרטון הסופי לבדיקה (mediaId)', 400);
+    if (kind === 'edit_fix' && (!Array.isArray(input.issues) || !input.issues.length)) throw new GateError('אין ממצאים לתקן', 400);
+  }
+  return shotIds;
 }
 
 export function requestAgentTask(
@@ -240,45 +341,56 @@ export function requestAgentTask(
     otherResolution?: string;
     /** תמונות סטורי בורד בטיוטה (previewAssetId) לשוטים שתוקנו — לא טייקים של הפקה */
     preview?: boolean;
+    /** מי ביקש (ברירת מחדל: הטייס כשהוא מבקש, אחרת אוהד) */
+    by?: string;
+    /** הקלט של המשימה: final_qa / edit_fix {mediaId, round, issues}, motion {redo} */
+    input?: Record<string, unknown>;
   },
 ) {
   const p = getProject(ctx.db, projectId);
   if (!p) throw new NotFoundError('פרויקט');
   const kind = AGENT_KINDS.find((k) => k === input.kind);
   if (!kind) throw new GateError('סוג משימה לא מוכר', 400);
-  const stage: AgentStage = input.stage === 'animation' ? 'animation' : 'images';
+  const stage: AgentStage = KIND_STAGE[kind] ?? (input.stage === 'animation' ? 'animation' : 'images');
   const scope = input.scope === 'pilot' ? 'pilot' : 'all';
+  const actor = input.by || (ctx.auto ? AUTOPILOT_ACTOR : 'אוהד');
+  const extra = cleanInput(input.input);
+  const given = Array.isArray(input.shotIds) ? [...new Set(input.shotIds.filter((s): s is string => typeof s === 'string' && !!s))] : undefined;
+  const shotIdsIn = given?.length ? given : undefined;
   for (const m of [input.model, input.faceModel, input.otherModel])
     if (typeof m === 'string' && m && !VIDEO_MODELS.some((x) => x.id === m)) throw new GateError('מודל הנפשה לא מוכר', 400);
+  const shotIds = checkKind(ctx, projectId, kind, extra, shotIdsIn);
+  const note = String(input.note ?? '').slice(0, 500);
   const active = ctx.db
     .prepare("SELECT * FROM agent_tasks WHERE project_id = ? AND kind = ? AND stage = ? AND status IN ('queued','running') ORDER BY requested_at, rowid")
     .all(projectId, kind, stage) as Row[];
   if (active.length) {
     // תיקון לשוטים נבחרים בזמן שמשימה כבר בתור / רצה: לא נזרק לפח —
     // מצטרף למשימה שעוד ממתינה (אותו סוג), או נכנס לתור אחרי המשימה שרצה עכשיו
-    const ids = input.shotIds?.filter(Boolean) ?? [];
-    if (!ids.length || input.variants && input.variants > 1) throw new GateError('המשימה הזו כבר רצה', 409);
+    const ids = kind === 'hf_unlimited' || kind === 'qa' ? (shotIdsIn ?? []) : [];
+    if (!ids.length || (input.variants && input.variants > 1)) throw new GateError('המשימה הזו כבר רצה', 409);
     // משימה ממתינה מאותו סוג (שוטים נבחרים, טייק / תמונת סטורי בורד) — מצטרפים אליה.
     // אין כזו (רק משימה כללית, או מסוג אחר) — משימה חדשה בתור אחריה, לא שגיאה שמעלימה את התיקון
     const queued = active.find((t) => t.status === 'queued' && !!t.shot_ids && !!t.preview === !!input.preview);
     if (queued) {
       const prev = JSON.parse(queued.shot_ids!) as string[];
       const merged = [...new Set([...prev, ...ids])];
-      const note = queued.note || String(input.note ?? '').slice(0, 500);
+      const qNote = queued.note || note;
+      const prompt = buildAgentPrompt(ctx, projectId, kind, stage, queued.scope, qNote, { shotIds: merged, variants: 1, preview: !!queued.preview });
+      const qInput = { ...obj(parse<unknown>(queued.input ?? null, {})), ...(targetsOf(ctx, projectId, kind, stage, queued.scope, { shotIds: merged, preview: !!queued.preview }) ?? {}) };
       if (merged.length === prev.length) {
         // אותו שוט תוקן שוב לפני שהמשימה התחילה — ההוראות נבנות מחדש מהשוט המעודכן
-        ctx.db
-          .prepare('UPDATE agent_tasks SET prompt = ? WHERE id = ?')
-          .run(buildPrompt(ctx, projectId, kind, stage, queued.scope, note, { shotIds: merged, variants: 1, preview: !!queued.preview }), queued.id);
+        ctx.db.prepare('UPDATE agent_tasks SET prompt = ?, input = ? WHERE id = ?').run(prompt, json(qInput), queued.id);
         return getTask(ctx, queued.id);
       }
-      const t = queued.preview
-        ? `היגספילד אנלימיטד · תמונות סטורי בורד · תיקון (${merged.length} שוטים)`
-        : `היגספילד אנלימיטד · ${STAGE_HE[stage]} · תיקון (${merged.length} שוטים)`;
-      ctx.db
-        .prepare('UPDATE agent_tasks SET shot_ids = ?, title = ?, prompt = ? WHERE id = ?')
-        .run(JSON.stringify(merged), t, buildPrompt(ctx, projectId, kind, stage, queued.scope, note, { shotIds: merged, variants: 1, preview: !!queued.preview }), queued.id);
-      emit(ctx, { projectId, type: 'project.progress', actor: 'אוהד', message: `▶ נוסף למשימה שבתור: ${t}`, payload: { agentTask: queued.id } });
+      const t =
+        kind === 'qa'
+          ? `בדיקת איכות · ${STAGE_HE[stage]} · ${merged.length} שוטים`
+          : queued.preview
+            ? `היגספילד אנלימיטד · תמונות סטורי בורד · תיקון (${merged.length} שוטים)`
+            : `היגספילד אנלימיטד · ${STAGE_HE[stage]} · תיקון (${merged.length} שוטים)`;
+      ctx.db.prepare('UPDATE agent_tasks SET shot_ids = ?, title = ?, prompt = ?, input = ? WHERE id = ?').run(JSON.stringify(merged), t, prompt, json(qInput), queued.id);
+      emit(ctx, { projectId, type: 'project.progress', actor, message: `▶ נוסף למשימה שבתור: ${t}`, payload: { agentTask: queued.id } });
       return getTask(ctx, queued.id);
     }
     // משימה רצה עכשיו — המשימה החדשה נכנסת לתור אחריה (העובד מריץ אחת בכל פעם)
@@ -298,27 +410,29 @@ export function requestAgentTask(
   const custom =
     kind === 'hf_unlimited' &&
     stage === 'animation' &&
-    !input.shotIds &&
+    !shotIdsIn &&
     (group !== 'all' || !!sel.model || !!sel.faceModel || !!sel.otherModel || !!sel.resolution || !!sel.faceResolution || !!sel.otherResolution);
   const plan = custom ? animationPlan(ctx, projectId, scope, sel) : undefined;
-  if (kind === 'hf_unlimited' && !input.shotIds && !plan) {
+  if (kind === 'hf_unlimited' && !shotIdsIn && !plan) {
     const req = externalRequests(ctx, projectId);
     const pending = stage === 'images' ? req.images : (req.animation as Array<{ approvedFrame?: unknown }>).filter((i) => i.approvedFrame);
     if (!pending.length) throw new GateError(stage === 'images' ? 'אין שוטים שמחכים לתמונה' : 'אין שוטים עם תמונה מאושרת שמחכים להנפשה', 409);
   }
   const id = uid();
-  const at = ctx.now().toISOString();
+  const at = ts(ctx);
   const planModels = plan ? [...new Set(plan.map((i) => `${modelName(i.model)} ${videoResLabel(i.resolution)}`))].join(' + ') : '';
   const t = plan
     ? `היגספילד אנלימיטד · הנפשה · ${GROUP_HE[group]} · ${planModels} · ${scope === 'pilot' ? 'פיילוט (שוט אחד)' : `${plan.length} שוטים`}`
-    : input.preview && input.shotIds
-    ? `היגספילד אנלימיטד · תמונות סטורי בורד · תיקון (${input.shotIds.length} שוטים)`
-    : input.shotIds
-    ? `היגספילד אנלימיטד · ${STAGE_HE[stage]} · ${(input.variants ?? 1) > 1 ? `${input.variants} וריאציות` : 'תיקון'} (${input.shotIds.length} שוטים)`
-    : title(kind, stage, scope);
+    : kind === 'hf_unlimited' && input.preview && shotIdsIn
+      ? `היגספילד אנלימיטד · תמונות סטורי בורד · תיקון (${shotIdsIn.length} שוטים)`
+      : kind === 'hf_unlimited' && shotIdsIn
+        ? `היגספילד אנלימיטד · ${STAGE_HE[stage]} · ${(input.variants ?? 1) > 1 ? `${input.variants} וריאציות` : 'תיקון'} (${shotIdsIn.length} שוטים)`
+        : title(kind, stage, scope, extra, shotIds?.length ?? 0);
+  const target = { shotIds, variants: input.variants, plan, preview: !!input.preview, input: extra };
+  const stored = { ...extra, ...(targetsOf(ctx, projectId, kind, stage, scope, target) ?? {}) };
   ctx.db
     .prepare(
-      "INSERT INTO agent_tasks (id, project_id, kind, stage, scope, title, prompt, status, log, result, requested_at, shot_ids, preview, note) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', '', '', ?, ?, ?, ?)",
+      "INSERT INTO agent_tasks (id, project_id, kind, stage, scope, title, prompt, status, log, result, requested_at, shot_ids, preview, note, requested_by, input, autopilot_run) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', '', '', ?, ?, ?, ?, ?, ?, ?)",
     )
     .run(
       id,
@@ -327,20 +441,23 @@ export function requestAgentTask(
       stage,
       scope,
       t,
-      buildPrompt(ctx, projectId, kind, stage, scope, String(input.note ?? '').slice(0, 500), { shotIds: input.shotIds, variants: input.variants, plan, preview: !!input.preview }),
+      buildAgentPrompt(ctx, projectId, kind, stage, scope, note, target),
       at,
-      input.shotIds?.length ? JSON.stringify(input.shotIds) : null,
+      shotIds?.length ? JSON.stringify(shotIds) : null,
       input.preview ? 1 : 0,
-      String(input.note ?? '').slice(0, 500),
+      note,
+      actor.slice(0, 60),
+      json(stored),
+      ctx.auto ? (ctx.autoRun ?? null) : null,
     );
-  emit(ctx, { projectId, type: 'project.progress', actor: 'אוהד', message: `▶ נשלח ל-Claude: ${t}`, payload: { agentTask: id } });
+  emit(ctx, { projectId, type: 'project.progress', actor, message: `▶ נשלח ל-Claude: ${t}`, payload: { agentTask: id } });
   return getTask(ctx, id);
 }
 
 /** שוטים שתמונה חדשה שלהם כבר בדרך: משימת תמונות של Claude לשוטים האלה בתור או רצה */
 export function pendingImageShots(ctx: Ctx, projectId: string): Map<string, 'queued' | 'running'> {
   const rows = ctx.db
-    .prepare("SELECT status, shot_ids FROM agent_tasks WHERE project_id = ? AND stage = 'images' AND status IN ('queued','running') AND shot_ids IS NOT NULL")
+    .prepare("SELECT status, shot_ids FROM agent_tasks WHERE project_id = ? AND kind = 'hf_unlimited' AND stage = 'images' AND status IN ('queued','running') AND shot_ids IS NOT NULL")
     .all(projectId) as Array<{ status: 'queued' | 'running'; shot_ids: string }>;
   const out = new Map<string, 'queued' | 'running'>();
   for (const r of rows) {
@@ -372,46 +489,184 @@ export function pendingImageShots(ctx: Ctx, projectId: string): Map<string, 'que
 }
 
 export function getTask(ctx: Ctx, id: string) {
-  const r = ctx.db.prepare('SELECT * FROM agent_tasks WHERE id = ?').get(id) as Row | undefined;
+  const r = rowOf(ctx, id);
   if (!r) throw new NotFoundError('משימה');
-  return map(r);
+  return map(ctx, r);
 }
 
 export function listTasks(ctx: Ctx, projectId: string) {
-  return (ctx.db.prepare('SELECT * FROM agent_tasks WHERE project_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 20').all(projectId) as Row[]).map(map);
+  return (ctx.db.prepare('SELECT * FROM agent_tasks WHERE project_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 20').all(projectId) as Row[]).map((r) => map(ctx, r));
 }
 
-/** העובד במחשב: המשימה הבאה, עם ההוראות */
-export function nextTask(ctx: Ctx) {
-  const r = ctx.db.prepare("SELECT * FROM agent_tasks WHERE status = 'queued' ORDER BY requested_at, rowid LIMIT 1").get() as Row | undefined;
-  if (!r) return null;
-  ctx.db.prepare("UPDATE agent_tasks SET status = 'running', started_at = ? WHERE id = ?").run(ctx.now().toISOString(), r.id);
-  return { ...map(r), status: 'running' as const, prompt: r.prompt };
+/* ---------- העובד ---------- */
+
+/** מי לקח את המשימה (שם העובד; ריק = גרסה ישנה שלא מזדהה) */
+const workerKey = (id: string) => `agent_worker:${id}`;
+const claimant = (ctx: Ctx, id: string) => (ctx.db.prepare('SELECT value FROM meta WHERE key = ?').get(workerKey(id)) as { value: string } | undefined)?.value ?? null;
+const cleanWorker = (v: unknown) => String(v ?? '').trim().slice(0, 60);
+
+/**
+ * העובד במחשב: המשימה הבאה, עם ההוראות. רק פרויקטים פעילים, ומשימה של הטייס רק כשההרצה שלו רצה או מחכה.
+ * בדיקת מוכנות רצה לכל פרויקט. משימה שחזרה לתור מקבלת בראש ההוראות "לא לעשות שוב מה שכבר נעשה".
+ */
+export function nextTask(ctx: Ctx, worker = '') {
+  const who = cleanWorker(worker);
+  beat(ctx, 'agent', who);
+  for (;;) {
+    const r = ctx.db
+      .prepare(
+        `SELECT t.* FROM agent_tasks t JOIN projects p ON p.id = t.project_id LEFT JOIN autopilot_runs a ON a.id = t.autopilot_run
+         WHERE t.status = 'queued' AND (t.kind = 'flight' OR (p.pipeline_state = 'active' AND (t.autopilot_run IS NULL OR a.status IN ('running','waiting'))))
+         ORDER BY t.requested_at, t.rowid LIMIT 1`,
+      )
+      .get() as Row | undefined;
+    if (!r) return null;
+    const at = ts(ctx);
+    const took = tx(ctx.db, () => {
+      const u = ctx.db.prepare("UPDATE agent_tasks SET status = 'running', started_at = COALESCE(started_at, ?), beat_at = ? WHERE id = ? AND status = 'queued'").run(at, at, r.id);
+      if (u.changes) ctx.db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(workerKey(r.id), who);
+      return !!u.changes;
+    });
+    if (!took) continue;
+    const now = rowOf(ctx, r.id)!;
+    return { ...map(ctx, now), prompt: (now.requeued ? `${restartNote(now.started_at)}\n` : '') + now.prompt };
+  }
 }
 
-export function reportTask(ctx: Ctx, id: string, body: { status?: string; log?: string; result?: string }) {
-  const t = getTask(ctx, id);
-  if (t.status === 'cancelled') return t;
-  const status = body.status === 'done' || body.status === 'failed' ? body.status : t.status;
-  const finished = status === 'done' || status === 'failed' ? ctx.now().toISOString() : null;
-  ctx.db
-    .prepare('UPDATE agent_tasks SET status = ?, log = ?, result = ?, finished_at = COALESCE(?, finished_at) WHERE id = ?')
-    .run(status, String(body.log ?? t.log).slice(-4000), String(body.result ?? t.result).slice(0, 4000), finished, id);
-  if (finished) {
+/** האם העובד שמדווח הוא זה שלקח את המשימה (עובד בלי שם תמיד נחשב שלה) */
+function isClaimant(ctx: Ctx, id: string, who: string) {
+  const c = claimant(ctx, id);
+  return !who || !c || c === who;
+}
+
+const LOST = 'העובד במחשב הפסיק לדווח';
+
+/**
+ * דיווח של העובד: סימן חיים בכל פנייה, יומן, ובסוף תוצאה. התשובה כוללת status — כך העובד רואה ביטול.
+ * סיום שנשלח שוב לא נרשם פעמיים. שורת RESULT_JSON בסוף התשובה נקראת ל-data ויורדת מהטקסט לאוהד.
+ */
+/** כמה מטקסט התוצאה נשמר (כמו resultChars של agent-worker.cjs) */
+export const RESULT_CHARS = 8000;
+
+export function reportTask(ctx: Ctx, id: string, body: { status?: string; log?: string; result?: string; worker?: string }) {
+  const who = cleanWorker(body.worker);
+  beat(ctx, 'agent', who);
+  return tx(ctx.db, () => {
+    const r = rowOf(ctx, id);
+    if (!r) throw new NotFoundError('משימה');
+    if (r.status === 'cancelled') return map(ctx, r);
+    const incoming = body.status === 'done' || body.status === 'failed' || body.status === 'running' ? body.status : null;
+    const final = incoming === 'done' || incoming === 'failed';
+    const wasFinal = r.status === 'done' || r.status === 'failed';
+    // עובדה מאוחרת: המשימה נכשלה כי העובד שתק, ועכשיו הוא מדווח שסיים — נרשם. כל סיום אחר שחוזר — כבר נרשם
+    const late = r.status === 'failed' && r.result.startsWith(LOST) && incoming === 'done';
+    if (wasFinal && !late) return map(ctx, r);
+    // משימה שעברה לעובד אחר: הדיווחים של הקודם לא נוגעים בה
+    if (r.status === 'running' && !isClaimant(ctx, id, who)) return map(ctx, r);
+    const at = ts(ctx);
+    // חזרה לתור כי העובד שתק, ואף אחד לא לקח אותה בינתיים — ממשיכה אצלו
+    const revive = r.status === 'queued' && !!r.started_at && (r.requeued ?? 0) > 0 && isClaimant(ctx, id, who);
+    if (r.status === 'queued' && !revive) return map(ctx, r);
+    let log = body.log === undefined ? r.log : String(body.log);
+    let result = r.result;
+    let data = r.data ?? null;
+    if (body.result !== undefined) {
+      const parsed = parseAgentResult(String(body.result).slice(-20_000));
+      result = parsed.text;
+      if (parsed.data) data = json(parsed.data);
+      if (parsed.error) log = `${log}\n${parsed.error}`.trim();
+    }
+    const status = final ? incoming! : 'running';
+    ctx.db
+      .prepare('UPDATE agent_tasks SET status = ?, log = ?, result = ?, data = ?, beat_at = ?, finished_at = ? WHERE id = ?')
+      // העובד שולח את 8000 התווים האחרונים (RESULT_JSON בסוף, נקרא למעלה); נשמרים כולם
+      .run(status, log.slice(-4000), result.slice(0, RESULT_CHARS), data, at, final ? at : null, id);
+    const now = rowOf(ctx, id)!;
+    if (!final) return map(ctx, now);
+    const t = map(ctx, now);
+    if (t.kind === 'final_qa') saveFinalReport(ctx, t);
+    const mark = t.outcome === 'done' ? '✓' : t.outcome === 'partial' ? '◐' : t.outcome === 'blocked' ? '⛔' : '✗';
+    const counts = t.outcome === 'partial' && t.produced !== null ? ` (${t.produced} מתוך ${t.expected})` : '';
     emit(ctx, {
       projectId: t.projectId,
       type: 'project.progress',
       actor: 'Claude',
-      message: `${status === 'done' ? '✓' : '✗'} ${t.title}: ${String(body.result ?? '').slice(0, 300)}`,
-      payload: { agentTask: id, status },
+      message: `${mark} ${t.title}${counts}: ${(result || t.blockedBy.map((b) => b.detail).join(' · ')).slice(0, 300)}`,
+      payload: { agentTask: id, status, outcome: t.outcome },
     });
+    return t;
+  });
+}
+
+/**
+ * הבדיקה הסופית נשמרת כדוח איכות של הסרטון. עובר רק כשClaude אמר "עבר", אין ממצא חוסם,
+ * וכל כללי הברזל של עריכה / סאונד / מסירה / תסריט נבדקו. כל השאר: לא עבר או לא ודאי.
+ */
+function saveFinalReport(ctx: Ctx, t: AgentTask) {
+  const d = t.data;
+  if (typeof d.passed !== 'boolean') return;
+  const mediaId = String(t.input.mediaId ?? '');
+  const sb = currentStoryboard(ctx.db, t.projectId);
+  const byNumber = new Map((sb ? listShots(ctx.db, sb.id) : []).map((s) => [s.number, s.id]));
+  const issues = (Array.isArray(d.issues) ? d.issues : [])
+    .map((i) => cleanIssue({ source: 'vision', ...obj(i) }))
+    .filter((i): i is NonNullable<typeof i> => !!i)
+    .map((i) => (i.shotId || !i.shotNumber ? i : { ...i, shotId: byNumber.get(i.shotNumber) ?? null }));
+  const rules = (Array.isArray(d.rulesChecked) ? d.rulesChecked : []).map((x) => String(x).slice(0, 80));
+  let iron: string[] = [];
+  try {
+    iron = dnaChecks(ctx, t.projectId, ['script', 'voice', 'audio', 'edit', 'delivery'])
+      .filter((c) => c.strength === 'iron')
+      .map((c) => c.id);
+  } catch {
+    iron = [];
   }
-  return getTask(ctx, id);
+  const unchecked = iron.filter((x) => !rules.includes(x));
+  const verdict = d.passed === false || issues.some((i) => i.severity === 'fail') ? 'fail' : unchecked.length ? 'unsure' : 'pass';
+  const score = typeof d.score === 'number' && Number.isFinite(d.score) ? Math.max(0, Math.min(100, d.score)) : null;
+  const media = getMedia(ctx.db, mediaId);
+  const round = Number(t.input.round);
+  const summary = [String(d.summary ?? '').trim(), unchecked.length ? `כללי ברזל שלא נבדקו: ${unchecked.join(', ')}` : ''].filter(Boolean).join('\n');
+  saveQualityReport(ctx, {
+    projectId: t.projectId,
+    subject: 'final',
+    subjectId: mediaId,
+    passed: verdict === 'pass',
+    verdict,
+    artifact: artifactOf(mediaId, media?.assetId ?? ''),
+    rulesChecked: rules,
+    score,
+    issues,
+    summary,
+    by: 'Claude',
+    ...(Number.isInteger(round) && round > 0 ? { round } : {}),
+  });
 }
 
 export function cancelTask(ctx: Ctx, id: string) {
   const t = getTask(ctx, id);
-  if (t.status === 'queued' || t.status === 'running')
-    ctx.db.prepare("UPDATE agent_tasks SET status = 'cancelled', finished_at = ? WHERE id = ?").run(ctx.now().toISOString(), id);
+  if (t.status === 'queued' || t.status === 'running') ctx.db.prepare("UPDATE agent_tasks SET status = 'cancelled', finished_at = ? WHERE id = ?").run(ts(ctx), id);
   return getTask(ctx, id);
+}
+
+const LEASE_MIN = 20;
+
+/** משימה שהעובד הפסיק לדווח עליה (נסגר / המחשב כבה): חוזרת לתור פעם אחת, ואז נכשלת בהודעה ברורה */
+export function requeueStuckAgentTasks(ctx: Ctx): number {
+  const before = new Date(ctx.now().getTime() - LEASE_MIN * 60_000).toISOString();
+  const rows = ctx.db.prepare("SELECT * FROM agent_tasks WHERE status = 'running' AND COALESCE(beat_at, started_at) < ?").all(before) as Row[];
+  let n = 0;
+  for (const r of rows)
+    tx(ctx.db, () => {
+      if ((r.requeued ?? 0) < 1) {
+        n += Number(ctx.db.prepare("UPDATE agent_tasks SET status = 'queued', requeued = requeued + 1 WHERE id = ? AND status = 'running'").run(r.id).changes);
+        return;
+      }
+      const msg = `${LOST} ${LEASE_MIN} דקות, פעמיים. מה שכבר הועלה נשמר; אפשר לשלוח את המשימה שוב`;
+      const u = ctx.db.prepare("UPDATE agent_tasks SET status = 'failed', result = ?, finished_at = ? WHERE id = ? AND status = 'running'").run(msg, ts(ctx), r.id);
+      if (!u.changes) return;
+      n++;
+      emit(ctx, { projectId: r.project_id, type: 'project.progress', actor: 'Claude', message: `✗ ${r.title}: ${msg}`, payload: { agentTask: r.id, status: 'failed', outcome: 'failed' } });
+    });
+  return n;
 }

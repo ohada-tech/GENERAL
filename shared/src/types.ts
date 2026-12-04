@@ -76,7 +76,15 @@ export type JobType =
   | 'music.generate'
   | 'edit.render'
   | 'lessons.distill'
-  | 'feedback.review';
+  | 'feedback.review'
+  | 'dna.learn'
+  | 'concept.propose'
+  | 'preflight.gaps'
+  | 'voice.qa'
+  | 'storyboard.qa'
+  | 'sfx.generate'
+  | 'script.calibrate'
+  | 'script.qa';
 
 export const JOB_LABELS: Record<JobType, string> = {
   'script.generate': 'יצירת טיוטת תסריט',
@@ -90,6 +98,14 @@ export const JOB_LABELS: Record<JobType, string> = {
   'edit.render': 'עריכת הסרטון',
   'lessons.distill': 'למידה מההערות שלך',
   'feedback.review': 'דעה של ChatGPT על הערות הלקוח',
+  'dna.learn': 'עדכון ה-DNA מההערות שלך',
+  'concept.propose': 'בחירת רעיון',
+  'preflight.gaps': 'חיפוש מידע חסר לפני הפקה',
+  'voice.qa': 'בדיקת הקריינות',
+  'storyboard.qa': 'בדיקת הסטורי בורד',
+  'sfx.generate': 'יצירת אפקטים',
+  'script.calibrate': 'כיול בדיקת התסריטים',
+  'script.qa': 'בדיקת תסריט',
 };
 
 export const JOB_STAGE: Record<JobType, StageKey> = {
@@ -105,6 +121,15 @@ export const JOB_STAGE: Record<JobType, StageKey> = {
   'lessons.distill': 'brief',
   // לא 'script': כשל בניתוח לא חוסם את שלב התסריט
   'feedback.review': 'brief',
+  // עבודות רקע של הטייס וה-DNA: כשל בהן לא חוסם שלב בפרויקט
+  'dna.learn': 'brief',
+  'concept.propose': 'brief',
+  'preflight.gaps': 'brief',
+  'voice.qa': 'brief',
+  'storyboard.qa': 'brief',
+  'sfx.generate': 'brief',
+  'script.calibrate': 'brief',
+  'script.qa': 'brief',
 };
 
 export interface Job {

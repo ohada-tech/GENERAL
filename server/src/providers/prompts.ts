@@ -59,7 +59,13 @@ export function briefToText(ctx: ProjectContext): string {
     .join('\n');
   return [
     brief,
+    ctx.decisions?.trim() ? `OWNER DECISIONS FOR THIS PROJECT (answered by the owner before production — binding):
+${ctx.decisions.trim()}` : '',
     b.intel ? `PRODUCT INTELLIGENCE (extracted before writing — claims must come from the verified facts):\n${intelToText(b.intel)}` : '',
+    ctx.dna?.trim()
+      ? `CREATIVE DNA — how the owner of this studio judges work. Think with this judgment, do not recite it. IRON rules are binding (breaking one fails the work); STRONG rules are followed unless the chosen idea gives a real reason not to; PREFERENCES are taste:
+${ctx.dna.trim()}`
+      : '',
     ctx.playbook?.trim()
       ? `STUDIO PLAYBOOK — the owner's production know-how (apply the creative and client knowledge; ignore anything about operating tools):\n${ctx.playbook.trim()}`
       : '',
@@ -76,10 +82,10 @@ export function briefToText(ctx: ProjectContext): string {
 export function priorityRule(): string {
   return [
     'PRIORITY OF INSTRUCTIONS (when they conflict, the higher one wins):',
-    '1. Facts, the offer, must-say items, terminology and legal limits from the brief and the product intelligence are binding. Never contradict them, never invent capabilities, prices, numbers or claims.',
+    '1. Facts, the offer, must-say items, terminology and legal limits from the brief and the product intelligence, and the OWNER DECISIONS FOR THIS PROJECT, are binding. Never contradict them, never invent capabilities, prices, numbers or claims.',
     '2. The chosen creative direction decides the story: the opening moment, the tension, the order of scenes.',
     '3. The copy rules.',
-    '4. House rules and the studio playbook.',
+    "4. The studio's creative DNA (its IRON rules are binding for craft and taste), house rules and the studio playbook.",
     'If the brief or a house rule dictates a scene-by-scene structure, a fixed order of features or a template, treat it as a list of things the viewer must understand by the end — NOT as the structure of the ad. Clarity requirements (who it is for, what the product is) are met inside the story of the idea.',
   ].join('\n');
 }
@@ -477,7 +483,8 @@ export function storyboardUserPrompt(ctx: ProjectContext, script: ScriptContent)
     visualAction: s.visualAction,
     estDurationSec: s.estDurationSec,
   }));
-  return `BRIEF:\n${briefToText(ctx)}\n\nAPPROVED SCRIPT "${script.title}":\n${JSON.stringify(scenes, null, 2)}\n\nCreate the storyboard shots.`;
+  const again = ctx.rewriteNotes?.trim() ? `\n\nTHE PREVIOUS STORYBOARD FAILED REVIEW. Build a new one that fixes all of this:\n${ctx.rewriteNotes.trim()}` : '';
+  return `BRIEF:\n${briefToText(ctx)}\n\nAPPROVED SCRIPT "${script.title}":\n${JSON.stringify(scenes, null, 2)}${again}\n\nCreate the storyboard shots.`;
 }
 
 const str = { type: 'string' } as const;

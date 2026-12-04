@@ -7,6 +7,7 @@ import { daysUntil, fmtDate, fmtRelative } from '../lib/format';
 import { Icon } from '../components/Icon';
 import { LogoImg } from '../components/LogoImg';
 import { PlanLine, UsageLine } from '../components/UsageLine';
+import { AutonomyCard } from '../components/AutonomyCard';
 
 /* מסך "היום": מה מחכה לך למעלה, ואז הפרויקטים ככרטיסים עם תמונה ופס שלבים */
 
@@ -245,6 +246,7 @@ export function Dashboard() {
       </div>
 
       <RunningNow />
+      <AutonomyCard />
 
       {projects.some((p) => !isDone(p) && needsNudge(p)) && (
         <section className="t-section">
@@ -531,7 +533,7 @@ function NudgeModal({ p, onClose, onDone }: { p: ProjectSummary; onClose: () => 
   );
 }
 
-interface RunningItem { id: string; kind: 'job' | 'agent' | 'hf'; projectId: string; projectName: string; label: string; status: 'queued' | 'running'; since: string; cancel: string | null; tab: string }
+interface RunningItem { id: string; kind: 'job' | 'agent' | 'hf' | 'edit'; projectId: string; projectName: string; label: string; status: 'queued' | 'running'; since: string; cancel: string | null; tab: string }
 
 /** "מה רץ עכשיו": כל מה שהמערכת והמחשב עובדים עליו, בכל הפרויקטים, עם עצירה */
 function RunningNow() {
