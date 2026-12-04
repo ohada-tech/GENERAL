@@ -2,6 +2,7 @@
  * Selection Engine — בחירה כמסכת אלפא בגודל המסמך. כל פעולה מחזירה קנבס חדש (לא משנה במקום),
  * כדי שההיסטוריה תוכל לשמור הפניה זולה. כולל קווי "נמלים צועדות" שמחושבים פעם אחת לכל בחירה.
  */
+import { onPixelsReset } from './gpu-loss';
 import type { Doc, Pt, Rect } from './model';
 import { ctx2d, newCanvas } from './model';
 import { blurCanvas } from './adjust';
@@ -52,7 +53,7 @@ export function invertSel(doc: Doc): HTMLCanvasElement | null {
   return isEmpty(c) ? null : c;
 }
 
-const emptyCache = new WeakMap<HTMLCanvasElement, boolean>();
+let emptyCache = new WeakMap<HTMLCanvasElement, boolean>();
 export function isEmpty(c: HTMLCanvasElement) {
   if (emptyCache.has(c)) return emptyCache.get(c)!;
   const d = ctx2d(c).getImageData(0, 0, c.width, c.height).data;
@@ -62,7 +63,7 @@ export function isEmpty(c: HTMLCanvasElement) {
   return empty;
 }
 
-const boundsCache = new WeakMap<HTMLCanvasElement, Rect | null>();
+let boundsCache = new WeakMap<HTMLCanvasElement, Rect | null>();
 export function selBounds(c: HTMLCanvasElement): Rect | null {
   if (boundsCache.has(c)) return boundsCache.get(c)!;
   const { width: w, height: h } = c;
@@ -75,7 +76,7 @@ export function selBounds(c: HTMLCanvasElement): Rect | null {
 }
 
 /** קטעי הגבול של הבחירה (על קצוות הפיקסלים), מאוחדים לריצות — לציור חד בכל זום */
-const edgeCache = new WeakMap<HTMLCanvasElement, Float32Array>();
+let edgeCache = new WeakMap<HTMLCanvasElement, Float32Array>();
 export function selEdges(c: HTMLCanvasElement): Float32Array {
   const hit = edgeCache.get(c);
   if (hit) return hit;
@@ -158,3 +159,5 @@ export function growSel(doc: Doc, c: HTMLCanvasElement, px: number): HTMLCanvasE
   const g = grow(inv, -px);
   return invertSel({ ...doc, selection: g });
 }
+
+onPixelsReset(() => { emptyCache = new WeakMap(); boundsCache = new WeakMap(); edgeCache = new WeakMap(); });

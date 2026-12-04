@@ -2,6 +2,8 @@
  * דפוסים (Patterns) — לחותמת הדוגמה ול-Edit > Fill. כמה דפוסים מובנים שנוצרים בקוד,
  * ודפוסים של המשתמש מ-Edit > Define Pattern (מהבחירה או מהשכבה). דפוסי המשתמש נשמרים בדפדפן.
  */
+import { onPixelsReset } from './gpu-loss';
+import { encodeCanvas } from './io';
 import type { Editor } from './editor';
 import type { RasterLayer } from './model';
 import { copyCanvas, ctx2d, isXf, newCanvas, touch } from './model';
@@ -21,6 +23,7 @@ const BUILTIN: Array<{ id: PatternKind; name: string; size: number; c1: [number,
 ];
 
 let cache: Pattern[] | null = null;
+onPixelsReset(() => { cache = null; });
 const user: Pattern[] = [];
 const STORE = 'photoedit.patterns.v1';
 let loaded = false;
@@ -45,7 +48,7 @@ function loadUser() {
       const img = new Image();
       const c = newCanvas(1, 1);
       const pat: Pattern = { id: p.id, name: p.name, canvas: c };
-      img.onload = () => { c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext('2d')!.drawImage(img, 0, 0); };
+      img.onload = () => { c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext('2d')!.drawImage(img, 0, 0); void encodeCanvas(c).catch(() => undefined); };
       img.src = p.url;
       user.push(pat);
     }
@@ -70,6 +73,7 @@ export function definePattern(ed: Editor): Pattern | null {
   if (b.w * b.h > 2048 * 2048) { ed.toast('הדפוס גדול מדי (עד 2048×2048)', 'error'); return null; }
   const c = newCanvas(b.w, b.h);
   c.getContext('2d')!.drawImage(px, -b.x, -b.y);
+  void encodeCanvas(c).catch(() => undefined);
   loadUser();
   const p: Pattern = { id: `user-${Date.now().toString(36)}`, name: `דפוס ${user.length + 1} (${b.w}×${b.h})`, canvas: c };
   user.push(p);

@@ -4,6 +4,7 @@
  * ועוד שוליים קבועים. fitDocToArtboards מעדכן אותו בכל commit, כך שבחירות, מסכות וכל הכלים הקיימים
  * ממשיכים לעבוד במרחב המסמך הרגיל. כאן אין תלות בעורך (רק טיפוסים), כדי ש-io ו-render יוכלו לייבא.
  */
+import { onPixelsReset } from './gpu-loss';
 import type { ArtboardSpec, Doc, GroupLayer, Layer, Pt, Rect } from './model';
 import { cloneLayer, ctx2d, findLayer, isXf, makeGroup, makeShape, newCanvas, touch, unionRect, walk } from './model';
 import { contentBounds, layerBounds } from './render';
@@ -239,6 +240,7 @@ export function thumbSource(doc: Doc): { doc: Doc; crop: Rect } | null {
 /* ---------- ציור על הקנבס (במרחב המסמך, אחרי הטרנספורם של התצוגה) ---------- */
 
 let checker: HTMLCanvasElement | null = null;
+onPixelsReset(() => { checker = null; });
 
 /** צל רך, רקע לבן ולוח שחמט למשטחים שקופים — לפני הקומפוזיציה */
 export function paintArtboardBackdrop(x: CanvasRenderingContext2D, doc: Doc, z: number, dx: number, dy: number) {

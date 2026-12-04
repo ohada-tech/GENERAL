@@ -2,6 +2,7 @@
  * פתיחת PSD/PSB כשכבות עריכה. כלל: המראה קודם. מה שאפשר לערוך אצלנו (טקסט, צורה, אפקט, התאמה, מסכה) נפתח כעריך,
  * ומה שלא — נפתח כפיקסלים כמו שפוטושופ שמר, עם אזהרה בסיכום.
  */
+import { staleVersion } from '../lib/autoUpdate';
 import type { Layer as PLayer, LayerMaskData, Psd } from 'ag-psd';
 import { adjustDef } from './adjust';
 import { makeArtboard } from './artboards';
@@ -33,7 +34,9 @@ export async function openPsd(buf: ArrayBuffer, name: string, custom: Iterable<s
   if (mode === 7 || mode === 8 || mode === 9) throw new Error('קובץ ה-PSD שמור ב-Lab, Duotone או Multichannel. בפוטושופ: Image > Mode > RGB, לשמור ולפתוח שוב');
   const H = head.getUint32(14), W = head.getUint32(18);
   if (W > MAX_SIDE || H > MAX_SIDE || W * H > MAX_AREA) throw new Error(`המסמך גדול מדי לדפדפן (${W}×${H}). בפוטושופ: Image > Image Size, להקטין ולשמור שוב`);
-  const { readPsd } = await import('ag-psd');
+  const { readPsd, initializeCanvas } = await import('ag-psd').catch(staleVersion);
+  // הקנבסים שהספרייה יוצרת נכנסים לשכבות: גם הם משוחזרים אחרי נפילת כרטיס מסך
+  initializeCanvas(newCanvas);
   let psd: Psd | null = null, fxModes = false;
   for (let tries = 0; !psd; tries++) {
     try {

@@ -16,7 +16,17 @@ async function liveBuild(): Promise<string | null> {
   }
 }
 
+/** מי שמחזיק עבודה פתוחה שטעינה מחדש תמחק (גם כשהוא לא על המסך) נרשם כאן, והעדכון מחכה לו */
+const holds: Array<() => boolean> = [];
+export const holdUpdate = (f: () => boolean) => { holds.push(f); };
+
+/** חלון שנשאר פתוח אחרי פריסה: קבצי הקוד שלו כבר לא בשרת, וחלק שעוד לא נטען לא ייטען */
+export const staleVersion = (e: unknown): never => {
+  throw navigator.onLine ? new Error('יש גרסה חדשה של המערכת. לשמור, לרענן את הדף ולנסות שוב') : e;
+};
+
 function busy() {
+  if (holds.some((f) => f())) return true;
   const a = document.activeElement as HTMLElement | null;
   const typing = !!a && (a.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName));
   return typing || !!document.querySelector('[data-editing="true"]');

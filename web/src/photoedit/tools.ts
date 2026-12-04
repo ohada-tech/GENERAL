@@ -1366,5 +1366,14 @@ export function pointerUp(ed: Editor, e: PtrEvt) {
   t?.up?.(ed, e);
 }
 
+/** עוצר גרירה או ציור באמצע בלי לבצע אותם (כרטיס המסך נפל, והקנבסים שלהם ריקים) */
+export function abortPointer(ed: Editor) {
+  const t = dragTool;
+  dragTool = null;
+  stroke = null;
+  t?.cancel?.(ed);
+  ed.endInteract();
+}
+
 export function anyPaintActive() { return !!stroke; }
 export { xfLeaves };

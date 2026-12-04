@@ -3,6 +3,7 @@
  * כלל ברזל: קנבס של מצב שנשמר בהיסטוריה לא משתנה במקום. כל עריכת פיקסלים יוצרת קנבס חדש (copy-on-write),
  * וכך תמונת מצב בהיסטוריה היא שכפול זול של המאפיינים בלבד.
  */
+import { watchCanvas } from './gpu-loss';
 import type { SavedPath, SubPath } from './paths';
 import { cloneSubs } from './paths';
 
@@ -212,6 +213,7 @@ export function newCanvas(w: number, h: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(w));
   c.height = Math.max(1, Math.round(h));
+  watchCanvas(c);
   return c;
 }
 

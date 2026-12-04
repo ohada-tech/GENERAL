@@ -27,13 +27,20 @@ import { LiquifyDialog } from './liquify-dialog';
 import { AiBar } from './ai-ui';
 import { hasDeform } from '../tools-warp';
 import { hasArtboards } from '../artboards';
+import { ai } from '../ai';
+import { holdUpdate } from '../../lib/autoUpdate';
 import '../photoedit.css';
 
 /** עורך יחיד לכל האפליקציה — מעבר לעמוד אחר וחזרה לא סוגר מסמכים פתוחים */
 let singleton: Editor | null = null;
 /** חשוף גם ל-Claude (אוטומציה ובדיקות): window.__PHOTOEDIT__ */
 const getEditor = () => {
-  if (!singleton) { singleton = new Editor(); (window as unknown as { __PHOTOEDIT__?: Editor }).__PHOTOEDIT__ = singleton; }
+  if (!singleton) {
+    const ed = singleton = new Editor();
+    (window as unknown as { __PHOTOEDIT__?: Editor }).__PHOTOEDIT__ = ed;
+    // גרסה חדשה של המערכת: כל עוד מסמך פתוח (גם מעמוד אחר), נפתח, או עבודת AI רצה, הדף לא נטען מחדש
+    holdUpdate(() => ed.docs.length > 0 || ed.opening > 0 || !!ai.busy);
+  }
   return singleton;
 };
 
@@ -1168,7 +1175,7 @@ export default function PhotoEditApp() {
   }, [projectId]);
 
   return (
-    <div className="pe-app" dir="ltr">
+    <div className="pe-app" dir="ltr" inert={ed.healing}>
       <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" precedence="default" />
       <MenuBar ed={ed} projectId={projectId} projectName={projectName} />
       <OptionsBar ed={ed} />

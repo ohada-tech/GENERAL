@@ -6,6 +6,7 @@
  *  - Generative Fill: החיתוך סביב הבחירה נשלח לשרת (/api/photoedit/ai/fill) — OpenAI עם מסכה, או Nano Banana Pro
  *    בהיגספילד דרך העובד המקומי. התוצאה חוזרת כשכבה עם מסכה מהבחירה; כמה וריאציות = קבוצה, אחת גלויה.
  */
+import { staleVersion } from '../lib/autoUpdate';
 import type { Editor, DocState } from './editor';
 import type { Doc, GroupLayer, Layer, RasterLayer, Rect } from './model';
 import { copyCanvas, makeGroup, makeRaster, newCanvas, touch } from './model';
@@ -46,7 +47,7 @@ export async function segment(ed: Editor, src: HTMLCanvasElement): Promise<Uint8
   const setBusy = (label: string, pct: number | null) => { ai.busy = { label, pct }; ed.emit(); };
   setBusy('טוען את מודל ההפרדה…', null);
   try {
-    const { removeBackground } = await import('@imgly/background-removal');
+    const { removeBackground } = await import('@imgly/background-removal').catch(staleVersion);
     // רקע לבן מאחורי פיקסלים שקופים — המודל לא אוהב שקיפות
     const flat = newCanvas(src.width, src.height), fx = flat.getContext('2d')!;
     fx.fillStyle = '#fff';

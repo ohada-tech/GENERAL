@@ -4,7 +4,8 @@
  */
 import { applyAdjust, applyFilter, adjustDef, type FilterDef, FILTERS } from './adjust';
 import { History } from './history';
-import { cloud, encodeCanvas, fileToCanvas, recovery, registerFont, deserialize, serialize, exportBlob, downloadBlob, safeName, type ExportOpts, urlToCanvas } from './io';
+import { forgiveBorn, healed, isGone, isLost, onPixelLoss } from './gpu-loss';
+import { cloud, encodeCanvas, protect, fileToCanvas, recovery, registerFont, deserialize, serialize, exportBlob, downloadBlob, safeName, type ExportOpts, urlToCanvas } from './io';
 import type { AdjustKind, BlendMode, Doc, Effects, FxKey, Fill, GroupLayer, Layer, Pt, RasterLayer, Rect, ShapeKind, TextLayer, TextStyle, XfLayer } from './model';
 import {
   aabb, apply, clamp, cloneLayer, copyCanvas, ctx2d, defaultTextStyle, findLayer, flatForPanel, isXf, makeAdjust, makeGroup,
@@ -16,9 +17,10 @@ import { Shortcuts, comboOf } from './shortcuts';
 import { defaultEffects } from './model';
 
 import { shiftRuns, styleAt, textLook } from './runs';
+import { staleVersion } from '../lib/autoUpdate';
 import { clearTextCache, dropLayouts, ensureFont, fontString, layoutText } from './text';
 import { ArtCache } from './art-cache';
-import { TOOLS, type PtrEvt, type Tool, type ToolId } from './tools';
+import { abortPointer, TOOLS, type PtrEvt, type Tool, type ToolId } from './tools';
 import { antsSelection, paintSelectionOverlays } from './select-ops';
 import { runSelectCmd } from './select-cmds';
 import { runAiCmd } from './ai';
@@ -228,6 +230,69 @@ export class Editor {
     this.positionTextArea();
     this.emit();
   };
+
+  /** כרטיס המסך נפל ותמונות משוחזרות: העורך נעול לרגע, כדי שפעולה לא תעתיק תמונה ריקה */
+  healing = false;
+  constructor() {
+    onPixelLoss(() => {
+      this.healing = true;
+      abortPointer(this);
+      if (this.docs.length) this.toast('כרטיס המסך נפל. משחזר את התמונות…', 'info', 30000);
+      else this.emit();
+    }, () => this.afterLoss());
+  }
+
+  /** סוף השחזור: מה שלא חזר לא נשאר ריק — חוזרים למצב התקין האחרון, ומצבים ריקים יוצאים מההיסטוריה */
+  private afterLoss() {
+    const gone = (c: HTMLCanvasElement | null) => !!c && isGone(c);
+    const sick = (ls: Layer[], ch: Doc['channels'], test: (c: HTMLCanvasElement) => boolean = isGone) => {
+      let bad = (ch ?? []).some((c) => test(c.canvas));
+      walk(ls, (l) => { if ((l.type === 'raster' && test(l.canvas)) || (l.mask && test(l.mask.canvas))) bad = true; });
+      return bad;
+    };
+    this.cancelTransient();
+    const cb = this.clipboard;
+    if (cb && (cb.kind === 'pixels' ? gone(cb.canvas) : sick(cb.layers, []))) { this.clipboard = null; this.clipboardFresh = false; }
+    let back = 0, dead = 0;
+    for (const st of this.docs) {
+      const h = st.history;
+      for (const s of h.states) if (gone(s.selection)) s.selection = null;
+      if (gone(st.doc.selection)) st.doc.selection = null;
+      if (gone(st.lastSelection)) st.lastSelection = null;
+      const ok = h.states.map((s) => !sick(s.layers, s.channels));
+      if (sick(st.doc.layers, st.doc.channels)) {
+        const steps = h.index;
+        let i = steps;
+        while (i >= 0 && !ok[i]) i--;
+        if (i < 0) i = ok.indexOf(true);
+        // נוצר בזמן השחזור ולא התרוקן: אין סימן שהוא ריק, והוא נשאר
+        if (i < 0) { if (sick(st.doc.layers, st.doc.channels, isLost)) dead++; continue; }
+        const o0 = snapOrigin.get(h.states[h.index]) ?? { x: 0, y: 0 }, o1 = snapOrigin.get(h.states[i]) ?? { x: 0, y: 0 };
+        st.panX -= (o1.x - o0.x) * st.zoom;
+        st.panY -= (o1.y - o0.y) * st.zoom;
+        st.selected = h.restore(st.doc, i).filter((id) => findLayer(st.doc.layers, id));
+        st.active = st.selected[st.selected.length - 1] ?? null;
+        st.opMark++;
+        back += Math.max(1, steps - i);
+      }
+      if (ok[h.index]) {
+        const cur = h.states[h.index];
+        h.states = h.states.filter((_, k) => ok[k]);
+        h.index = h.states.indexOf(cur);
+      }
+      // תמונות ממוזערות ומטמונים לפי גרסת שכבה חושבו אולי מתמונה ריקה
+      walk(st.doc.layers, touch);
+    }
+    forgiveBorn();
+    this.healing = false;
+    if (dead) this.toast('כרטיס המסך נפל לפני שהתמונה נשמרה, ואין ממה לשחזר אותה. לפתוח את הקובץ מחדש', 'error', 15000);
+    else if (back) this.toast(back > 1 ? `התמונות שוחזרו. ${back} הפעולות האחרונות לפני הנפילה לא נשמרו ובוטלו` : 'התמונות שוחזרו. הפעולה האחרונה לפני הנפילה לא נשמרה ובוטלה', 'info', 9000);
+    else if (this.docs.length) this.toast('התמונות שוחזרו', 'ok');
+    dropLayouts();
+    this.redraw(true);
+    this.emit();
+    if (this.docs.some((s) => this.isDirty(s))) this.scheduleSave();
+  }
 
   attach(canvas: HTMLCanvasElement, rulerX: HTMLCanvasElement, rulerY: HTMLCanvasElement, host: HTMLDivElement) {
     this.canvas = canvas; this.rulerX = rulerX; this.rulerY = rulerY; this.overlayHost = host;
@@ -750,6 +815,7 @@ export class Editor {
     st.history.push(History.take(doc, label, st.selected));
     this.docs.push(st);
     this.cur = this.docs.length - 1;
+    void protect(doc, () => this.docs.includes(st));
     this.redraw(true);
     this.emit();
     return st;
@@ -837,6 +903,7 @@ export class Editor {
     this.redraw(true);
     this.emit();
     this.scheduleSave();
+    this.guardPixels(st);
   }
 
   /** שינויים רצופים מפאנל (גרירת סליידר, הקלדה) נאספים לפעולה אחת בהיסטוריה */
@@ -1092,6 +1159,7 @@ export class Editor {
 
   private spaceDown = false;
   onKeyDown = (e: KeyboardEvent) => {
+    if (this.healing) { e.preventDefault(); return; }
     const t = e.target as HTMLElement | null;
     const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
     if (typing) {
@@ -1789,6 +1857,7 @@ export class Editor {
   }
 
   async paste(e: ClipboardEvent) {
+    if (this.healing) return;
     const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
     if (this.clipboardFresh && this.clipboard && this.doc) { this.pasteInternal(); return; }
     if (files.length) {
@@ -2163,7 +2232,13 @@ export class Editor {
     input.click();
   }
 
+  /** קובץ או מסמך באמצע פתיחה: עדיין לא ברשימת המסמכים, אבל טעינה מחדש של הדף תאבד אותו */
+  opening = 0;
   async importFiles(files: File[], asDoc: boolean, at?: Pt) {
+    this.opening++;
+    try { await this.importAll(files, asDoc, at); } finally { this.opening--; }
+  }
+  private async importAll(files: File[], asDoc: boolean, at?: Pt) {
     for (const f of files) {
       try {
         if (/\.(photoedit|json)$/i.test(f.name)) {
@@ -2188,7 +2263,7 @@ export class Editor {
   /** PSD נפתח תמיד כמסמך חדש עם שכבות (הממיר והספרייה נטענים רק כשצריך) */
   async openPsdFile(f: File) {
     this.toast(`פותח את ⁨${f.name}⁩…`, 'info', 60000);
-    const { openPsd } = await import('./psd');
+    const { openPsd } = await import('./psd').catch(staleVersion);
     const r = await openPsd(await f.arrayBuffer(), f.name, customFonts);
     this.addDoc(r.doc);
     const head = `נפתח ⁨${f.name}⁩: ${r.layers} שכבות, ${r.texts} טקסטים לעריכה`;
@@ -2212,6 +2287,7 @@ export class Editor {
   async openCloud(id: string) {
     const existing = this.docs.findIndex((s) => s.doc.serverId === id);
     if (existing >= 0) { this.switchTo(existing); return; }
+    this.opening++;
     try {
       const doc = await cloud.load(id);
       for (const f of doc.fonts) customFonts.add(f.family);
@@ -2220,7 +2296,7 @@ export class Editor {
       this.emit();
     } catch (e) {
       this.toast(e instanceof Error ? e.message : String(e), 'error');
-    }
+    } finally { this.opening--; }
   }
 
   async openUrl(url: string, name: string, projectId: string | null, asLayer = false) {
@@ -2233,6 +2309,19 @@ export class Editor {
     }
   }
 
+  /** ציור רצוף דוחה את השמירה המקומית שוב ושוב: בלי זה נפילה של כרטיס המסך מוחקת את כולו */
+  private guarding = new WeakSet<DocState>();
+  private guardPixels(st: DocState) {
+    if (this.guarding.has(st)) return;
+    this.guarding.add(st);
+    window.setTimeout(() => {
+      const mark = st.opMark;
+      void protect(st.doc, () => this.docs.includes(st)).finally(() => {
+        this.guarding.delete(st);
+        if (st.opMark !== mark && this.docs.includes(st)) this.guardPixels(st);
+      });
+    }, 2000);
+  }
   private saveTimer = 0;
   private recTimer = 0;
   scheduleSave() {
@@ -2258,12 +2347,15 @@ export class Editor {
 
   async saveState(st: DocState, auto: boolean) {
     if (this.cloudOk === false) {
-      await recovery.put(st.doc);
-      st.savedMark = st.opMark;
-      if (!auto) this.toast('נשמר בדפדפן (אין חיבור לשרת המערכת)', 'info');
+      const mark = st.opMark;
+      const ok = await recovery.put(st.doc);
+      if (ok) st.savedMark = mark;
+      if (!auto && !ok) this.toast('השמירה בדפדפן נכשלה', 'error');
+      else if (!auto) this.toast('נשמר בדפדפן (אין חיבור לשרת המערכת)', 'info');
       this.emit();
       return;
     }
+    await healed();
     const mark = st.opMark;
     st.saving = true;
     st.saveError = null;
@@ -2304,6 +2396,7 @@ export class Editor {
 
   async downloadProject() {
     const d = this.doc!;
+    await healed();
     const body = JSON.stringify(await serialize(d));
     downloadBlob(new Blob([body], { type: 'application/json' }), `${safeName(d.name)}.photoedit`);
   }

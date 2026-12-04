@@ -5,7 +5,7 @@ import { opaqueRect } from '../../web/src/photoedit/render.js';
 import { serialize, serializeBlob } from '../../web/src/photoedit/io.js';
 
 /** קנבס מדומה: מספיק לקידוד, ונבדל מכל קנבס אחר לפי זהות */
-const canvas = (data: string) => ({ width: 4, height: 4, toBlob: (cb: (b: Blob) => void) => cb(new Blob([data])) }) as never;
+const canvas = (data: string) => ({ width: 4, height: 4, addEventListener: () => undefined, toBlob: (cb: (b: Blob) => void) => cb(new Blob([data])) }) as never;
 
 const tree = () => {
   const c = canvas('A');

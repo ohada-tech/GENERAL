@@ -3,8 +3,9 @@
  * פורמט הפרויקט (.photoedit, JSON): כל השכבות במבנה מלא — טקסט נשאר טקסט, צורות נשארות צורות, פיקסלים ומסכות כ-PNG.
  * שמירה בענן = השרת של AI Production AP (דיסק קבוע). שחזור אחרי קריסה = IndexedDB בדפדפן.
  */
+import { healed, isGone, lossEpoch, setEncoded, watchCanvas } from './gpu-loss';
 import type { Doc, Layer, XfLayer } from './model';
-import { ctx2d, isXf, newCanvas, rgba, uid } from './model';
+import { ctx2d, isXf, newCanvas, rgba, uid, walk } from './model';
 import { layerMatrix, localSize, renderDoc, renderSingle, shapePath } from './render';
 import { clearTextCache, layoutText, verticalChars } from './text';
 import { isStyled, sanitizeFx } from './model';
@@ -18,11 +19,19 @@ export const VERSION = 1;
 /* ---------- קנבס <-> PNG ---------- */
 
 const encCache = new WeakMap<HTMLCanvasElement, Promise<string>>();
+/** מתי קודד מהקנבס עצמו. תמונה שנטענה מקובץ היא המקור, ותמיד תקינה */
+const encAt = new WeakMap<HTMLCanvasElement, number>();
+setEncoded((c) => { const url = encCache.get(c); return url && { url, at: encAt.get(c) ?? -Infinity, drop: () => { encCache.delete(c); encAt.delete(c); textCache.delete(c); } }; });
+const GONE = 'תמונה אבדה בנפילת כרטיס המסך, ולכן לא נשמרה';
 export function encodeCanvas(c: HTMLCanvasElement): Promise<string> {
   const hit = encCache.get(c);
   if (hit) return hit;
+  // תמונה שהתרוקנה בנפילת כרטיס מסך לא נשמרת ריקה על העותק הטוב
+  if (isGone(c)) return Promise.reject(new Error(GONE));
+  watchCanvas(c);
   const p = new Promise<string>((resolve, reject) => {
     c.toBlob((b) => {
+      if (isGone(c)) return reject(new Error(GONE));
       if (!b) return reject(new Error('קידוד תמונה נכשל'));
       const r = new FileReader();
       r.onload = () => resolve(String(r.result));
@@ -31,9 +40,24 @@ export function encodeCanvas(c: HTMLCanvasElement): Promise<string> {
     }, 'image/png');
   });
   encCache.set(c, p);
+  encAt.set(c, performance.now());
   // כישלון חד-פעמי לא נשמר: הניסיון הבא מקודד מחדש
   p.catch(() => encCache.delete(c));
   return p;
+}
+
+/** מקודד ברקע, אחת אחרי השנייה, תמונות שעוד לא נשמרו (PSD, תמונה שנפתחה): בלי קידוד אין ממה לשחזר אותן */
+export async function protect(doc: Doc, open: () => boolean) {
+  const all = new Set<HTMLCanvasElement>();
+  walk(doc.layers, (l) => { if (l.type === 'raster') all.add(l.canvas); if (l.mask) all.add(l.mask.canvas); });
+  for (const c of doc.channels ?? []) all.add(c.canvas);
+  for (const c of all) {
+    if (encCache.has(c)) continue;
+    await new Promise((r) => setTimeout(r, 200));
+    await healed();
+    if (!open()) return;
+    await encodeCanvas(c).catch(() => undefined);
+  }
 }
 
 /** הטקסט של אותה תמונה כ-Blob. נבנה פעם אחת לכל קנבס, כך ששמירה לא מעתיקה שוב את כל התמונות במסמך */
@@ -244,6 +268,15 @@ export function exportCanvas(doc: Doc, o: Pick<ExportOpts, 'scale' | 'transparen
 }
 
 export async function exportBlob(doc: Doc, o: ExportOpts): Promise<Blob> {
+  // כרטיס המסך נפל באמצע: מה שיצא עלול להיות ריק, ומייצאים שוב אחרי השחזור
+  for (;;) {
+    await healed();
+    const at = lossEpoch(), b = await exportOnce(doc, o);
+    if (lossEpoch() === at) return b;
+  }
+}
+
+async function exportOnce(doc: Doc, o: ExportOpts): Promise<Blob> {
   if (o.format === 'svg') return new Blob([await exportSvg(doc, o)], { type: 'image/svg+xml' });
   const c = exportCanvas(doc, o);
   const type = o.format === 'jpg' ? 'image/jpeg' : o.format === 'webp' ? 'image/webp' : 'image/png';
@@ -381,6 +414,8 @@ export const cloud = {
     return doc;
   },
   async save(doc: Doc): Promise<CloudDoc> {
+    await healed();
+    const at = lossEpoch();
     const body = await serializeBlob(doc);
     const fd = new FormData();
     if (doc.serverId) fd.append('id', doc.serverId);
@@ -390,6 +425,7 @@ export const cloud = {
     fd.append('height', String(doc.height));
     fd.append('doc', body, 'doc.photoedit');
     fd.append('thumb', await thumbBlob(doc), 'thumb.png');
+    if (lossEpoch() !== at) { dropTexts(doc); throw new Error('כרטיס המסך נפל באמצע השמירה. לשמור שוב'); }
     try { return await json<CloudDoc>(await fetch('/api/photoedit/docs', { method: 'POST', body: fd })); }
     catch (e) { dropTexts(doc); throw e; }
   },
@@ -427,9 +463,13 @@ function idb(): Promise<IDBDatabase> {
 export interface RecoveryEntry { id: string; name: string; time: number; data: string | Blob }
 
 export const recovery = {
-  async put(doc: Doc) {
+  /** true = נשמר */
+  async put(doc: Doc): Promise<boolean> {
     try {
+      await healed();
+      const at = lossEpoch();
       const data = await serializeBlob(doc);
+      if (lossEpoch() !== at) return false;
       const db = await idb();
       await new Promise<void>((res, rej) => {
         const tx = db.transaction('recovery', 'readwrite');
@@ -438,7 +478,8 @@ export const recovery = {
         tx.onerror = () => rej(tx.error);
         tx.onabort = () => dropTexts(doc);
       });
-    } catch { dropTexts(doc); /* אחסון חסום — ממשיכים בלי שחזור מקומי */ }
+      return true;
+    } catch { dropTexts(doc); return false; /* אחסון חסום — ממשיכים בלי שחזור מקומי */ }
   },
   async list(): Promise<RecoveryEntry[]> {
     try {

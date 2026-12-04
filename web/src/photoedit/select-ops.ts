@@ -2,6 +2,7 @@
  * גשר בין אלגוריתמי הבחירה הטהורים (selection-algo.ts) לבין קנבסים: המרות אלפא⇄קנבס, מקור פיקסלים במטמון,
  * ושכבות התצוגה על הקנבס — Quick Mask אדום, תצוגה מקדימה של Select and Mask, ומסכה לבד / Overlay אדום (\).
  */
+import { onPixelsReset } from './gpu-loss';
 import type { Editor } from './editor';
 import type { Doc, Layer } from './model';
 import { ctx2d, newCanvas, walk } from './model';
@@ -66,7 +67,7 @@ export function sourceFor(ed: Editor, allLayers: boolean, withGrad: boolean) {
 
 /* ---------- שכבות תצוגה על הקנבס ---------- */
 
-const redCache = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+let redCache = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
 let redNull: HTMLCanvasElement | null = null;
 
 /** אדום מלא מחוץ לאלפא (מה שלא נבחר / מה שהמסכה מסתירה) */
@@ -86,7 +87,7 @@ export function redOutside(c: HTMLCanvasElement | null, w: number, h: number): H
   return o;
 }
 
-const grayCache = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+let grayCache = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
 /** המסכה לבד בגווני אפור: שחור = מוסתר, לבן = נראה */
 export function grayOf(c: HTMLCanvasElement): HTMLCanvasElement {
   const hit = grayCache.get(c);
@@ -104,7 +105,7 @@ export function grayOf(c: HTMLCanvasElement): HTMLCanvasElement {
   return o;
 }
 
-const onBgCache = new WeakMap<HTMLCanvasElement, { key: string; c: HTMLCanvasElement }>();
+let onBgCache = new WeakMap<HTMLCanvasElement, { key: string; c: HTMLCanvasElement }>();
 /** הקומפוזיציה דרך הבחירה, על רקע שחור או לבן (Select and Mask: On Black / On White) */
 function onBackground(comp: HTMLCanvasElement, sel: HTMLCanvasElement, bg: string): HTMLCanvasElement {
   const key = `${bg}|${comp.width}x${comp.height}`;
@@ -172,3 +173,5 @@ export function blendLumaIntoSelection(sel: HTMLCanvasElement | null, src: HTMLC
   }
   return canvasFromAlpha(out, w, h);
 }
+
+onPixelsReset(() => { redCache = new WeakMap(); grayCache = new WeakMap(); onBgCache = new WeakMap(); redNull = null; srcCache = null; });

@@ -2,6 +2,7 @@
  * Canvas Engine — מרכיב את המסמך מהשכבות: תוכן, מסכה, אפקטים, Clipping, קבוצות ושכבות התאמה.
  * מנותק מהממשק: מקבל מסמך ומחזיר קנבס. משמש גם לתצוגה (בסקאלה מוקטנת בזמן גרירה), גם לייצוא וגם לתמונות ממוזערות.
  */
+import { onPixelsReset } from './gpu-loss';
 import { applyAdjust, blurCanvas } from './adjust';
 import type { AdjustLayer, Doc, Effects, FxKey, Layer, Mask, Rect, ShapeLayer, XfLayer } from './model';
 import { FX_KEYS, aabb, apply, cornersOf, ctx2d, gco, isStyled, isXf, newCanvas, rgba, unionRect, xfMatrix } from './model';
@@ -25,9 +26,9 @@ export function layerMatrix(l: XfLayer): DOMMatrix {
 }
 
 /** תיבת התוכן במרחב המקומי. לפיקסלים — רק האזור הלא-שקוף (כמו תיבת הטרנספורם בפוטושופ) */
-const boundsCache = new WeakMap<HTMLCanvasElement, Rect | null>();
+let boundsCache = new WeakMap<HTMLCanvasElement, Rect | null>();
 /** כל פיקסל שאינו שקוף לגמרי (גם שוליים חלשים מאוד): לחישוב מה לצייר. מתמלא יחד עם boundsCache */
-const inkCache = new WeakMap<HTMLCanvasElement, Rect | null>();
+let inkCache = new WeakMap<HTMLCanvasElement, Rect | null>();
 export function contentBounds(c: HTMLCanvasElement): Rect | null {
   if (boundsCache.has(c)) return boundsCache.get(c)!;
   const { width: w, height: h } = c;
@@ -97,7 +98,8 @@ const step = (n: number) => (n <= 256 ? Math.ceil(n / 32) * 32 : n <= 1024 ? Mat
 /** כרטיס המסך איבד את מה שבזיכרון שלו (איפוס דרייבר, עומס): תמונות ששמרנו כבר ריקות. נרשם מי שצריך לצייר מחדש */
 let onLoss: (() => void) | null = null;
 export const onGpuLoss = (f: () => void) => { onLoss = f; };
-const gpuLost = () => { mipCache = new WeakMap(); effCache = new WeakMap(); dropWarped(); onLoss?.(); };
+const gpuLost = () => { mipCache = new WeakMap(); effCache = new WeakMap(); boundsCache = new WeakMap(); inkCache = new WeakMap(); dropWarped(); onLoss?.(); };
+onPixelsReset(gpuLost);
 
 /** קנבס לתצוגה ולעבודה: קריאת פיקסלים ממנו לא מעבירה אותו לציור בתוכנה, שאיטי פי כמה */
 export function gpuCanvas(w: number, h: number) {
