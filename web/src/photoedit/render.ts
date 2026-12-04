@@ -4,10 +4,11 @@
  */
 import { applyAdjust, blurCanvas } from './adjust';
 import type { AdjustLayer, Doc, Effects, FxKey, Layer, Mask, Rect, ShapeLayer, XfLayer } from './model';
-import { FX_KEYS, aabb, apply, cornersOf, ctx2d, gco, isStyled, isXf, newCanvas, rgba, xfMatrix } from './model';
+import { FX_KEYS, aabb, apply, cornersOf, ctx2d, gco, isStyled, isXf, newCanvas, rgba, unionRect, xfMatrix } from './model';
 import { drawText, layoutText } from './text';
 import { traceSubs, type Mat } from './paths';
-import { deformCorners, deformSamples, drawDeformed, isDeformed } from './deform';
+import { deformCorners, deformDrawn, deformSamples, drawDeformed, dropWarped, isDeformed } from './deform';
+import type { ArtCache } from './art-cache';
 
 /* ---------- מידות ומטריצות ---------- */
 
@@ -25,23 +26,34 @@ export function layerMatrix(l: XfLayer): DOMMatrix {
 
 /** תיבת התוכן במרחב המקומי. לפיקסלים — רק האזור הלא-שקוף (כמו תיבת הטרנספורם בפוטושופ) */
 const boundsCache = new WeakMap<HTMLCanvasElement, Rect | null>();
+/** כל פיקסל שאינו שקוף לגמרי (גם שוליים חלשים מאוד): לחישוב מה לצייר. מתמלא יחד עם boundsCache */
+const inkCache = new WeakMap<HTMLCanvasElement, Rect | null>();
 export function contentBounds(c: HTMLCanvasElement): Rect | null {
   if (boundsCache.has(c)) return boundsCache.get(c)!;
   const { width: w, height: h } = c;
   const d = ctx2d(c).getImageData(0, 0, w, h).data;
-  let x0 = w, y0 = h, x1 = -1, y1 = -1;
-  for (let y = 0; y < h; y++) {
-    const row = y * w * 4;
-    for (let x = 0; x < w; x++) {
-      if (d[row + x * 4 + 3] > 2) {
-        if (x < x0) x0 = x; if (x > x1) x1 = x;
-        if (y < y0) y0 = y; if (y > y1) y1 = y;
-      }
-    }
-  }
-  const r = x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+  const r = opaqueRect(d, w, h, 2);
   boundsCache.set(c, r);
+  inkCache.set(c, opaqueRect(d, w, h, 0));
   return r;
+}
+
+/** התיבה של כל הפיקסלים שהאלפא שלהם מעל min. סורק מהשוליים פנימה, כך שתמונה אטומה עולה כמעט כלום */
+export function opaqueRect(d: Uint8ClampedArray, w: number, h: number, min: number): Rect | null {
+  const row = (y: number) => {
+    for (let i = y * w * 4 + 3, end = i + w * 4; i < end; i += 4) if (d[i] > min) return true;
+    return false;
+  };
+  let y0 = 0, y1 = h - 1, x0 = w, x1 = -1;
+  while (y0 < h && !row(y0)) y0++;
+  if (y0 === h) return null;
+  while (!row(y1)) y1--;
+  for (let y = y0; y <= y1; y++) {
+    const o = y * w * 4 + 3;
+    for (let x = 0; x < x0; x++) if (d[o + x * 4] > min) { x0 = x; break; }
+    for (let x = w - 1; x > x1; x--) if (d[o + x * 4] > min) { x1 = x; break; }
+  }
+  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
 
 export function localBox(l: XfLayer): Rect {
@@ -79,41 +91,68 @@ export function layerBounds(l: Layer): Rect | null {
 
 /* ---------- מאגר קנבסים לכל מעבר רינדור ---------- */
 
+/** צעדי גודל לקנבסי עבודה: מעט גדלים שונים, כדי שהמאגר ימחזר אותם בין שכבות ובין פריימים */
+const step = (n: number) => (n <= 256 ? Math.ceil(n / 32) * 32 : n <= 1024 ? Math.ceil(n / 64) * 64 : Math.ceil(n / 128) * 128);
+
+/** כרטיס המסך איבד את מה שבזיכרון שלו (איפוס דרייבר, עומס): תמונות ששמרנו כבר ריקות. נרשם מי שצריך לצייר מחדש */
+let onLoss: (() => void) | null = null;
+export const onGpuLoss = (f: () => void) => { onLoss = f; };
+const gpuLost = () => { mipCache = new WeakMap(); effCache = new WeakMap(); dropWarped(); onLoss?.(); };
+
+/** קנבס לתצוגה ולעבודה: קריאת פיקסלים ממנו לא מעבירה אותו לציור בתוכנה, שאיטי פי כמה */
+export function gpuCanvas(w: number, h: number) {
+  const c = newCanvas(w, h);
+  c.getContext('2d', { willReadFrequently: false });
+  c.addEventListener('contextlost', gpuLost);
+  c.addEventListener('contextrestored', gpuLost);
+  return c;
+}
+
+/** כמה זיכרון גרפי מותר למאגר להחזיק פנוי, ואחרי כמה זמן גודל שלא שימש משתחרר */
+const POOL_BYTES = 192 * 1024 * 1024, POOL_IDLE = 1500;
+
 class Pool {
   private free = new Map<string, HTMLCanvasElement[]>();
-  private used: Array<[string, HTMLCanvasElement]> = [];
-  /** מספר המעבר האחרון שבו כל גודל שימש */
+  private used = new Map<HTMLCanvasElement, string>();
   private seen = new Map<string, number>();
-  private pass = 0;
+  private bytes = 0;
   get(w: number, h: number) {
     const k = `${w}x${h}`;
-    const list = this.free.get(k);
-    const c = list?.pop() ?? newCanvas(w, h);
+    const hit = this.free.get(k)?.pop();
+    if (hit) this.bytes -= w * h * 4;
+    const c = hit ?? gpuCanvas(w, h);
     const x = c.getContext('2d')!;
     x.setTransform(1, 0, 0, 1, 0, 0);
     x.globalAlpha = 1;
     x.globalCompositeOperation = 'source-over';
     x.clearRect(0, 0, w, h);
-    this.used.push([k, c]);
-    this.seen.set(k, this.pass);
+    this.used.set(c, k);
+    this.seen.set(k, performance.now());
     return c;
   }
+  /** החזרה באמצע המעבר, מיד אחרי שהקנבס צויר ליעד: בלי זה מסמך גדול מחזיק מאות קנבסים בבת אחת */
+  put(c: HTMLCanvasElement) {
+    const k = this.used.get(c);
+    if (!k) return;
+    this.used.delete(c);
+    const size = c.width * c.height * 4, l = this.free.get(k) ?? [];
+    if (l.length >= 8 || this.bytes + size > POOL_BYTES) { c.width = c.height = 0; return; }
+    l.push(c);
+    this.free.set(k, l);
+    this.bytes += size;
+  }
+  /** הקנבס יוצא מהמאגר ושייך למי שלקח אותו */
+  take(c: HTMLCanvasElement) { this.used.delete(c); }
   reset() {
-    for (const [k, c] of this.used) {
-      if (!this.free.has(k)) this.free.set(k, []);
-      const l = this.free.get(k)!;
-      if (l.length < 8) l.push(c); else c.width = c.height = 0;
-    }
-    this.used = [];
-    this.pass++;
-    // גדלים שלא שימשו בשני המעברים האחרונים (זום/חלון שהשתנו) משתחררים מיד — אחרת זיכרון הגרפיקה
-    // מתמלא בקנבסים יתומים, והדפדפן מפסיק לצייר (קנבס ריק)
+    for (const c of [...this.used.keys()]) this.put(c);
+    // גדלים שכבר לא בשימוש (זום/חלון שהשתנו) משתחררים: אחרת זיכרון הגרפיקה מתמלא בקנבסים יתומים,
+    // והדפדפן מפסיק לצייר (קנבס ריק)
+    const now = performance.now();
     for (const [k, list] of this.free) {
-      if (this.pass - (this.seen.get(k) ?? 0) > 2) {
-        for (const c of list) c.width = c.height = 0;
-        this.free.delete(k);
-        this.seen.delete(k);
-      }
+      if (now - (this.seen.get(k) ?? 0) < POOL_IDLE) continue;
+      for (const c of list) { this.bytes -= c.width * c.height * 4; c.width = c.height = 0; }
+      this.free.delete(k);
+      this.seen.delete(k);
     }
   }
 }
@@ -212,7 +251,9 @@ export interface RenderOpts {
   /** שכבה שמצוירת בלי האפקטים שלה (בסיס של Clipping Mask) */
   noFx?: string;
   /** רינדור של חלון בלבד (בפיקסלי הפלט): ראשית ומידות. בלי — כל המסמך */
-  region?: { x: number; y: number; w: number; h: number } | null;
+  region?: Rect | null;
+  /** תצוגה חיה: משטח עבודה שלא השתנה מצויר מהתמונה השמורה שלו (art-cache.ts) */
+  cache?: ArtCache | null;
 }
 
 /** מידות הפלט: כל המסמך כפול scale, או החלון בלבד */
@@ -220,10 +261,104 @@ const outW = (doc: Doc, o: RenderOpts) => o.region ? o.region.w : Math.max(1, Ma
 const outH = (doc: Doc, o: RenderOpts) => o.region ? o.region.h : Math.max(1, Math.round(doc.height * o.scale));
 /** מרחב המסמך ← פיקסלי הפלט (סקאלה, ובחלון גם הזזה) */
 const baseOf = (o: RenderOpts) => new DOMMatrix([o.scale, 0, 0, o.scale, -(o.region?.x ?? 0), -(o.region?.y ?? 0)]);
+/** החלון שמצויר עכשיו, בפיקסלי הפלט */
+const winOf = (doc: Doc, o: RenderOpts): Rect => o.region ?? { x: 0, y: 0, w: outW(doc, o), h: outH(doc, o) };
+
+/* ---------- איפה כל שכבה נצבעת: קנבס הביניים בגודל השכבה, ומה שמחוץ לחלון לא מצויר ---------- */
+
+/** עד כמה האפקטים יוצאים מהתוכן (ביחידות מסמך) */
+function reachOf(l: Layer): number {
+  const fx = l.fx;
+  let r = 0;
+  if (fx.shadow.on) r = Math.max(r, Math.abs(fx.shadow.distance) + Math.abs(fx.shadow.blur) * 2 + 2);
+  if (fx.glow.on) r = Math.max(r, Math.abs(fx.glow.size) * 2 + 2);
+  if (fx.stroke.on && fx.stroke.pos !== 'inside') r = Math.max(r, Math.abs(fx.stroke.width) + 2);
+  return r;
+}
+/** עד כמה אפקט פנימי צריך לראות את התוכן שמעבר לחלון */
+function innerReachOf(l: Layer): number {
+  const fx = l.fx;
+  let r = 0;
+  if (fx.innerShadow.on) r = Math.max(r, Math.abs(fx.innerShadow.distance) + Math.abs(fx.innerShadow.blur) * 2 + 2);
+  if (fx.innerGlow.on) r = Math.max(r, Math.abs(fx.innerGlow.size) * 2 + 2);
+  if (fx.stroke.on && fx.stroke.pos !== 'outside' && fx.stroke.pos) r = Math.max(r, Math.abs(fx.stroke.width) + 2);
+  return r;
+}
+
+const grown = (r: Rect, m: number): Rect => ({ x: r.x - m, y: r.y - m, w: r.w + 2 * m, h: r.h + 2 * m });
+
+/** תיבת הדיו במרחב המקומי: תמיד גדולה או שווה למה שמצויר בפועל */
+function localInk(l: XfLayer, o: RenderOpts): Rect | null {
+  if (l.type === 'raster') {
+    if (o.live && o.live.layerId === l.id && o.live.target === 'pixels') return { x: 0, y: 0, w: o.live.canvas.width, h: o.live.canvas.height };
+    const ink = inkCache.get(l.canvas);
+    // שני פיקסלי מקור לכל צד: בהגדלה, ההחלקה מורחת את שפת הדיו אל השקוף שלידה
+    return ink === undefined ? { x: 0, y: 0, w: l.canvas.width, h: l.canvas.height } : ink && grown(ink, 2);
+  }
+  if (l.type === 'shape') {
+    let b: Rect = { x: 0, y: 0, w: l.w, h: l.h };
+    if (l.shape === 'path') {
+      // עקומת בזייה נמצאת תמיד בתוך המעטפת של נקודות הבקרה שלה
+      const m = pathViewMat(l);
+      for (const s of l.subs ?? []) for (const p of s.pts) for (const [px, py] of [[p.x, p.y], [p.ix, p.iy], [p.ox, p.oy]]) b = unionRect(b, { x: m.a * px, y: m.d * py, w: 0, h: 0 });
+    }
+    return grown(b, l.shape === 'line' ? Math.max(1, l.h) : l.stroke.on ? l.stroke.width / 2 + 1 : 1);
+  }
+  // אותיות יוצאות מתיבת השורה (נטוי, ניקוד, מרווח שורות צפוף), ומילה ארוכה מרוחב התיבה גולשת ממנה
+  const L = layoutText(l), e = l.style.size * 1.25, over = Math.max(0, (L.ink ?? L.w) - L.w), v = Math.max(0, (L.ascent + L.descent - L.lineH) / 2);
+  return { x: -e - over, y: -e - v, w: L.w + 2 * (e + over), h: L.h + 2 * (e + v) };
+}
+
+/** לכל מעבר רינדור: התיבה של כל שכבה מחושבת פעם אחת */
+const inkMemo = new Map<Layer, Rect | null>();
+
+/** התיבה שהתוכן של השכבה (לפני אפקטים) יכול לצבוע, במרחב המסמך. null = לא מציירת כלום */
+function inkRect(l: Layer, o: RenderOpts): Rect | null {
+  const hit = inkMemo.get(l);
+  if (hit !== undefined) return hit;
+  let r: Rect | null = null;
+  if (l.type === 'group') {
+    if (l.artboard) r = { x: l.artboard.x, y: l.artboard.y, w: l.artboard.w, h: l.artboard.h };
+    else for (const c of l.children) {
+      if (!c.visible) continue;
+      const b = inkRect(c, o);
+      if (b) r = unionRect(r, grown(b, o.draft ? 0 : reachOf(c)));
+    }
+  } else if (isXf(l)) {
+    if (isDeformed(l)) r = aabb(deformDrawn(l, layerMatrix(l), localBox(l), deformPad(l)));
+    else {
+      const b = localInk(l, o);
+      if (b) {
+        const m = layerMatrix(l);
+        r = aabb([apply(m, { x: b.x, y: b.y }), apply(m, { x: b.x + b.w, y: b.y }), apply(m, { x: b.x + b.w, y: b.y + b.h }), apply(m, { x: b.x, y: b.y + b.h })]);
+      }
+    }
+  }
+  if (o.floating && o.floating.layerId === l.id) r = unionRect(r, { x: o.floating.dx, y: o.floating.dy, w: o.floating.canvas.width, h: o.floating.canvas.height });
+  inkMemo.set(l, r);
+  return r;
+}
+
+/** החלון (בפיקסלי הפלט) שצריך לצייר כדי שהשכבה, עם האפקטים שלה, תצא שלמה בתוך החלון הנוכחי. null = לא נראית בו */
+function windowOf(l: Layer, doc: Doc, o: RenderOpts): Rect | null {
+  const ink = inkRect(l, o);
+  if (!ink) return null;
+  // אפקט פנימי נמדד לפי מה שמחוץ לתוכן, ולכן גם לו צריך רצועה של חוץ אמיתי סביב (תיבת השכבה כוללת ילדים מוסתרים וריקים)
+  const T = winOf(doc, o), s = o.scale, k = o.draft ? 0 : Math.max(reachOf(l), innerReachOf(l));
+  if (!Number.isFinite(ink.x + ink.y + ink.w + ink.h)) return T;
+  // ארבעה פיקסלים לכל צד: החלקת קצוות, והקטנה שמורחת את שפת הדיו
+  const x0 = Math.floor((ink.x - k) * s) - 4, y0 = Math.floor((ink.y - k) * s) - 4;
+  const x1 = Math.ceil((ink.x + ink.w + k) * s) + 4, y1 = Math.ceil((ink.y + ink.h + k) * s) + 4;
+  if (x1 <= T.x || y1 <= T.y || x0 >= T.x + T.w || y0 >= T.y + T.h) return null;
+  // תוכן שמעבר לחלון משפיע פנימה (צל, קו): מציירים גם אותו, עד המרחק שהאפקט מגיע אליו
+  const p = k ? Math.ceil(k * s) + 2 : 0;
+  const wx0 = Math.max(x0, T.x - p), wy0 = Math.max(y0, T.y - p), wx1 = Math.min(x1, T.x + T.w + p), wy1 = Math.min(y1, T.y + T.h + p);
+  return { x: wx0, y: wy0, w: step(wx1 - wx0), h: step(wy1 - wy0) };
+}
 
 /* ---------- Mipmaps: הקטנה איכותית פעם אחת לכל קנבס, לא בכל ציור ---------- */
 
-const mipCache = new WeakMap<HTMLCanvasElement, Map<number, HTMLCanvasElement>>();
+let mipCache = new WeakMap<HTMLCanvasElement, Map<number, HTMLCanvasElement>>();
 /**
  * גרסה מוקטנת מראש של קנבס גדול, בחזקה של 2 שגדולה או שווה ל-k (פיקסלי יעד לפיקסל מקור).
  * הקטנה ב-imageSmoothingQuality 'high' של תמונה של 8 מגה-פיקסל עולה עשרות מילישניות בכל ציור;
@@ -260,9 +395,10 @@ export function drawLayerContent(ctx: CanvasRenderingContext2D, l: XfLayer, o: R
 /** שכבה לא-אפינית (Distort/Warp/Puppet): ctx במרחב המסמך; devScale = פיקסלי מכשיר ליחידת מסמך */
 export function drawLayerDeformed(ctx: CanvasRenderingContext2D, l: XfLayer, o: RenderOpts, devScale: number) {
   const raster = l.type === 'raster' ? (o.live && o.live.layerId === l.id && o.live.target === 'pixels' ? o.live.canvas : l.canvas) : null;
-  const pad = l.type === 'shape' ? Math.ceil((l.stroke.on ? l.stroke.width / 2 : 0) + 2) : l.type === 'text' ? Math.ceil(l.style.size * 0.25) : 0;
-  drawDeformed(ctx, l, layerMatrix(l), localBox(l), devScale, raster, (x) => drawLayerContent(x, l, { scale: devScale }), pad);
+  drawDeformed(ctx, l, layerMatrix(l), localBox(l), devScale, raster, (x) => drawLayerContent(x, l, { scale: devScale }), deformPad(l));
 }
+/** שוליים סביב תיבת התוכן של טקסט/צורה מעוותים (קו, אותיות שיוצאות מהתיבה) */
+const deformPad = (l: XfLayer) => (l.type === 'shape' ? Math.ceil((l.stroke.on ? l.stroke.width / 2 : 0) + 2) : l.type === 'text' ? Math.ceil(l.style.size * 0.25) : 0);
 
 const maskOf = (l: Layer, o: RenderOpts): Mask | null => {
   if (o.live && o.live.layerId === l.id && o.live.target === 'mask') return { canvas: effectiveMask({ ...(l.mask ?? { enabled: true }), canvas: o.live.canvas }), enabled: true };
@@ -271,7 +407,7 @@ const maskOf = (l: Layer, o: RenderOpts): Mask | null => {
 
 /* ---------- Density / Feather של מסכה (לא הרסני, עם מטמון לפי קנבס וערכים) ---------- */
 
-const effCache = new WeakMap<HTMLCanvasElement, { d: number; f: number; c: HTMLCanvasElement }>();
+let effCache = new WeakMap<HTMLCanvasElement, { d: number; f: number; c: HTMLCanvasElement }>();
 
 /** המסכה כפי שהיא חלה בפועל: ריכוך (Feather) ואז צפיפות (Density: 0 = לא מסתירה כלום) */
 export function effectiveMask(m: Pick<Mask, 'canvas' | 'density' | 'feather'>): HTMLCanvasElement {
@@ -283,7 +419,7 @@ export function effectiveMask(m: Pick<Mask, 'canvas' | 'density' | 'feather'>): 
   let c = m.canvas;
   if (f > 0) {
     // ריפוד בהמשך הקצוות, כדי שמסכה שחושפת הכול לא תדהה בשולי המסמך
-    const p = Math.ceil(f * 2.5) + 1;
+    const p = Math.ceil(f * 3) + 2;
     const big = newCanvas(w + 2 * p, h + 2 * p), bx = big.getContext('2d')!;
     bx.drawImage(c, p, p);
     bx.drawImage(c, 0, 0, 1, h, 0, p, p, h);
@@ -311,10 +447,39 @@ export function effectiveMask(m: Pick<Mask, 'canvas' | 'density' | 'feather'>): 
   return c;
 }
 
-/** שכבה אחת (או קבוצה) כקנבס בגודל המסמך, אחרי מסכה ואפקטים — לפני מיזוג */
-function renderLayer(l: Layer, doc: Doc, o: RenderOpts): HTMLCanvasElement | null {
-  const W = outW(doc, o), H = outH(doc, o);
-  const rx = o.region?.x ?? 0, ry = o.region?.y ?? 0;
+/**
+ * חיתוך החלון לפי מסכת פיקסלים. המסכה מכסה רק את המסמך, והחלון יכול לצאת ממנו (שכבה שגולשת, אפקט שרואה מעבר לשפה):
+ * שם היא נמשכת בפיקסלי השפה שלה. בלי זה התוכן נמחק מעבר לשפה, וצל, זוהר או קו פנימיים מצוירים לאורכה.
+ */
+function cutByMask(x: CanvasRenderingContext2D, mask: HTMLCanvasElement, doc: Doc, o: RenderOpts, W: number, H: number) {
+  const m = mipFor(mask, o.scale * doc.width / mask.width);
+  const l = -(o.region?.x ?? 0), t = -(o.region?.y ?? 0), w = doc.width * o.scale, h = doc.height * o.scale, r = l + w, b = t + h;
+  x.globalCompositeOperation = 'destination-in';
+  if (l <= 0 && t <= 0 && r > W - 1 && b > H - 1) x.drawImage(m, l, t, w, h);
+  else {
+    const c = pool.get(W, H), e = c.getContext('2d')!;
+    e.imageSmoothingQuality = x.imageSmoothingQuality;
+    // סכום: בשפה שנופלת באמצע פיקסל, החלק של המסכה וחלק ההמשך שלה משלימים זה את זה
+    e.globalCompositeOperation = 'lighter';
+    for (const [sx, sw, dx, dw] of [[0, m.width, l, w], [0, 1, 0, l], [m.width - 1, 1, r, W - r]])
+      for (const [sy, sh, dy, dh] of [[0, m.height, t, h], [0, 1, 0, t], [m.height - 1, 1, b, H - b]])
+        if (dw > 0 && dh > 0) e.drawImage(m, sx, sy, sw, sh, dx, dy, dw, dh);
+    x.drawImage(c, 0, 0);
+    pool.put(c);
+  }
+  x.globalCompositeOperation = 'source-over';
+}
+
+/** תוצאת ביניים: קנבס, והמקום שלו בפיקסלי הפלט. k = תמונה שמורה מסקאלה אחרת: מצוירת מתוחה, עד שתרונדר מחדש */
+export interface Surf { c: HTMLCanvasElement; x: number; y: number; k?: number }
+const rectOf = (s: Surf): Rect => ({ x: s.x, y: s.y, w: s.c.width, h: s.c.height });
+
+/** שכבה אחת (או קבוצה) אחרי מסכה ואפקטים, לפני מיזוג. הקנבס מכסה רק את מה שהשכבה צובעת בתוך החלון */
+function renderLayer(l: Layer, doc: Doc, o0: RenderOpts): Surf | null {
+  const R = windowOf(l, doc, o0);
+  if (!R) return null;
+  const o: RenderOpts = { ...o0, region: R };
+  const { x: rx, y: ry, w: W, h: H } = R;
   let c: HTMLCanvasElement;
   if (l.type === 'group') {
     c = pool.get(W, H);
@@ -349,12 +514,7 @@ function renderLayer(l: Layer, doc: Doc, o: RenderOpts): HTMLCanvasElement | nul
   } else return null;
 
   const mask = maskOf(l, o);
-  if (mask) {
-    const x = c.getContext('2d')!;
-    x.globalCompositeOperation = 'destination-in';
-    x.drawImage(mipFor(mask.canvas, o.scale * doc.width / mask.canvas.width), -rx, -ry, doc.width * o.scale, doc.height * o.scale);
-    x.globalCompositeOperation = 'source-over';
-  }
+  if (mask) cutByMask(c.getContext('2d')!, mask.canvas, doc, o, W, H);
   // Vector Mask: חיתוך לפי נתיב במרחב המסמך (אחרי מסכת הפיקסלים, לפני אפקטים — כמו בפוטושופ)
   if (l.vmask?.enabled) {
     const x = c.getContext('2d')!;
@@ -367,9 +527,21 @@ function renderLayer(l: Layer, doc: Doc, o: RenderOpts): HTMLCanvasElement | nul
     x.globalCompositeOperation = 'source-over';
     x.setTransform(1, 0, 0, 1, 0, 0);
   }
-  if (!o.draft && o.noFx !== l.id && isStyled(l)) c = withEffects(c, l, o);
-  return c;
+  if (!o.draft && o.noFx !== l.id && isStyled(l)) { const e = withEffects(c, l, o); pool.put(c); c = e; }
+  return { c, x: rx, y: ry };
 }
+
+/** אותה שכבה, שלמה, בקנבס ששייך למי שביקש (למטמון המשטחים) */
+export function renderOwned(l: Layer, doc: Doc, o: RenderOpts): Surf | null {
+  const ink = inkRect(l, o);
+  if (!ink) return null;
+  const b = grown(ink, reachOf(l)), s = o.scale, x = Math.floor(b.x * s) - 4, y = Math.floor(b.y * s) - 4;
+  const r = renderLayer(l, doc, { ...o, cache: null, region: { x, y, w: Math.ceil((b.x + b.w) * s) + 4 - x, h: Math.ceil((b.y + b.h) * s) + 4 - y } });
+  if (r) pool.take(r.c);
+  return r;
+}
+/** האם משהו מהשכבה נראה בחלון הנוכחי */
+export const inWindow = (l: Layer, doc: Doc, o: RenderOpts) => !!windowOf(l, doc, o);
 
 /** אפקטים שמצוירים בתוך הצורה (מתחת לשכבות חתוכות) מול אלה שמסביבה */
 const INNER_FX = new Set<FxKey>(['innerShadow', 'innerGlow', 'overlay', 'gradient']);
@@ -423,6 +595,7 @@ function withEffects(content: HTMLCanvasElement, l: Layer, o: RenderOpts): HTMLC
     x.shadowOffsetY = Math.sin(a) * fx.shadow.distance * s;
     x.drawImage(base, -far, 0);
     x.restore();
+    if (base !== content) pool.put(base);
   }
   if (fx.glow.on) {
     x.save();
@@ -441,27 +614,31 @@ function withEffects(content: HTMLCanvasElement, l: Layer, o: RenderOpts): HTMLC
       drawText(sx, l, fx.stroke.color, { width: sw, color: fx.stroke.color });
       sx.setTransform(1, 0, 0, 1, 0, 0);
     } else {
-      grow(sx, silhouette(content, fx.stroke.color), sw * s);
+      const sil = silhouette(content, fx.stroke.color);
+      grow(sx, sil, sw * s);
+      pool.put(sil);
     }
     x.globalAlpha = fx.stroke.opacity;
     x.drawImage(st, 0, 0);
     x.globalAlpha = 1;
+    pool.put(st);
   }
   // Fill נמוך: מה שמאחורי התוכן לא נראה דרכו (Layer Knocks Out Drop Shadow), כך טקסט עם Stroke נשאר חלול
   if (fill < 1) { x.globalCompositeOperation = 'destination-out'; x.drawImage(content, 0, 0); x.globalCompositeOperation = 'source-over'; }
   x.globalAlpha = fill;
   x.drawImage(content, 0, 0);
   x.globalAlpha = 1;
-  if (fx.gradient.on) x.drawImage(gradientFill(content, l, o), 0, 0);
-  if (fx.overlay.on) x.drawImage(silhouette(content, fx.overlay.color, fx.overlay.opacity), 0, 0);
-  if (fx.innerGlow.on) x.drawImage(innerEdge(content, l, o, fx.innerGlow.color, fx.innerGlow.opacity, fx.innerGlow.size, 0, 0, 2), 0, 0);
+  const add = (c: HTMLCanvasElement) => { x.drawImage(c, 0, 0); pool.put(c); };
+  if (fx.gradient.on) add(gradientFill(content, l, o));
+  if (fx.overlay.on) add(silhouette(content, fx.overlay.color, fx.overlay.opacity));
+  if (fx.innerGlow.on) add(innerEdge(content, l, o, fx.innerGlow.color, fx.innerGlow.opacity, fx.innerGlow.size, 0, 0, 2));
   if (fx.innerShadow.on) {
     const a = (fx.innerShadow.angle * Math.PI) / 180, dist = fx.innerShadow.distance;
-    x.drawImage(innerEdge(content, l, o, fx.innerShadow.color, fx.innerShadow.opacity, fx.innerShadow.blur, -Math.cos(a) * dist, Math.sin(a) * dist, 1), 0, 0);
+    add(innerEdge(content, l, o, fx.innerShadow.color, fx.innerShadow.opacity, fx.innerShadow.blur, -Math.cos(a) * dist, Math.sin(a) * dist, 1));
   }
   if (fx.stroke.on && sw > 0 && pos !== 'outside') {
     x.globalAlpha = fx.stroke.opacity;
-    x.drawImage(innerStroke(content, l, o, fx.stroke.color, sw * s), 0, 0);
+    add(innerStroke(content, l, o, fx.stroke.color, sw * s));
     x.globalAlpha = 1;
   }
   return out;
@@ -500,13 +677,14 @@ function outsideOf(content: HTMLCanvasElement, l: Layer, o: RenderOpts, color: s
   hx.globalCompositeOperation = 'destination-out';
   hx.drawImage(content, 0, 0);
   hx.globalCompositeOperation = 'source-over';
-  const inv = pool.get(W + P * 2, H + P * 2), ix = inv.getContext('2d')!;
+  const inv = pool.get(step(W + P * 2), step(H + P * 2)), ix = inv.getContext('2d')!;
   const b = boxOnCanvas(l, o, W, H);
   ix.fillStyle = color;
-  ix.fillRect(0, 0, W + P * 2, H + P * 2);
+  ix.fillRect(0, 0, inv.width, inv.height);
   ix.clearRect(b.x + P, b.y + P, b.w, b.h);
   ix.clearRect(P, P, W, H);
   ix.drawImage(hole, P, P);
+  pool.put(hole);
   return inv;
 }
 
@@ -515,6 +693,7 @@ function innerStroke(content: HTMLCanvasElement, l: Layer, o: RenderOpts, color:
   const P = Math.ceil(r) + 2, inv = outsideOf(content, l, o, color, P);
   const c = pool.get(content.width, content.height), x = c.getContext('2d')!;
   grow(x, inv, r, -P, -P);
+  pool.put(inv);
   x.globalCompositeOperation = 'destination-in';
   x.drawImage(content, 0, 0);
   x.globalCompositeOperation = 'source-over';
@@ -527,7 +706,7 @@ function innerEdge(content: HTMLCanvasElement, l: Layer, o: RenderOpts, color: s
   const P = Math.ceil((blur + Math.hypot(dx, dy)) * s) + 2;
   const inv = outsideOf(content, l, o, '#000', P);
   const c = pool.get(W, H), x = c.getContext('2d')!;
-  const far = W + H + P * 2 + 200;
+  const far = W + H + P * 2 + 400;
   x.save();
   x.shadowColor = rgba(color, opacity);
   x.shadowBlur = blur * s;
@@ -535,6 +714,7 @@ function innerEdge(content: HTMLCanvasElement, l: Layer, o: RenderOpts, color: s
   x.shadowOffsetY = dy * s;
   for (let i = 0; i < times; i++) x.drawImage(inv, -P - far, -P);
   x.restore();
+  pool.put(inv);
   x.globalCompositeOperation = 'destination-in';
   x.drawImage(content, 0, 0);
   x.globalCompositeOperation = 'source-over';
@@ -558,6 +738,7 @@ function adjustInto(target: HTMLCanvasElement, l: AdjustLayer, doc: Doc, o: Rend
   x.drawImage(a, 0, 0);
   x.globalAlpha = 1;
   x.globalCompositeOperation = 'source-over';
+  pool.put(a);
 }
 
 /** האם אפשר לצייר את השכבה ישר ליעד — אותה תוצאה בדיוק כמו דרך קנבס ביניים */
@@ -572,6 +753,7 @@ function canDrawDirect(l: Layer, next: Layer | undefined, o: RenderOpts): boolea
 
 function renderList(layers: Layer[], doc: Doc, o: RenderOpts, target: HTMLCanvasElement) {
   const tx = target.getContext('2d')!;
+  const T = winOf(doc, o);
   for (let i = 0; i < layers.length; i++) {
     const l = layers[i];
     if (l.clip && i > 0 && layers[i - 1] && !(layers[i - 1].type === 'adjust' && !layers[i - 1].clip)) continue;
@@ -584,7 +766,8 @@ function renderList(layers: Layer[], doc: Doc, o: RenderOpts, target: HTMLCanvas
       continue;
     }
     if (canDrawDirect(l, layers[i + 1], o)) {
-      // שכבה פשוטה (בלי מסכה, אפקטים או שכבות חתוכות): ישר ליעד, בלי קנבס ביניים בגודל המסמך
+      if (!windowOf(l, doc, o)) continue;
+      // שכבה פשוטה (בלי מסכה, אפקטים או שכבות חתוכות): ישר ליעד, בלי קנבס ביניים
       tx.save();
       tx.globalAlpha = l.opacity;
       tx.globalCompositeOperation = gco(l.blend);
@@ -595,51 +778,63 @@ function renderList(layers: Layer[], doc: Doc, o: RenderOpts, target: HTMLCanvas
       continue;
     }
     const clipped = !!layers[i + 1]?.clip;
+    const blit = (b: Surf) => {
+      tx.globalAlpha = l.opacity;
+      tx.globalCompositeOperation = gco(l.blend);
+      if (b.k) { tx.imageSmoothingQuality = 'medium'; tx.drawImage(b.c, b.x * b.k - T.x, b.y * b.k - T.y, b.c.width * b.k, b.c.height * b.k); }
+      else tx.drawImage(b.c, b.x - T.x, b.y - T.y);
+      tx.globalAlpha = 1;
+      tx.globalCompositeOperation = 'source-over';
+    };
+    const kept = o.cache && !clipped ? o.cache.get(l, doc, o) : null;
+    if (kept) { blit(kept); continue; }
     // בסיס מסוגנן: החיתוך הוא לפי הצורה בלבד, בלי הצל/זוהר/קו שמסביבה. האפקטים החיצוניים נוספים אחרי שהחתוכות צוירו
     const styled = clipped && !o.draft && isStyled(l) && (l.fillOpacity ?? 1) >= 1;
     let b = renderLayer(l, doc, styled ? { ...o, noFx: l.id } : o);
     if (!b) continue;
+    const bo: RenderOpts = { ...o, region: rectOf(b) };
+    const fxPass = (inner: boolean) => { const e = withEffects(b!.c, { ...l, fx: fxOnly(l.fx, inner) }, bo); pool.put(b!.c); b = { ...b!, c: e }; };
     const shape = clipped && !styled && !o.draft && isStyled(l) ? renderLayer(l, doc, { ...o, noFx: l.id }) ?? b : b;
-    if (styled && FX_KEYS.some((k) => INNER_FX.has(k) && l.fx[k].on)) b = withEffects(b, { ...l, fx: fxOnly(l.fx, true) }, o);
-    const clipTo = styled ? b : shape;
+    if (styled && FX_KEYS.some((k) => INNER_FX.has(k) && l.fx[k].on)) fxPass(true);
+    const clipTo: Surf = styled ? b : shape;
     for (let j = i + 1; j < layers.length && layers[j].clip; j++) {
       const cl = layers[j];
       if (!cl.visible || o.hide?.has(cl.id)) continue;
-      if (cl.type === 'adjust') { if (!o.draft) adjustInto(b, cl, doc, o); continue; }
-      const lc = renderLayer(cl, doc, o);
+      if (cl.type === 'adjust') { if (!o.draft) adjustInto(b.c, cl, doc, bo); continue; }
+      const lc = renderLayer(cl, doc, bo);
       if (!lc) continue;
-      const bx = b.getContext('2d')!;
+      const bx = b.c.getContext('2d')!;
       bx.globalAlpha = cl.opacity;
-      if (cl.blend === 'normal' && clipTo === b) {
+      if (cl.blend === 'normal' && clipTo.c === b.c) {
         // source-atop שומר את שקיפות הקצה של הבסיס, בלי קו דק בצבע הבסיס סביב החתוכה
         bx.globalCompositeOperation = 'source-atop';
       } else {
-        const lx = lc.getContext('2d')!;
+        const lx = lc.c.getContext('2d')!;
         lx.globalCompositeOperation = 'destination-in';
-        lx.drawImage(clipTo, 0, 0);
+        lx.drawImage(clipTo.c, clipTo.x - lc.x, clipTo.y - lc.y);
         lx.globalCompositeOperation = 'source-over';
         bx.globalCompositeOperation = gco(cl.blend);
       }
-      bx.drawImage(lc, 0, 0);
+      bx.drawImage(lc.c, lc.x - b.x, lc.y - b.y);
       bx.globalAlpha = 1;
       bx.globalCompositeOperation = 'source-over';
+      pool.put(lc.c);
     }
     // כמו בפוטושופ: קו המתאר של הצורה עצמה מצויר מעל מה שחתוך אליה (מסגרת של תמונה)
     if (clipped && l.type === 'shape' && l.stroke.on && l.stroke.width > 0 && l.fill.type !== 'none') {
       const edge = renderLayer({ ...l, fill: { ...l.fill, type: 'none' } }, doc, { ...o, noFx: l.id });
       if (edge) {
-        const bx = b.getContext('2d')!;
+        const bx = b.c.getContext('2d')!;
         bx.globalCompositeOperation = 'source-atop';
-        bx.drawImage(edge, 0, 0);
+        bx.drawImage(edge.c, edge.x - b.x, edge.y - b.y);
         bx.globalCompositeOperation = 'source-over';
+        pool.put(edge.c);
       }
     }
-    if (styled) b = withEffects(b, { ...l, fx: fxOnly(l.fx, false) }, o);
-    tx.globalAlpha = l.opacity;
-    tx.globalCompositeOperation = gco(l.blend);
-    tx.drawImage(b, 0, 0);
-    tx.globalAlpha = 1;
-    tx.globalCompositeOperation = 'source-over';
+    if (styled) fxPass(false);
+    blit(b);
+    pool.put(b.c);
+    if (shape.c !== b.c) pool.put(shape.c);
   }
 }
 
@@ -651,10 +846,12 @@ export function renderDoc(doc: Doc, o: RenderOpts, target?: HTMLCanvasElement): 
   const x = out.getContext('2d')!;
   x.setTransform(1, 0, 0, 1, 0, 0);
   x.clearRect(0, 0, W, H);
+  inkMemo.clear();
   try {
     renderList(doc.layers, doc, o, out);
   } finally {
     pool.reset();
+    inkMemo.clear();
   }
   return out;
 }

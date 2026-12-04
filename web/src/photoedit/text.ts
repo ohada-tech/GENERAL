@@ -11,6 +11,8 @@ export interface TextLayout {
   starts?: number[];
   w: number;
   h: number;
+  /** רוחב השורה הארוכה ביותר, כשהיא ארוכה מתיבת הפסקה (מילה אחת שלא נכנסת) */
+  ink?: number;
   lineH: number;
   ascent: number;
   descent: number;
@@ -28,7 +30,12 @@ let mctx: CanvasRenderingContext2D | null = null;
 const measureCtx = () => (mctx ??= document.createElement('canvas').getContext('2d')!);
 
 const cache = new Map<string, TextLayout>();
-export const clearTextCache = () => cache.clear();
+let epoch = 0;
+/** עולה בכל פעם שהפונטים הזמינים השתנו: תמונה שמורה של טקסט מלפני כן כבר לא נכונה */
+export const textEpoch = () => epoch;
+/** פונט נטען או נוסף: מדידות ותמונות שמורות של טקסט מחושבות מחדש */
+export const clearTextCache = () => { epoch++; cache.clear(); };
+export const dropLayouts = () => cache.clear();
 
 /** קובצי הפונט מחולקים לפי שפה: בלי אות עברית בדוגמה נטען רק החלק הלטיני, והעברית מצוירת בפונט חלופי */
 const FONT_SAMPLE = 'אשA1';
@@ -58,7 +65,7 @@ const pending = new Set<string>();
 export function ensureFont(s: TextStyle, onLoad: () => void): boolean {
   const f = `${s.italic ? 'italic ' : ''}${s.weight} 40px "${s.family}"`;
   if (isPsName(s.family) && !localTried.has(s.family)) {
-    void localFace(s.family).then((ok) => { if (ok) { cache.clear(); onLoad(); } });
+    void localFace(s.family).then((ok) => { if (ok) { clearTextCache(); onLoad(); } });
     return false;
   }
   try {
@@ -68,7 +75,7 @@ export function ensureFont(s: TextStyle, onLoad: () => void): boolean {
   }
   if (!pending.has(f)) {
     pending.add(f);
-    document.fonts.load(f, FONT_SAMPLE).then(() => { pending.delete(f); cache.clear(); onLoad(); }, () => pending.delete(f));
+    document.fonts.load(f, FONT_SAMPLE).then(() => { pending.delete(f); clearTextCache(); onLoad(); }, () => pending.delete(f));
   }
   return false;
 }
@@ -143,8 +150,9 @@ export function layoutText(l: Pick<TextLayer, 'text' | 'style' | 'boxW' | 'runs'
   const ascent = m.fontBoundingBoxAscent ?? l.style.size * 0.9;
   const descent = m.fontBoundingBoxDescent ?? l.style.size * 0.25;
   const lineH = l.style.leading > 0 ? l.style.leading : l.style.size * 1.2;
-  const w = l.boxW ?? Math.max(1, ...lines.map((t, i) => width(t, starts[i])));
-  const out: TextLayout = { lines, starts, w: Math.max(1, Math.ceil(w)), h: Math.max(1, Math.ceil(lines.length * lineH)), lineH, ascent, descent, font: ctx.font, spacing };
+  const longest = Math.max(1, ...lines.map((t, i) => width(t, starts[i])));
+  const w = l.boxW ?? longest;
+  const out: TextLayout = { lines, starts, w: Math.max(1, Math.ceil(w)), h: Math.max(1, Math.ceil(lines.length * lineH)), ...(longest > w ? { ink: Math.ceil(longest) } : {}), lineH, ascent, descent, font: ctx.font, spacing };
   if (cache.size > 400) cache.clear();
   cache.set(key, out);
   return out;

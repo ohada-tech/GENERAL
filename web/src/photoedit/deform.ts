@@ -46,6 +46,21 @@ export function deformSamples(l: Pick<Layer, 'quad' | 'warp' | 'mesh'>, m: DOMMa
   return out;
 }
 
+/** רשת התאים שדרכה השכבה מצוירת: שוליים pad (ביחידות מקומיות) סביב התיבה, ונקודות היעד במסמך */
+function drawGrid(l: Pick<Layer, 'quad' | 'warp'>, m: DOMMatrix, box: Rect, pad: number) {
+  const f = deformMap(l, m, box), N = l.warp ? 20 : 16;
+  const pu = pad / (box.w || 1), pv = pad / (box.h || 1);
+  const us: number[] = [], vs: number[] = [], D: Pt[] = [];
+  for (let i = 0; i <= N; i++) { us.push(-pu + (i / N) * (1 + 2 * pu)); vs.push(-pv + (i / N) * (1 + 2 * pv)); }
+  for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) D.push(f(us[i], vs[j]));
+  return { f, N, us, vs, D };
+}
+
+/** הנקודות שבתוכן drawDeformed מצייר בפועל (התיבה שלהן מכילה כל פיקסל שהשכבה צובעת) */
+export function deformDrawn(l: Pick<Layer, 'quad' | 'warp' | 'mesh'>, m: DOMMatrix, box: Rect, pad: number): Pt[] {
+  return l.mesh ? l.mesh.dst.map((p) => apply(m, p)) : drawGrid(l, m, box, pad).D;
+}
+
 function meshHull(pts: Pt[]): Pt[] {
   // Andrew monotone chain
   const p = [...pts].sort((a, b) => a.x - b.x || a.y - b.y);
@@ -88,6 +103,7 @@ function drawTri(ctx: CanvasRenderingContext2D, base: DOMMatrix, src: CanvasImag
 /* ---------- מקור לציור: פיקסלים כמו שהם, או טקסט/צורה מרונדרים במטמון ---------- */
 
 const vecCache = new Map<string, { key: string; k: number; c: HTMLCanvasElement }>();
+export const dropWarped = () => vecCache.clear();
 
 function contentKey(l: XfLayer): string {
   // כל המאפיינים שמשפיעים על התוכן עצמו (לא על המיקום) — כך גרירה בטרנספורם לא מרנדרת מחדש
@@ -125,9 +141,10 @@ export function drawDeformed(ctx: CanvasRenderingContext2D, l: XfLayer, m: DOMMa
     ctx.setTransform(base);
     return;
   }
-  const f = deformMap(l, m, box);
+  if (raster) pad = 0;
+  const { f, N, us, vs, D } = drawGrid(l, m, box, pad);
   let src: HTMLCanvasElement, sx0: number, sy0: number, k: number;
-  if (raster) { src = raster; k = 1; sx0 = 0; sy0 = 0; pad = 0; }
+  if (raster) { src = raster; k = 1; sx0 = 0; sy0 = 0; }
   else {
     // טקסט/צורה: מרנדרים את התוכן לקנבס ברזולוציה שמתאימה להגדלה, ושומרים במטמון לפי התוכן בלבד
     const want = Math.min(6, Math.max(0.25, stretch(f, box) * devScale));
@@ -147,12 +164,6 @@ export function drawDeformed(ctx: CanvasRenderingContext2D, l: XfLayer, m: DOMMa
     }
     sx0 = box.x - pad; sy0 = box.y - pad;
   }
-  const pu = pad / (box.w || 1), pv = pad / (box.h || 1);
-  const N = l.warp ? 20 : 16;
-  const us: number[] = [], vs: number[] = [];
-  for (let i = 0; i <= N; i++) { us.push(-pu + (i / N) * (1 + 2 * pu)); vs.push(-pv + (i / N) * (1 + 2 * pv)); }
-  const D: Pt[] = [];
-  for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) D.push(f(us[i], vs[j]));
   const S = (i: number, j: number): Pt => ({ x: (box.x + us[i] * box.w - sx0) * k, y: (box.y + vs[j] * box.h - sy0) * k });
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const a = j * (N + 1) + i, b = a + 1, c = a + N + 2, d = a + N + 1;

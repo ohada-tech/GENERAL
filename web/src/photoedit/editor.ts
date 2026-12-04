@@ -10,13 +10,14 @@ import {
   aabb, apply, clamp, cloneLayer, copyCanvas, ctx2d, defaultTextStyle, findLayer, flatForPanel, isXf, makeAdjust, makeGroup,
   makeRaster, makeShape, makeText, newCanvas, touch, uid, walk, xfLeaves, xfMatrix,
 } from './model';
-import { contentBounds, drawLayerContent, drawLayerDeformed, effectiveMask, layerBounds, layerMatrix, layerQuad, localBox, localSize, renderDoc, renderSingle } from './render';
+import { contentBounds, drawLayerContent, drawLayerDeformed, effectiveMask, gpuCanvas, layerBounds, layerMatrix, layerQuad, localBox, localSize, onGpuLoss, renderDoc, renderSingle } from './render';
 import { allSel, combine, featherSel, growSel, invertSel, isEmpty, selBounds, selEdges, type SelMode } from './selection';
 import { Shortcuts, comboOf } from './shortcuts';
 import { defaultEffects } from './model';
 
 import { shiftRuns, styleAt, textLook } from './runs';
-import { clearTextCache, ensureFont, fontString, layoutText } from './text';
+import { clearTextCache, dropLayouts, ensureFont, fontString, layoutText } from './text';
+import { ArtCache } from './art-cache';
 import { TOOLS, type PtrEvt, type Tool, type ToolId } from './tools';
 import { antsSelection, paintSelectionOverlays } from './select-ops';
 import { runSelectCmd } from './select-cmds';
@@ -202,8 +203,13 @@ export class Editor {
   rulerY: HTMLCanvasElement | null = null;
   overlayHost: HTMLDivElement | null = null;
   textArea: HTMLTextAreaElement | null = null;
-  comp = newCanvas(1, 1);
+  comp = gpuCanvas(1, 1);
   compScale = 1;
+  /** משטחי עבודה שלא השתנו מצוירים מתמונה שמורה במקום להירכב בכל פריים */
+  private arts = new ArtCache();
+  /** עד מתי נחשבים "באמצע זום": התצוגה נמתחת, ומתחדדת כשהזום נגמר */
+  private zoomUntil = 0;
+  private refineTimer = 0;
   /** החלון שהקומפוזיציה מכסה, ביחידות מסמך (בזום קרוב מרנדרים רק את מה שנראה ושוליים סביבו) */
   compRect = { x: 0, y: 0, w: 1, h: 1 };
   private renderErrShown = false;
@@ -230,6 +236,7 @@ export class Editor {
     this.raf = 0;
     window.clearInterval(this.antsTimer);
     document.fonts.addEventListener('loadingdone', this.onFonts);
+    onGpuLoss(() => { this.arts.clear(); this.redraw(true); });
     this.antsTimer = window.setInterval(() => { this.antsPhase = (this.antsPhase + 1) % 8; if (this.doc?.selection || this.live.marquee || this.live.selPreview) this.redraw(false); }, 140);
     this.redraw();
   }
@@ -240,6 +247,7 @@ export class Editor {
     // בלי האיפוס redraw() חושב שפריים עוד ממתין ולא מצייר יותר לעולם (קנבס ריק אחרי חזרה לעורך)
     this.raf = 0;
     this.canvas = null;
+    this.arts.clear();
   }
 
   /** redraw(true) מרכיב מחדש את המסמך; redraw(false) רק את התצוגה (זום, הזזה, שכבות-על) */
@@ -333,8 +341,18 @@ export class Editor {
         this.compRect = { x: 0, y: 0, w: W0 / want, h: H0 / want };
       }
       const ro = { scale: want, hide: this.hideIds(), live: this.live.paint, floating: this.live.floating };
+      let refine = false;
       try {
-        renderDoc(doc, { ...ro, region }, this.comp);
+        const zooming = this.zoomUntil - performance.now();
+        // תצוגה על שחור/לבן (Select and Mask) שומרת עותק של ההרכבה: רק הרכבה חדה, בלי משטחים מתוחים
+        this.arts.begin(this.live.selPreview && this.live.selPreview.mode !== 'ants' ? Infinity : zooming > 0 ? 0 : 2);
+        renderDoc(doc, { ...ro, region, cache: this.arts }, this.comp);
+        // משטחים שעוד מתוחים מהזום: מתחדדים בפריימים הבאים, שניים בכל פריים
+        if (this.arts.end()) {
+          window.clearTimeout(this.refineTimer);
+          if (zooming > 0) this.refineTimer = window.setTimeout(() => this.redraw(true), zooming + 10);
+          else refine = true;
+        }
       } catch (e) {
         // רשת ביטחון: רינדור החלון נכשל — מרנדרים את כל המסמך כמו פעם, ומראים את השגיאה פעם אחת
         console.error('PHOTOEDIT render', e);
@@ -344,6 +362,7 @@ export class Editor {
         renderDoc(doc, ro, this.comp);
       }
       this.compDirty = false;
+      if (refine) this.redraw(true);
     }
     const z = st.zoom;
     const dx = st.panX, dy = st.panY, W = doc.width * z, H = doc.height * z;
@@ -546,6 +565,7 @@ export class Editor {
     const pre = st.rot ? apply(this.viewRotation().inverse(), p) : p;
     st.panX = pre.x - d.x * nz;
     st.panY = pre.y - d.y * nz;
+    this.zoomUntil = performance.now() + 140;
     this.redraw(this.compScale < Math.min(1, nz * DPR()));
     this.emit();
   }
@@ -792,6 +812,7 @@ export class Editor {
     this.commitTextEdit();
     this.cancelTransient();
     void recovery.remove(st.doc.id);
+    this.arts.drop(st.doc.id);
     this.docs.splice(i, 1);
     this.cur = Math.min(this.cur, this.docs.length - 1);
     if (i < this.cur) this.cur--;
@@ -851,7 +872,7 @@ export class Editor {
     st.selected = st.history.restore(st.doc, i).filter((id) => findLayer(st.doc.layers, id));
     st.active = st.selected[st.selected.length - 1] ?? null;
     st.opMark++;
-    clearTextCache();
+    dropLayouts();
     this.redraw(true);
     this.emit();
     this.scheduleSave();

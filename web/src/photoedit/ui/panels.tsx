@@ -1,11 +1,11 @@
 /** UI Panels: Layers, Properties, Adjustments, History, Color, Swatches, Character, Paragraph, Align, Transform. */
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ADJUSTMENTS, adjustDef, curveLut } from '../adjust';
-import type { Editor } from '../editor';
+import type { DocState, Editor } from '../editor';
 import { customFonts } from '../editor';
 import { FONTS, WEIGHT_NAMES, weightsOf } from '../fonts';
-import type { AdjustLayer, BlendMode, Effects, FxKey, Layer, ShapeLayer, TextLayer, TextStyle, XfLayer } from '../model';
+import type { AdjustLayer, BlendMode, Effects, FxKey, Layer, Mask, ShapeLayer, TextLayer, TextStyle, XfLayer } from '../model';
 import { BLEND_MODES, FX_KEYS, defaultEffects, findLayer, flatForPanel, hasEffects, isXf, makeGroup, touch } from '../model';
 import { drawThumb, layerBounds, localBox } from '../render';
 import { layoutText } from '../text';
@@ -90,22 +90,134 @@ function MaskThumb({ ed, layer }: { ed: Editor; layer: Layer }) {
   return <canvas ref={ref} className="pe-thumb pe-mask-thumb" width={40} height={40} />;
 }
 
+type RowDrop = { id: string; where: 'above' | 'below' | 'into' };
+
+/** מה ששורה מציגה מתוך השכבה. השכבות משתנות במקום, ולכן memo צריך ערך להשוואה (השם אחרון: הוא היחיד שיכול להכיל כל תו) */
+const rowLook = (l: Layer) => [
+  l.rev, l.type, l.visible, l.locked, l.clip, l.mask?.enabled, l.vmask?.enabled, l.type !== 'adjust' && hasEffects(l.fx),
+  l.type === 'group' ? `${l.open} ${l.artboard ? `${l.artboard.w}×${l.artboard.h}` : ''}` : '', l.name,
+].join('|');
+
+/** שורה בפאנל השכבות. memo: בגרירה יש עדכון בכל תזוזת עכבר, ובלעדיו React בנה מחדש מאות שורות בכל פעם */
+const LayerRow = memo(function LayerRow({ ed, st, l, depth, sel, active, maskEdit, drop, renaming, setDrop, setRenaming, setCtx }: {
+  ed: Editor; st: DocState; l: Layer; depth: number; sel: boolean; active: boolean; maskEdit: boolean; drop: RowDrop['where'] | null; renaming: boolean;
+  setDrop: (d: RowDrop | null) => void; setRenaming: (id: string | null) => void; setCtx: (c: { x: number; y: number }) => void;
+  /** רק להשוואה: מתי לצייר מחדש */
+  look: string; mask: Mask | null; docW: number; docH: number;
+}) {
+  return (
+    <div
+      className={`pe-layer-row ${isArtboard(l) ? 'artboard' : ''} ${sel ? 'sel' : ''} ${active ? 'active' : ''} ${drop ? `drop-${drop}` : ''} ${l.clip ? 'clipped' : ''}`}
+      style={{ paddingInlineStart: 6 + depth * 16 }}
+      draggable={!renaming}
+      onDragStart={(e) => { e.dataTransfer.setData('text/x-pe-layer', l.id); if (!sel) ed.selectLayer(l.id); }}
+      onDragOver={(e) => {
+        e.preventDefault();
+        const rc = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        const y = (e.clientY - rc.top) / rc.height;
+        setDrop({ id: l.id, where: l.type === 'group' && y > 0.3 && y < 0.7 ? 'into' : y < 0.5 ? 'above' : 'below' });
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        const maskFrom = e.dataTransfer.getData('text/x-pe-mask');
+        const fxFrom = e.dataTransfer.getData('text/x-pe-fx');
+        if (fxFrom) {
+          const src = ed.layer(fxFrom);
+          setDrop(null);
+          if (!src || src === l || l.type === 'adjust') return;
+          l.fx = JSON.parse(JSON.stringify(src.fx)) as Effects;
+          touch(l);
+          if (!e.altKey) { src.fx = defaultEffects(); touch(src); }
+          ed.commit(e.altKey ? 'העתקת Layer Style' : 'העברת Layer Style');
+          return;
+        }
+        if (maskFrom) { moveMask(ed, maskFrom, l.id, e.altKey); setDrop(null); return; }
+        if (drop) ed.moveLayers(ed.topSelected().map((x) => x.id), l.id, drop);
+        setDrop(null);
+      }}
+      onClick={(e) => ed.selectLayer(l.id, e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'set')}
+      onContextMenu={(e) => { e.preventDefault(); if (!sel) ed.selectLayer(l.id); setCtx({ x: e.clientX, y: e.clientY }); }}
+      onDoubleClick={(e) => {
+        // כמו בפוטושופ: דאבל-קליק על התמונה הממוזערת של טקסט = עריכת הטקסט; של שכבת התאמה = ההגדרות שלה; על השם = שינוי שם
+        if ((e.target as HTMLElement).closest('.pe-thumb')) {
+          if (l.type === 'text' && !l.locked) { ed.selectLayer(l.id); ed.beginTextEdit(l, false); return; }
+          if (l.type === 'adjust') { ed.selectLayer(l.id); ed.openPanel('Properties'); return; }
+        }
+        setRenaming(l.id);
+      }}
+    >
+      <button type="button" className={`pe-eye ${l.visible ? '' : 'off'}`} title="הצג/הסתר (Alt+לחיצה = רק השכבה הזו)"
+        onClick={(e) => {
+          e.stopPropagation();
+          if (e.altKey) { const siblings = findLayer(st.doc.layers, l.id)!.parent; const solo = siblings.every((s) => s === l || !s.visible); siblings.forEach((s) => { s.visible = solo ? true : s === l; touch(s); }); }
+          else { l.visible = !l.visible; touch(l); }
+          ed.commit(l.visible ? 'הצגת שכבה' : 'הסתרת שכבה');
+        }}>
+        <Ico n="eye" size={15} />
+      </button>
+      {l.clip && <span className="pe-clip-arrow" title="Clipping Mask"><Ico n="clip" size={13} /></span>}
+      {l.type === 'group' && (
+        <button type="button" className={`pe-twisty ${l.open ? 'open' : ''}`} onClick={(e) => { e.stopPropagation(); l.open = !l.open; ed.emit(); }}><Ico n="chevron" size={12} /></button>
+      )}
+      {l.type === 'group' ? <span className={`pe-thumb pe-thumb-group ${l.artboard ? 'pe-thumb-artboard' : ''}`} title={l.artboard ? `Artboard · ${l.artboard.w}×${l.artboard.h}` : undefined}><Ico n={l.artboard ? 'artboard' : 'group'} size={16} /></span> : (
+        <span title="Ctrl+לחיצה = בחירה מהשכבה" onClick={(e) => { if (e.ctrlKey || e.metaKey) { e.stopPropagation(); ed.selectionFromLayer(l, e.shiftKey ? 'add' : e.altKey ? 'sub' : 'new'); } else if (st.maskEdit && st.active === l.id) { st.maskEdit = false; ed.emit(); } }}>
+          <Thumb ed={ed} layer={l} />
+        </span>
+      )}
+      {l.mask && (
+        <span
+          className={`pe-mask-wrap ${maskEdit ? 'editing' : ''} ${l.mask.enabled ? '' : 'disabled'}`}
+          title="לחיצה = עריכת המסכה · Shift = כיבוי/הפעלה · Alt = המסכה לבד · Ctrl = טעינה כבחירה · גרירה לשכבה אחרת = העברה (Alt = העתקה)"
+          draggable
+          onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.setData('text/x-pe-mask', l.id); e.dataTransfer.effectAllowed = 'copyMove'; }}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (e.ctrlKey || e.metaKey) { maskToSelection(ed, l, e.shiftKey && e.altKey ? 'int' : e.shiftKey ? 'add' : e.altKey ? 'sub' : 'new'); return; }
+            if (e.shiftKey) { ed.toggleMaskEnabled(l); return; }
+            ed.selectLayer(l.id);
+            st.maskEdit = true;
+            if (e.altKey) toggleMaskView(ed, l, 'alone');
+            ed.emit();
+          }}
+        >
+          <MaskThumb ed={ed} layer={l} />
+        </span>
+      )}
+      {l.vmask && (
+        <span className={`pe-vmask-badge ${l.vmask.enabled ? '' : 'disabled'}`} title="Vector Mask · לחיצה = עריכה בבחירה ישירה (A) · Shift = כיבוי/הפעלה"
+          onClick={(e) => { e.stopPropagation(); ed.selectLayer(l.id); if (e.shiftKey) { ed.run('layer.vmaskToggle'); return; } setActivePath(ed, `vmask:${l.id}`); ed.openPanel('Paths'); }}>
+          <Ico n="paths" size={14} />
+        </span>
+      )}
+      {renaming ? (
+        <input className="pe-rename" autoFocus defaultValue={l.name}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setRenaming(null); }}
+          onBlur={(e) => { const v = e.target.value.trim(); setRenaming(null); if (v && v !== l.name) { l.name = v; ed.commit('שינוי שם'); } }} />
+      ) : (
+        <span className="pe-layer-name" dir="auto">{l.name}</span>
+      )}
+      {l.type !== 'adjust' && hasEffects(l.fx) && (
+        <span className="pe-fx-badge" title="דאבל-קליק = עריכת הסגנון · Alt+גרירה לשכבה אחרת = העתקה · גרירה = העברה" draggable
+          onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.setData('text/x-pe-fx', l.id); }}
+          onDoubleClick={(e) => { e.stopPropagation(); ed.selectLayer(l.id); ed.openPanel('Properties'); }}>fx</span>
+      )}
+      {l.locked && <span className="pe-lock-badge"><Ico n="lock" size={12} /></span>}
+    </div>
+  );
+});
+
 export function LayersPanel({ ed }: { ed: Editor }) {
   useEditor(ed);
   const st = ed.st;
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [drop, setDrop] = useState<{ id: string; where: 'above' | 'below' | 'into' } | null>(null);
+  const [drop, setDrop] = useState<RowDrop | null>(null);
   const [menu, setMenu] = useState<'adjust' | 'fx' | null>(null);
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
   if (!st) return <div className="pe-empty-panel">אין מסמך פתוח</div>;
   const rows = flatForPanel(st.doc.layers);
   const a = ed.active;
   const sel = new Set(st.selected);
-
-  const onRowClick = (e: React.MouseEvent, l: Layer) => {
-    const mod = e.ctrlKey || e.metaKey;
-    ed.selectLayer(l.id, e.shiftKey ? 'range' : mod ? 'toggle' : 'set');
-  };
 
   return (
     <div className="pe-layers">
@@ -130,105 +242,10 @@ export function LayersPanel({ ed }: { ed: Editor }) {
       </div>
       <div className="pe-layer-list" onDragLeave={() => setDrop(null)}>
         {rows.map(({ layer: l, depth }) => (
-          <div
-            key={l.id}
-            className={`pe-layer-row ${isArtboard(l) ? 'artboard' : ''} ${sel.has(l.id) ? 'sel' : ''} ${st.active === l.id ? 'active' : ''} ${drop?.id === l.id ? `drop-${drop.where}` : ''} ${l.clip ? 'clipped' : ''}`}
-            style={{ paddingInlineStart: 6 + depth * 16 }}
-            draggable={renaming !== l.id}
-            onDragStart={(e) => { e.dataTransfer.setData('text/x-pe-layer', l.id); if (!sel.has(l.id)) ed.selectLayer(l.id); }}
-            onDragOver={(e) => {
-              e.preventDefault();
-              const rc = (e.currentTarget as HTMLElement).getBoundingClientRect();
-              const y = (e.clientY - rc.top) / rc.height;
-              setDrop({ id: l.id, where: l.type === 'group' && y > 0.3 && y < 0.7 ? 'into' : y < 0.5 ? 'above' : 'below' });
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              const maskFrom = e.dataTransfer.getData('text/x-pe-mask');
-              const fxFrom = e.dataTransfer.getData('text/x-pe-fx');
-              if (fxFrom) {
-                const src = ed.layer(fxFrom);
-                setDrop(null);
-                if (!src || src === l || l.type === 'adjust') return;
-                l.fx = JSON.parse(JSON.stringify(src.fx)) as Effects;
-                touch(l);
-                if (!e.altKey) { src.fx = defaultEffects(); touch(src); }
-                ed.commit(e.altKey ? 'העתקת Layer Style' : 'העברת Layer Style');
-                return;
-              }
-              if (maskFrom) { moveMask(ed, maskFrom, l.id, e.altKey); setDrop(null); return; }
-              if (drop) ed.moveLayers(ed.topSelected().map((x) => x.id), drop.id, drop.where);
-              setDrop(null);
-            }}
-            onClick={(e) => onRowClick(e, l)}
-            onContextMenu={(e) => { e.preventDefault(); if (!sel.has(l.id)) ed.selectLayer(l.id); setCtx({ x: e.clientX, y: e.clientY }); }}
-            onDoubleClick={(e) => {
-              // כמו בפוטושופ: דאבל-קליק על התמונה הממוזערת של טקסט = עריכת הטקסט; של שכבת התאמה = ההגדרות שלה; על השם = שינוי שם
-              if ((e.target as HTMLElement).closest('.pe-thumb')) {
-                if (l.type === 'text' && !l.locked) { ed.selectLayer(l.id); ed.beginTextEdit(l, false); return; }
-                if (l.type === 'adjust') { ed.selectLayer(l.id); ed.openPanel('Properties'); return; }
-              }
-              setRenaming(l.id);
-            }}
-          >
-            <button type="button" className={`pe-eye ${l.visible ? '' : 'off'}`} title="הצג/הסתר (Alt+לחיצה = רק השכבה הזו)"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (e.altKey) { const siblings = findLayer(st.doc.layers, l.id)!.parent; const solo = siblings.every((s) => s === l || !s.visible); siblings.forEach((s) => { s.visible = solo ? true : s === l; touch(s); }); }
-                else { l.visible = !l.visible; touch(l); }
-                ed.commit(l.visible ? 'הצגת שכבה' : 'הסתרת שכבה');
-              }}>
-              <Ico n="eye" size={15} />
-            </button>
-            {l.clip && <span className="pe-clip-arrow" title="Clipping Mask"><Ico n="clip" size={13} /></span>}
-            {l.type === 'group' && (
-              <button type="button" className={`pe-twisty ${l.open ? 'open' : ''}`} onClick={(e) => { e.stopPropagation(); l.open = !l.open; ed.emit(); }}><Ico n="chevron" size={12} /></button>
-            )}
-            {l.type === 'group' ? <span className={`pe-thumb pe-thumb-group ${l.artboard ? 'pe-thumb-artboard' : ''}`} title={l.artboard ? `Artboard · ${l.artboard.w}×${l.artboard.h}` : undefined}><Ico n={l.artboard ? 'artboard' : 'group'} size={16} /></span> : (
-              <span title="Ctrl+לחיצה = בחירה מהשכבה" onClick={(e) => { if (e.ctrlKey || e.metaKey) { e.stopPropagation(); ed.selectionFromLayer(l, e.shiftKey ? 'add' : e.altKey ? 'sub' : 'new'); } else if (st.maskEdit && st.active === l.id) { st.maskEdit = false; ed.emit(); } }}>
-                <Thumb ed={ed} layer={l} />
-              </span>
-            )}
-            {l.mask && (
-              <span
-                className={`pe-mask-wrap ${st.maskEdit && st.active === l.id ? 'editing' : ''} ${l.mask.enabled ? '' : 'disabled'}`}
-                title="לחיצה = עריכת המסכה · Shift = כיבוי/הפעלה · Alt = המסכה לבד · Ctrl = טעינה כבחירה · גרירה לשכבה אחרת = העברה (Alt = העתקה)"
-                draggable
-                onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.setData('text/x-pe-mask', l.id); e.dataTransfer.effectAllowed = 'copyMove'; }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (e.ctrlKey || e.metaKey) { maskToSelection(ed, l, e.shiftKey && e.altKey ? 'int' : e.shiftKey ? 'add' : e.altKey ? 'sub' : 'new'); return; }
-                  if (e.shiftKey) { ed.toggleMaskEnabled(l); return; }
-                  ed.selectLayer(l.id);
-                  st.maskEdit = true;
-                  if (e.altKey) toggleMaskView(ed, l, 'alone');
-                  ed.emit();
-                }}
-              >
-                <MaskThumb ed={ed} layer={l} />
-              </span>
-            )}
-            {l.vmask && (
-              <span className={`pe-vmask-badge ${l.vmask.enabled ? '' : 'disabled'}`} title="Vector Mask · לחיצה = עריכה בבחירה ישירה (A) · Shift = כיבוי/הפעלה"
-                onClick={(e) => { e.stopPropagation(); ed.selectLayer(l.id); if (e.shiftKey) { ed.run('layer.vmaskToggle'); return; } setActivePath(ed, `vmask:${l.id}`); ed.openPanel('Paths'); }}>
-                <Ico n="paths" size={14} />
-              </span>
-            )}
-            {renaming === l.id ? (
-              <input className="pe-rename" autoFocus defaultValue={l.name}
-                onClick={(e) => e.stopPropagation()}
-                onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setRenaming(null); }}
-                onBlur={(e) => { const v = e.target.value.trim(); setRenaming(null); if (v && v !== l.name) { l.name = v; ed.commit('שינוי שם'); } }} />
-            ) : (
-              <span className="pe-layer-name" dir="auto">{l.name}</span>
-            )}
-            {l.type !== 'adjust' && hasEffects(l.fx) && (
-              <span className="pe-fx-badge" title="דאבל-קליק = עריכת הסגנון · Alt+גרירה לשכבה אחרת = העתקה · גרירה = העברה" draggable
-                onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.setData('text/x-pe-fx', l.id); }}
-                onDoubleClick={(e) => { e.stopPropagation(); ed.selectLayer(l.id); ed.openPanel('Properties'); }}>fx</span>
-            )}
-            {l.locked && <span className="pe-lock-badge"><Ico n="lock" size={12} /></span>}
-          </div>
+          <LayerRow key={l.id} ed={ed} st={st} l={l} depth={depth} look={rowLook(l)} mask={l.mask} docW={st.doc.width} docH={st.doc.height}
+            sel={sel.has(l.id)} active={st.active === l.id} maskEdit={st.maskEdit && st.active === l.id}
+            drop={drop?.id === l.id ? drop.where : null} renaming={renaming === l.id}
+            setDrop={setDrop} setRenaming={setRenaming} setCtx={setCtx} />
         ))}
         {!rows.length && <div className="pe-empty-panel">אין שכבות</div>}
         {ctx && <LayerMenu key={`${ctx.x},${ctx.y}`} ed={ed} x={ctx.x} y={ctx.y} onClose={() => setCtx(null)} />}

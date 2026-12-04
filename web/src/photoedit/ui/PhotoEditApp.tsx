@@ -8,7 +8,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ADJUSTMENTS, FILTERS } from '../adjust';
 import { Editor, type WsFloat, type WsGroup } from '../editor';
 import { loadGoogleFonts } from '../fonts';
-import { cloud, recovery, deserialize, type CloudDoc, type RecoveryEntry } from '../io';
+import { cloud, recovery, type CloudDoc, type RecoveryEntry } from '../io';
 import { pretty } from '../shortcuts';
 import { gradStops, pointerDown, pointerMove, pointerUp, TOOLS, type PtrEvt, type ToolId } from '../tools';
 import { Dialogs, PRESETS, ProjectImages, useCloudDocs } from './dialogs';
@@ -1081,7 +1081,7 @@ function Home({ ed, projectId, projectName }: { ed: Editor; projectId: string | 
               <div key={r.id} className="pe-rec-row">
                 <span dir="auto">{r.name}</span>
                 <small>{new Date(r.time).toLocaleString('he-IL')}</small>
-                <button type="button" className="pe-btn primary" onClick={async () => { const doc = await deserialize(JSON.parse(r.data)); ed.addDoc(doc, 'שחזור'); }}>שחזור</button>
+                <button type="button" className="pe-btn primary" onClick={async () => { const doc = await recovery.open(r); ed.addDoc(doc, 'שחזור'); }}>שחזור</button>
                 <button type="button" className="pe-btn" onClick={async () => { await recovery.remove(r.id); setRec(await recovery.list()); }}>מחיקה</button>
               </div>
             ))}

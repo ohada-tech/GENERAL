@@ -6,7 +6,7 @@
 import type { Doc, Layer, XfLayer } from './model';
 import { ctx2d, isXf, newCanvas, rgba, uid } from './model';
 import { layerMatrix, localSize, renderDoc, renderSingle, shapePath } from './render';
-import { layoutText, verticalChars } from './text';
+import { clearTextCache, layoutText, verticalChars } from './text';
 import { isStyled, sanitizeFx } from './model';
 import { sanitizeRuns, splitRuns, styleAt } from './runs';
 import { thumbSource } from './artboards';
@@ -31,6 +31,26 @@ export function encodeCanvas(c: HTMLCanvasElement): Promise<string> {
     }, 'image/png');
   });
   encCache.set(c, p);
+  // כישלון חד-פעמי לא נשמר: הניסיון הבא מקודד מחדש
+  p.catch(() => encCache.delete(c));
+  return p;
+}
+
+/** הטקסט של אותה תמונה כ-Blob. נבנה פעם אחת לכל קנבס, כך ששמירה לא מעתיקה שוב את כל התמונות במסמך */
+const textCache = new WeakMap<HTMLCanvasElement, Promise<Blob>>();
+/** התמונות שבשמירה האחרונה של כל מסמך. רק הן מחזיקות טקסט מוכן: תמונה שהוחלפה (ציור) משתחררת, אחרת סשן ציור ארוך צובר עותק של כל מצב */
+const inSave = new WeakMap<Doc, Set<HTMLCanvasElement>>();
+/** שמירה נכשלה: ייתכן שטקסט מוכן כבר לא קריא (כונן מלא). הניסיון הבא בונה הכול מחדש */
+const dropTexts = (doc: Doc) => { for (const c of inSave.get(doc) ?? []) textCache.delete(c); };
+function encodeText(c: HTMLCanvasElement): Promise<Blob> {
+  let p = textCache.get(c);
+  if (!p) {
+    // כל תמונה במשימה משלה: השמירה הראשונה של מסמך גדול לא חוסמת את העורך
+    // בתוך מירכאות של JSON: data URL שהגיע מקובץ חיצוני יכול להכיל ירידות שורה או מירכאות
+    p = encodeCanvas(c).then((url) => new Promise<Blob>((done) => setTimeout(() => done(new Blob([JSON.stringify(url).slice(1, -1)])))));
+    textCache.set(c, p);
+    p.catch(() => textCache.delete(c));
+  }
   return p;
 }
 
@@ -46,6 +66,8 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
 
 export async function decodeCanvas(dataUrl: string): Promise<HTMLCanvasElement> {
   const img = await loadImage(dataUrl);
+  // פענוח מראש, ברקע. בלעדיו כל התמונות מתפענחות יחד בציור הראשון ותוקעות אותו. בלשונית מוסתרת הדפדפן לא מפענח, ולכן לא מחכים לו
+  if (!document.hidden) await Promise.race([img.decode(), new Promise((r) => setTimeout(r, 8000))]).catch(() => undefined);
   const c = newCanvas(img.naturalWidth, img.naturalHeight);
   c.getContext('2d')!.drawImage(img, 0, 0);
   encCache.set(c, Promise.resolve(dataUrl));
@@ -76,22 +98,25 @@ export async function urlToCanvas(url: string): Promise<HTMLCanvasElement> {
 /* ---------- סריאליזציה ---------- */
 
 type SLayer = Record<string, any>;
+type Enc = (c: HTMLCanvasElement) => Promise<string>;
+type Dec = (dataUrl: string) => Promise<HTMLCanvasElement>;
 
-async function serLayer(l: Layer): Promise<SLayer> {
+async function serLayer(l: Layer, enc: Enc): Promise<SLayer> {
   const out: SLayer = { ...l };
   // Puppet Warp הוא מצב עריכה זמני — לא נשמר
   delete out.mesh;
   if (!out.quad) delete out.quad;
   if (!out.warp) delete out.warp;
-  if (l.mask) out.mask = { enabled: l.mask.enabled, density: l.mask.density ?? 1, feather: l.mask.feather ?? 0, png: await encodeCanvas(l.mask.canvas) };
-  if (l.type === 'raster') { delete out.canvas; out.png = await encodeCanvas(l.canvas); }
-  if (l.type === 'group') out.children = await Promise.all(l.children.map(serLayer));
+  if (l.mask) out.mask = { enabled: l.mask.enabled, density: l.mask.density ?? 1, feather: l.mask.feather ?? 0, png: await enc(l.mask.canvas) };
+  if (l.type === 'raster') { delete out.canvas; out.png = await enc(l.canvas); }
+  if (l.type === 'group') out.children = await Promise.all(l.children.map((c) => serLayer(c, enc)));
   return out;
 }
 
-async function deLayer(s: SLayer): Promise<Layer> {
+async function deLayer(s: SLayer, dec: Dec): Promise<Layer> {
   const l = { ...s } as any;
   if (s.mask) {
+    // מסכה לא נחלקת בין שכבות: המטמון של Feather/Density מחזיק ערך אחד לכל קנבס
     l.mask = { enabled: s.mask.enabled !== false, canvas: await decodeCanvas(s.mask.png) };
     // שדות חדשים (Density/Feather) — קבצים ישנים בלעדיהם נטענים כרגיל
     if (typeof s.mask.density === 'number' && s.mask.density < 1) l.mask.density = Math.max(0, s.mask.density);
@@ -101,8 +126,8 @@ async function deLayer(s: SLayer): Promise<Layer> {
   l.fx = sanitizeFx(s.fx);
   if (s.type === 'text') { const r = sanitizeRuns(s.runs, String(s.text ?? '').length); if (r.length) l.runs = r; else delete l.runs; }
   if (!(typeof s.fillOpacity === 'number' && s.fillOpacity >= 0 && s.fillOpacity < 1)) delete l.fillOpacity;
-  if (s.type === 'raster') { l.canvas = await decodeCanvas(s.png); delete l.png; }
-  if (s.type === 'group') l.children = await Promise.all((s.children ?? []).map(deLayer));
+  if (s.type === 'raster') { l.canvas = await dec(s.png); delete l.png; }
+  if (s.type === 'group') l.children = await Promise.all((s.children ?? []).map((c: SLayer) => deLayer(c, dec)));
   // משטח עבודה (נוסף אחרי הגרסה הראשונה): קבצים ישנים בלי השדה נטענים כקבוצה רגילה
   if (s.type === 'group') {
     const a = s.artboard;
@@ -130,7 +155,7 @@ async function deLayer(s: SLayer): Promise<Layer> {
   return l as Layer;
 }
 
-export async function serialize(doc: Doc) {
+export async function serialize(doc: Doc, enc: Enc = encodeCanvas) {
   return {
     format: FORMAT,
     version: VERSION,
@@ -143,14 +168,37 @@ export async function serialize(doc: Doc) {
     fonts: doc.fonts,
     projectId: doc.projectId,
     serverId: doc.serverId,
-    layers: await Promise.all(doc.layers.map(serLayer)),
-    channels: await Promise.all((doc.channels ?? []).map(async (c) => ({ id: c.id, name: c.name, png: await encodeCanvas(c.canvas) }))),
+    layers: await Promise.all(doc.layers.map((l) => serLayer(l, enc))),
+    channels: await Promise.all((doc.channels ?? []).map(async (c) => ({ id: c.id, name: c.name, png: await enc(c.canvas) }))),
     paths: (doc.paths ?? []).map((p) => ({ id: p.id, name: p.name, subs: p.subs, ...(p.work ? { work: true } : {}) })),
   };
 }
 
+/**
+ * אותו JSON בדיוק כמו serialize, כ-Blob: התמונות נכנסות כקטעים מוכנים ורק השלד נבנה מחדש.
+ * מחרוזת אחת של כל המסמך (עשרות מגה) תקעה את העורך אחרי כל פעולה.
+ */
+export async function serializeBlob(doc: Doc): Promise<Blob> {
+  const mark = `@@${uid()}:`, blobs: Blob[] = [], used = new Set<HTMLCanvasElement>();
+  const text = JSON.stringify(await serialize(doc, async (c) => {
+    used.add(c);
+    const b = await encodeText(c);
+    return `${mark}${blobs.push(b) - 1}@@`;
+  }));
+  for (const c of inSave.get(doc) ?? []) if (!used.has(c)) textCache.delete(c);
+  inSave.set(doc, used);
+  return new Blob(text.split(new RegExp(`${mark}([0-9]+)@@`)).map((s, i) => (i % 2 ? blobs[Number(s)] : s)), { type: 'application/json' });
+}
+
 export async function deserialize(j: any): Promise<Doc> {
   if (!j || j.format !== FORMAT) throw new Error('זה לא קובץ PHOTOEDIT');
+  // אותה תמונה בכמה שכבות (לוגו, מוצר) = קנבס אחד: פענוח אחד ופעם אחת בזיכרון
+  const seen = new Map<string, Promise<HTMLCanvasElement>>();
+  const dec: Dec = (u) => {
+    let p = seen.get(u);
+    if (!p) { p = decodeCanvas(u); seen.set(u, p); }
+    return p;
+  };
   for (const f of j.fonts ?? []) await registerFont(f.family, f.data).catch(() => undefined);
   return {
     id: j.id || uid(),
@@ -163,7 +211,7 @@ export async function deserialize(j: any): Promise<Doc> {
     projectId: j.projectId ?? null,
     serverId: j.serverId ?? null,
     selection: null,
-    layers: await Promise.all((j.layers ?? []).map(deLayer)),
+    layers: await Promise.all((j.layers ?? []).map((l: SLayer) => deLayer(l, dec))),
     // ערוצי אלפא נוספו אחרי הגרסה הראשונה — קובץ בלי השדה נפתח עם רשימה ריקה
     channels: await Promise.all((Array.isArray(j.channels) ? j.channels : []).filter((c: any) => c && typeof c.png === 'string').map(async (c: any) => ({ id: c.id || uid(), name: c.name || 'Alpha', canvas: await decodeCanvas(c.png) }))),
     // פאנל Paths (נוסף אחר כך) — קובץ בלי השדה נפתח בלי נתיבים
@@ -178,6 +226,7 @@ export async function registerFont(family: string, dataUrl: string) {
   const face = new FontFace(family, buf);
   await face.load();
   document.fonts.add(face);
+  clearTextCache();
 }
 
 /* ---------- ייצוא ---------- */
@@ -332,16 +381,17 @@ export const cloud = {
     return doc;
   },
   async save(doc: Doc): Promise<CloudDoc> {
-    const body = JSON.stringify(await serialize(doc));
+    const body = await serializeBlob(doc);
     const fd = new FormData();
     if (doc.serverId) fd.append('id', doc.serverId);
     fd.append('name', doc.name);
     if (doc.projectId) fd.append('projectId', doc.projectId);
     fd.append('width', String(doc.width));
     fd.append('height', String(doc.height));
-    fd.append('doc', new Blob([body], { type: 'application/json' }), 'doc.photoedit');
+    fd.append('doc', body, 'doc.photoedit');
     fd.append('thumb', await thumbBlob(doc), 'thumb.png');
-    return json<CloudDoc>(await fetch('/api/photoedit/docs', { method: 'POST', body: fd }));
+    try { return await json<CloudDoc>(await fetch('/api/photoedit/docs', { method: 'POST', body: fd })); }
+    catch (e) { dropTexts(doc); throw e; }
   },
   async remove(id: string) {
     await json(await fetch(`/api/photoedit/docs/${id}`, { method: 'DELETE' }));
@@ -373,20 +423,22 @@ function idb(): Promise<IDBDatabase> {
   });
 }
 
-export interface RecoveryEntry { id: string; name: string; time: number; data: string }
+/** data: מחרוזת ברשומות מגרסה קודמת, Blob בחדשות */
+export interface RecoveryEntry { id: string; name: string; time: number; data: string | Blob }
 
 export const recovery = {
   async put(doc: Doc) {
     try {
-      const data = JSON.stringify(await serialize(doc));
+      const data = await serializeBlob(doc);
       const db = await idb();
       await new Promise<void>((res, rej) => {
         const tx = db.transaction('recovery', 'readwrite');
         tx.objectStore('recovery').put({ id: doc.id, name: doc.name, time: Date.now(), data } satisfies RecoveryEntry);
         tx.oncomplete = () => res();
         tx.onerror = () => rej(tx.error);
+        tx.onabort = () => dropTexts(doc);
       });
-    } catch { /* אחסון חסום — ממשיכים בלי שחזור מקומי */ }
+    } catch { dropTexts(doc); /* אחסון חסום — ממשיכים בלי שחזור מקומי */ }
   },
   async list(): Promise<RecoveryEntry[]> {
     try {
@@ -397,6 +449,9 @@ export const recovery = {
         r.onerror = () => res([]);
       });
     } catch { return []; }
+  },
+  async open(e: RecoveryEntry): Promise<Doc> {
+    return deserialize(JSON.parse(typeof e.data === 'string' ? e.data : await e.data.text()));
   },
   async remove(id: string) {
     try {

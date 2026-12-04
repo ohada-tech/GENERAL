@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { adjustDef, FILTERS } from '../adjust';
 import type { Editor } from '../editor';
-import { cloud, recovery, deserialize, type CloudDoc, type RecoveryEntry, exportBlob } from '../io';
+import { cloud, recovery, type CloudDoc, type RecoveryEntry, exportBlob } from '../io';
 import { comboOf, pretty, BROWSER_RESERVED } from '../shortcuts';
 import { AdjustParams } from './panels';
 import { SelectDialogs } from './select-dialogs';
@@ -153,7 +153,7 @@ function OpenDialog({ ed, projectId }: { ed: Editor; projectId: string | null })
               <div key={r.id} className="pe-rec-row">
                 <span dir="auto">{r.name}</span>
                 <small>{new Date(r.time).toLocaleString('he-IL')}</small>
-                <button type="button" className="pe-btn" onClick={async () => { const doc = await deserialize(JSON.parse(r.data)); ed.closeDialog(); ed.addDoc(doc, 'שחזור'); }}>שחזור</button>
+                <button type="button" className="pe-btn" onClick={async () => { const doc = await recovery.open(r); ed.closeDialog(); ed.addDoc(doc, 'שחזור'); }}>שחזור</button>
                 <button type="button" className="pe-btn" onClick={async () => { await recovery.remove(r.id); setRec(await recovery.list()); }}>מחיקה</button>
               </div>
             ))}

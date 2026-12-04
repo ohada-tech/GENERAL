@@ -191,7 +191,8 @@
 .pe-hex input:focus { outline: none; box-shadow: inset 0 0 0 1px var(--pe-acc), 0 0 0 3px rgba(10,132,255,.35); }
 
 /* ---------- אזור ראשי ---------- */
-.pe-main { display: grid; grid-template-columns: 50px 1fr auto; gap: 10px; padding: 5px 10px 0; min-height: 0; }
+/* שורה מפורשת: עם שורה אוטומטית הדפדפן מדד את כל תוכן הפאנלים (מאות שורות שכבה) בכל פריים של גרירה */
+.pe-main { display: grid; grid-template-columns: 50px 1fr auto; grid-template-rows: minmax(0, 1fr); gap: 10px; padding: 5px 10px 0; min-height: 0; }
 .pe-toolbar { align-self: start; max-height: 100%; width: 50px; background: var(--pe-glass); box-shadow: var(--pe-hi), var(--pe-shadow); border-radius: 18px; display: flex; flex-direction: column; align-items: center; padding: 8px 0 10px; gap: 2px; overflow-y: auto; overflow-x: visible; scrollbar-width: none; }
 .pe-toolbar::-webkit-scrollbar { display: none; }
 .pe-tool-wrap { position: relative; }
