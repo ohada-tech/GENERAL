@@ -315,6 +315,17 @@ function Preflight({ projectId, onStarted }: { projectId: string; onStarted: () 
   );
 }
 
+/** ברירת המחדל במילים: מזהה של אפשרות מוצג כתווית שלה, כן/לא במקום true/false */
+function defaultLabel(q: PreflightQuestion): string {
+  const raw = q.default.trim();
+  if (q.format === 'bool' && (raw === 'true' || raw === 'false')) return raw === 'true' ? 'כן' : 'לא';
+  if (!q.options.length) return raw;
+  const parts = q.format === 'multi' ? raw.split(',').map((s) => s.trim()).filter(Boolean) : [raw];
+  const byId = new Map(q.options.map((o) => [o.id, o.label]));
+  if (!parts.every((p) => byId.has(p))) return parts.join(', ');
+  return parts.map((p) => byId.get(p)!).join(', ');
+}
+
 function PreflightRow({ q, value, onChange }: { q: PreflightQuestion; value: string; onChange: (v: string) => void }) {
   const multi = value ? value.split(',').filter(Boolean) : [];
   let input: ReactNode;
@@ -372,7 +383,7 @@ function PreflightRow({ q, value, onChange }: { q: PreflightQuestion; value: str
       {input}
       {q.default && !value && (
         <span className="field-hint">
-          בלי תשובה: {q.default}
+          בלי תשובה: {defaultLabel(q)}
           {q.defaultFrom && ` (${q.defaultFrom})`}
         </span>
       )}
