@@ -116,6 +116,18 @@ export const qaReportSchema = z.object({
 });
 export type QaReport = z.infer<typeof qaReportSchema>;
 
+/**
+ * הנחיה לסבב תיקון נוסף ב-ChatGPT ממה שה-QA השאיר פתוח (כשלים קריטיים, טענות לא מבוססות, שורש הבעיה) —
+ * כדי שתסריט שנתקע ב-QA יתקדם בלחיצה אחת, בלי לנסח הנחיה ידנית.
+ */
+export function qaFixNote(qa: QaReport): string {
+  const items = [...qa.critical, ...qa.unsupportedClaims.map((c) => `טענה לא מבוססת — להוריד או לנסח בלי להבטיח: ${c}`), ...qa.fixes]
+    .map((x) => x.trim())
+    .filter((x, i, a) => x && a.indexOf(x) === i);
+  if (!items.length) return '';
+  return [`סבב תיקון לפי דוח ה-QA (${qa.total}/100). לשמור על הקונספט ועל מה שעובד, ולתקן רק את זה:`, ...items.map((x) => `• ${x}`)].join('\n');
+}
+
 /** ביטויים שמסגירים ברושור — נבדקים גם בקוד, לא רק בפרומפט */
 export const BANNED_HE = [
   'בשונה מ',

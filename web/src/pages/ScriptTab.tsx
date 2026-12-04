@@ -10,6 +10,7 @@ import {
   countWords,
   wordsPerSecond,
   parseEditedScriptText,
+  qaFixNote,
   STORY_ROLES,
   type Approval,
   type Comment,
@@ -1201,6 +1202,13 @@ function ImproveBar({
       await Promise.all([onDone(), jobs.reload()]);
     }
   };
+  // תסריט שנתקע ב-QA: סבב תיקון ב-ChatGPT לפי מה שהדוח השאיר פתוח — בלחיצה אחת, בלי לנסח הנחיה
+  const qa = version.content.qa;
+  const qaStuck = Boolean(qa && !qa.passed && qaFixNote(qa));
+  const qaRound = async () => {
+    const r = await act.run(() => api.post(`/api/scripts/${version.id}/improve`, { fromQa: true }));
+    if (r) await Promise.all([onDone(), jobs.reload()]);
+  };
   const go = async (by: 'openai' | 'claude') => {
     const r = await act.run(() => api.post(`/api/scripts/${version.id}/improve`, { by, note, doc }));
     if (r) {
@@ -1211,6 +1219,14 @@ function ImproveBar({
   };
   return (
     <section className="card stack">
+      {qaStuck && (
+        <div className="row between wrap gap-s notice warn small">
+          <span>התסריט לא עבר QA ({qa!.total}/100). אפשר לשלוח ל-ChatGPT סבב תיקון לפי מה שהדוח מצא, בלי לכתוב הנחיה.</span>
+          <button className="btn btn-sm" disabled={act.busy || running} onClick={qaRound} title={qaFixNote(qa!)}>
+            <Icon n="sparkle" holo /> סבב תיקון לפי ה-QA
+          </button>
+        </div>
+      )}
       <div className="row gap-s improve-row">
         <textarea
           className="grow"

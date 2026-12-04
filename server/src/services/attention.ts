@@ -13,6 +13,9 @@ import { assertReadableText } from './text-guard.js';
  * הודעה חדשה על אותו נושא מאותו שולח מחליפה את הקודמת — גם בלי פרויקט — כדי ש"מחכה לך" לא יתמלא בכפולים.
  */
 export function attentionTopic(text: string): string | null {
+  // נושאים שחוזרים בניסוחים שונים ("תפנה מקום בכונן C", "כונן C כמעט מלא…") — אותו מצב, ההודעה האחרונה מעודכנת
+  const disk = /כונן\s*([a-z])(?![a-z])/i.exec(text);
+  if (disk && /מקום|מלא|פנוי|\d\s*(gb|mb)\b/i.test(text)) return `כונן ${disk[1].toLowerCase()}`;
   const m = /^\s*([^:：\n]{2,30})[:：]/.exec(text);
   return m ? m[1].trim().toLowerCase() : null;
 }

@@ -322,13 +322,14 @@ export function requestScriptRewrite(ctx: Ctx, versionId: string, note: string) 
 }
 
 /** "שפר עם ChatGPT/Claude": מודל אחד עובר על הגרסה ומחזיר גרסה משופרת (הערה אופציונלית מכוונת אותו) */
-export function requestScriptImprove(ctx: Ctx, versionId: string, by: string, note = '', doc?: { name?: string; text?: string }) {
+export function requestScriptImprove(ctx: Ctx, versionId: string, by: string, note = '', doc?: { name?: string; text?: string }, opts: { fromQa?: boolean } = {}) {
   const v = getScript(ctx.db, versionId);
   if (!v) throw new NotFoundError('גרסת תסריט');
   requireBriefComplete(ctx, v.projectId);
   if (by !== 'openai' && by !== 'claude') throw new GateError('יש לבחור ChatGPT או Claude', 400);
   return tx(ctx.db, () => {
-    if (note.trim()) recordFeedback(ctx, v.projectId, 'script', note);
+    // הנחיה שנבנתה מדוח ה-QA היא לא הערה של אוהד — לא נלמדת כהעדפה שלו
+    if (note.trim() && !opts.fromQa) recordFeedback(ctx, v.projectId, 'script', note);
     return enqueueJob(ctx, {
       projectId: v.projectId,
       type: 'script.revise',

@@ -16,6 +16,20 @@ describe('"מחכה לך" stays clean', () => {
     expect(attentionTopic('משפט ארוך מאוד שיש בו נקודתיים רק הרבה אחרי ההתחלה: כאן')).toBeNull();
   });
 
+  it('disk-space alerts share one topic whatever the wording; a disconnected drive does not', () => {
+    expect(attentionTopic('תפנה מקום בכונן C (נשארו כ-170MB) לפני שממשיכים את בניית הטייס האוטומטי: סגירת Chrome')).toBe('כונן c');
+    expect(attentionTopic('כונן C מלא ורוב הקליפים לא מתנגנים בדשבורד: תפנה כמה GB')).toBe('כונן c');
+    expect(attentionTopic('כונן C כמעט מלא (נשארו 3MB), צריך לפנות מקום כדי להמשיך')).toBe('כונן c');
+    expect(attentionTopic('לחבר את כונן D (תיקיית KAMI) ולאשר הרצת פיילוט')).toBeNull();
+    const ctx = makeCtx();
+    needsOwner(ctx, { text: 'כונן C כמעט מלא (נשארו 3MB), צריך לפנות מקום כדי להמשיך' });
+    ctx.advance(60);
+    needsOwner(ctx, { text: 'לחבר את כונן D (תיקיית KAMI) ולאשר הרצת פיילוט' });
+    ctx.advance(60);
+    needsOwner(ctx, { text: 'כונן C: גם אחרי ניקוי אוטומטי נשארו רק 0.1 GB פנויים.' });
+    expect(open(ctx).map((r) => r.body)).toEqual(['לחבר את כונן D (תיקיית KAMI) ולאשר הרצת פיילוט', 'כונן C: גם אחרי ניקוי אוטומטי נשארו רק 0.1 GB פנויים.']);
+  });
+
   it('a new project-less alert on the same topic replaces the older one; other topics stay', () => {
     const ctx = makeCtx();
     needsOwner(ctx, { text: 'כונן C: נשארו רק 10 GB פנויים' });

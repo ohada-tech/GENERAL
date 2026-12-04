@@ -8,6 +8,7 @@ import {
   currentStoryboard,
   getAssetRow,
   getProject,
+  getScript,
   listApprovals,
   listAssets,
   listAttempts,
@@ -43,6 +44,7 @@ import * as prod from '../workflow/production.js';
 import * as vo from '../workflow/voiceover.js';
 import { importProjects } from '../workflow/import.js';
 import { getMedia } from '../db/repo.js';
+import { qaFixNote } from '@apos/shared';
 
 type Body = Record<string, any>;
 
@@ -137,7 +139,15 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     return cmd.updateScriptVersion(ctx, (req.params as any).vid, { content: b.content, changeNote: b.changeNote });
   });
   app.post('/api/scripts/:vid/improve', async (req) => {
-    const b = (req.body ?? {}) as { by?: string; note?: string; doc?: { name?: string; text?: string } };
+    const b = (req.body ?? {}) as { by?: string; note?: string; doc?: { name?: string; text?: string }; fromQa?: boolean };
+    if (b.fromQa) {
+      // "סבב תיקון לפי ה-QA": ההנחיה נבנית בשרת מהדוח של הגרסה, ורק ChatGPT כותב
+      const v = getScript(ctx.db, (req.params as any).vid);
+      if (!v) throw new NotFoundError('גרסת תסריט');
+      const note = v.content.qa ? qaFixNote(v.content.qa) : '';
+      if (!note) throw new GateError('אין בדוח ה-QA של הגרסה הזו מה לתקן', 409);
+      return cmd.requestScriptImprove(ctx, v.id, 'openai', note, undefined, { fromQa: true });
+    }
     return cmd.requestScriptImprove(ctx, (req.params as any).vid, b.by ?? 'openai', b.note ?? '', b.doc);
   });
   // "נמסר ללקוח" (גם כשההפקה נעשתה מחוץ למערכת) — וביטול
