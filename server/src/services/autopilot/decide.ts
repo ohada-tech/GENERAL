@@ -5,12 +5,15 @@
  * - "עובר" רק כשיש בדיקה שעברה על אותו תוכן. חסר / לא ודאי / לא נקרא = מחכים או שואלים, אף פעם לא ממשיכים.
  * - לכל פעולה מפתח חד-פעמי בהרצה; הניסיונות נספרים מהיומן, כך שהפעלה מחדש של השרת לא מריצה שום דבר פעמיים.
  * - הוצאה רק בתוך התקרה שהבעלים כתב. מעבר לה, ג'וב יקר או מודל שרק הבעלים מריץ = שאלה בלי המשך אוטומטי.
- * - התמונות לפני הנפשה והסרטון הסופי לא מאושרים לבד אחרי שעה בלי תשובה.
+ * - הסרטון הסופי לא מאושר לבד אף פעם. התמונות לפני הנפשה (והלוק) ממשיכים לבד אחרי שעה בלי תשובה רק כשההמשך לא עולה קרדיט.
+ * - קריינות שלא אושרה ממשיכה לעריכה (שום דבר לא נשלח ולא יוצא קרדיט); הבעלים מאשר אותה עם הסרטון הסופי.
  */
 import {
+  ALWAYS_WAIT_STOPS,
   AUTOPILOT_STEPS,
   AUTOPILOT_STEP_LABELS,
   CREDIT_USD,
+  FREE_TIMEOUT_STOPS,
   PROTECTED_STOPS,
   REASON_CHIPS,
   isCodeMotionShot,
@@ -93,10 +96,12 @@ export function keyHash(...parts: Array<string | number | null | undefined>): st
 const nums = (items: Array<{ number: number }>) => items.map((i) => i.number).sort((a, b) => a - b).join(', ');
 const shots = (n: number) => (n === 1 ? 'שוט אחד' : `${n} שוטים`);
 
-type AskInput = Partial<QuestionDraft> & Pick<QuestionDraft, 'key' | 'type' | 'title' | 'text' | 'options'>;
+/** free = ההמשך מהתחנה הזאת לא מוציא קרדיט: תחנה מוגנת (תמונות, לוק) מותרת להמשך לבד אחרי הזמן */
+type AskInput = Partial<QuestionDraft> & Pick<QuestionDraft, 'key' | 'type' | 'title' | 'text' | 'options'> & { free?: boolean };
 function ask(s: Snap, step: AutopilotStep, q: AskInput, effects: Record<string, Action[]>, waitFor: 'owner' | 'client' = 'owner'): Decision {
   const stop = (q.stop ?? null) as AutopilotStop | null;
-  const locked = (stop !== null && PROTECTED_STOPS.includes(stop)) || q.type === 'payment' || q.type === 'ops' || waitFor === 'client';
+  const guarded = stop !== null && (ALWAYS_WAIT_STOPS.includes(stop) || (PROTECTED_STOPS.includes(stop) && !(q.free && FREE_TIMEOUT_STOPS.includes(stop))));
+  const locked = guarded || q.type === 'payment' || q.type === 'ops' || waitFor === 'client';
   // "לתקן" שנוגע לשוטים: השוטים עוברים עם השאלה, כדי שאפשר יהיה לכתוב הערה לכל שוט
   const fix = Object.values(effects)
     .flat()
@@ -130,6 +135,21 @@ function ask(s: Snap, step: AutopilotStep, q: AskInput, effects: Record<string, 
 
 const PAUSE: Action[] = [{ do: 'run.pause', reason: 'השהית את הטייס' }];
 const page = (s: Snap, tab: string) => `/projects/${s.project.id}/${tab}`;
+
+/** התחנות בפועל: רמת האמון, בלי מה שהבעלים הוריד מברירת המחדל של הסטודיו */
+const stopsOf = (s: Snap) => policyStops(s.policy, s.stopsOff ?? []);
+/** הבעלים הוריד את התחנה מברירת המחדל של הסטודיו: גם העצירה הנוספת של רמה 2 (רעיון מתחת לרף, דמות חדשה) לא חלה */
+const stopOff = (s: Snap, stop: AutopilotStop) => (s.stopsOff ?? []).includes(stop);
+
+/**
+ * מה שבא אחרי תחנת התמונות או הלוק לא מוציא קרדיט: אנלימיטד, ההנפשה לא תצא בקרדיטים (פנים ב-1080p),
+ * ואין הרצה בקרדיטים בתור. רק אז מותר להמשיך לבד מתחנה מוגנת אחרי שעה בלי תשובה.
+ */
+export function freeAhead(s: Snap): boolean {
+  if (s.policy.route === 'credits') return false;
+  if (s.hf.some((r) => r.active)) return false;
+  return animationCost(s) <= 0;
+}
 
 /** תקלה שצריך בשבילה את הבעלים. "נסה שוב" מוסיף ניסיונות; "השהה" עוצר את ההרצה */
 function ops(
@@ -217,7 +237,7 @@ function concept(s: Snap): StepOut {
     return go('concept', `concept.propose:a${proposed + 1}`, 'הרעיונות לא עברו את הרף: מפתח כיוונים אחרים', { do: 'concept.propose', avoid: c.options.map((o) => o.title).filter(Boolean).slice(0, 12) }, 'fix');
   const picked = c.options.find((o) => o.chosen) ?? null;
   const best = c.options.reduce((a, o) => (o.avg > a.avg ? o : a), c.options[0]);
-  const gateNeeded = s.policy.trust === 1 || (c.belowBar && s.policy.trust === 2);
+  const gateNeeded = stopsOf(s).includes('concept') || (c.belowBar && s.policy.trust === 2 && !stopOff(s, 'concept'));
   const prefix = `concept:${keyHash(...c.options.map((o) => o.title))}:`;
   const gateAnswers = answers(s, prefix);
   // "אכתוב רעיון באפיון": מחכים לרעיון של הבעלים. כל עוד בשדה עדיין אחד הכיוונים (או כלום) — לא ממשיכים לתסריט
@@ -387,7 +407,7 @@ function script(s: Snap): StepOut {
     );
 
   if (c.verdict === 'pass' || manual) {
-    if (policyStops(s.policy).includes('script'))
+    if (stopsOf(s).includes('script'))
       return scriptGate({
         recommended: 'approve',
         why: manual ? 'גרסה שנשמרה ידנית' : `עבר את הבדיקה${score ? ` (${score}, רף ${c.threshold})` : ''}`,
@@ -422,7 +442,7 @@ function script(s: Snap): StepOut {
     .filter((x) => x.c.verdict !== 'unsure' && x.c.score !== null);
   const best = checked.reduce<(typeof checked)[number] | null>((a, x) => (!a || (x.c.score ?? 0) > (a.c.score ?? 0) ? x : a), null);
   const acceptable = !!best && s.policy.scriptAcceptQa > 0 && (best.c.score ?? 0) >= s.policy.scriptAcceptQa && !best.c.critical.length;
-  if (acceptable && !policyStops(s.policy).includes('script'))
+  if (acceptable && !stopsOf(s).includes('script'))
     return best!.v.id === latest.id
       ? go('script', `script.approve:${latest.id}`, `הגרסה הטובה ביותר אחרי ${rewrites} סבבים (${Math.round(best!.c.score ?? 0)}): בתוך מה שהרשית`, { do: 'script.approve', versionId: latest.id, note: '' })
       : go('script', `script.choose:${best!.v.id}`, `v${best!.v.label} היא הגרסה הטובה ביותר אחרי ${rewrites} סבבים: בוחר בה`, { do: 'script.choose', versionId: best!.v.id });
@@ -492,8 +512,11 @@ function voice(s: Snap): StepOut {
   }
   const passed = cur.filter((t) => t.qa?.verdict === 'pass');
   const prefix = `voice:${v.textKey}:`;
-  const gate = (take: (typeof cur)[number], timed: boolean, why: string): Decision =>
-    ask(
+  // "להמשיך": הטייק ממשיך לעריכה בלי אישור, ואתה מאשר אותו עם הסרטון הסופי. לכן התחנה תמיד עם מועד ולא חוסמת את העריכה
+  const later = (take: (typeof cur)[number]) => answers(s, `${prefix}${take.mediaId}:`).some((d) => d.chosen === 'later');
+  const gate = (take: (typeof cur)[number], why: string): Decision => {
+    const pass = take.qa?.verdict === 'pass';
+    return ask(
       s,
       'voice',
       {
@@ -501,34 +524,37 @@ function voice(s: Snap): StepOut {
         type: 'gate',
         stop: 'voice',
         title: `קריינות מוכנה (טייק ${take.version})`,
-        text: take.qa?.summary?.slice(0, 260) || 'תאזין ותחליט.',
+        text: take.qa?.summary?.slice(0, 260) || 'תאזין ותחליט. בלי תשובה הטייק ממשיך לעריכה, ותאשר אותו עם הסרטון הסופי.',
         options: [
-          { id: 'accept', label: 'מאושר', primary: timed },
+          { id: 'accept', label: 'מאושר', primary: pass },
+          { id: 'later', label: 'להמשיך, אאשר עם הסרטון הסופי', primary: !pass },
           { id: 'another', label: 'טייק נוסף' },
           { id: 'manual', label: 'אפיק בעצמי' },
         ],
-        recommended: timed ? 'accept' : '',
+        recommended: pass ? 'accept' : 'later',
         why,
         allowNote: true,
         chips: ['הגייה', 'קצב', 'טון', 'לא מה שביקשתי'],
-        timed,
+        timed: true,
         items: [{ label: `טייק ${take.version}`, link: `/api/media/${take.mediaId}/file` }],
         link,
       },
-      { accept: [{ do: 'voice.pick', mediaId: take.mediaId }], another: [{ do: 'voice.generate', respell: take.qa?.respell ?? [] }], manual: [] },
+      { accept: [{ do: 'voice.pick', mediaId: take.mediaId }], later: [], another: [{ do: 'voice.generate', respell: take.qa?.respell ?? [] }], manual: [] },
     );
+  };
+  const voiceStop = stopsOf(s).includes('voice');
   if (passed.length) {
     const best = passed.find((t) => t.mediaId === s.voice.best?.mediaId) ?? passed[0];
-    if (s.policy.trust === 1) return gate(best, true, `עבר את הבדיקה (${Math.round(best.qa!.score)})`);
-    if (s.policy.trust === 2) return done(`טייק ${best.version} עבר בדיקה, מחכה לתחנת התמונות`);
+    if (voiceStop && !later(best)) return gate(best, `עבר את הבדיקה (${Math.round(best.qa!.score)})`);
+    if (s.policy.trust === 2 || later(best)) return done(`טייק ${best.version} עבר בדיקה, ממשיך לעריכה ותאשר אותו עם הסרטון`);
     return go('voice', `voice.pick:${best.mediaId}`, `טייק ${best.version} עבר בדיקה: נבחר לעריכה`, { do: 'voice.pick', mediaId: best.mediaId });
   }
-  // לא ודאי (אין תמלול): לא מקליטים שוב בשביל זה. הבעלים מאזין
+  // לא ודאי (אין תמלול): לא מקליטים שוב בשביל זה. הטייק ממשיך לעריכה, והבעלים מאזין לו בסרטון הסופי
   const unsure = cur.filter((t) => !t.qa || t.qa.verdict === 'unsure');
   if (unsure.length && !cur.some((t) => t.qa?.verdict === 'fail')) {
     const t = unsure[0];
-    if (s.policy.trust === 2) return done(`טייק ${t.version} בלי בדיקה אוטומטית, תאזין בתחנת התמונות`);
-    return gate(t, false, 'הבדיקה האוטומטית לא הושלמה, אז צריך אוזן שלך');
+    if (voiceStop && !later(t)) return gate(t, 'הבדיקה האוטומטית לא הושלמה. בלי תשובה הטייק ממשיך לעריכה, ותאשר אותו עם הסרטון הסופי');
+    return done(`טייק ${t.version} בלי בדיקה אוטומטית, ממשיך לעריכה ותאשר אותו עם הסרטון הסופי`);
   }
   // "טייק נוסף" בשער מקליט בעצמו (השלכה של התשובה) ונספר כטייק; בשאלת "אף טייק לא עבר" הוא רק מוסיף לתקציב
   const another = answers(s, prefix).filter((d) => d.chosen === 'another');
@@ -686,7 +712,7 @@ function storyboard(s: Snap): StepOut {
       },
     );
   if (b.report.verdict === 'pass') {
-    if (policyStops(s.policy).includes('storyboard'))
+    if (stopsOf(s).includes('storyboard'))
       return gate({ title: 'הסטורי בורד מוכן', text: `${shots(b.shots.length)}. ${b.report.summary}`.slice(0, 300), recommended: 'approve', why: 'עבר את כל הבדיקות', timed: true, more: false });
     return go('storyboard', `storyboard.approve:${b.board.id}:${b.artifact}`, 'הסטורי בורד עבר את הבדיקה: מאשר וממשיך', { do: 'storyboard.approve' });
   }
@@ -764,7 +790,7 @@ function look(s: Snap): StepOut {
       );
     if (answers(s, `look:missing:${t.id}:`).some((d) => d.chosen === 'again')) return request();
     const fresh = arr(t.data.characters).filter((c) => c.source === 'new');
-    const stop = policyStops(s.policy).includes('look') || (s.policy.trust === 2 && fresh.length > 0);
+    const stop = stopsOf(s).includes('look') || (s.policy.trust === 2 && fresh.length > 0 && !stopOff(s, 'look'));
     const gatePrefix = `look:gate:${t.id}:`;
     // "חפש או בנה מחדש": המשימה החדשה נשלחת מכאן (תחת look:<board>:aN), כדי שהשלב יחכה לה ויקרא את התוצאות שלה
     if (answers(s, gatePrefix).at(-1)?.chosen === 'again') return request();
@@ -783,10 +809,14 @@ function look(s: Snap): StepOut {
             { id: 'again', label: 'חפש או בנה מחדש' },
           ],
           recommended: 'approve',
-          why: fresh.length ? 'לא נמצאה דמות קיימת שמתאימה' : 'מבוסס על חומרים קיימים של הלקוח',
+          why: fresh.length
+            ? `לא נמצאה דמות קיימת שמתאימה${freeAhead(s) ? '. בלי תשובה ממשיך לתמונות באנלימיטד, בלי קרדיטים' : '. מה שבא אחרי עולה קרדיטים, אז מחכים לך'}`
+            : 'מבוסס על חומרים קיימים של הלקוח',
           allowNote: true,
           chips: ['לא דומה', 'המוצר', 'גנרי', 'לא מה שביקשתי'],
-          timed: !fresh.length,
+          // דמות חדשה: ממשיכים לבד רק כשהתמונות וההנפשה שאחריה לא עולות קרדיט
+          timed: !fresh.length || freeAhead(s),
+          free: freeAhead(s),
           link,
         },
         { approve: [], again: [] },
@@ -1209,8 +1239,10 @@ function mediaStep(s: Snap, stage: MediaStage): StepOut {
   const hash = keyHash(...items.map((i) => i.mediaId));
   if (stage === 'animation') return go('animation', `animation.approve:${hash}`, `כל ההנפשות (${items.length}) עברו בדיקה: ממשיך לסאונד`, { do: 'stage.approve', stage: 'animation' });
   const take = provisionalTake(s);
-  if (!policyStops(s.policy).includes('images')) return go('images', `images.approve:${hash}`, `כל התמונות (${items.length}) עברו בדיקה: ממשיך להנפשה`, { do: 'stage.approve', stage: 'images' });
+  if (!stopsOf(s).includes('images')) return go('images', `images.approve:${hash}`, `כל התמונות (${items.length}) עברו בדיקה: ממשיך להנפשה`, { do: 'stage.approve', stage: 'images' });
   const credits = animationCost(s);
+  // בלי תשובה אחרי שעה: ממשיכים להנפשה רק כשהיא לא עולה קרדיט. אם ההמשך עולה כסף — מחכים לך
+  const free = freeAhead(s);
   const prefix = `images:${hash}:`;
   return ask(
     s,
@@ -1227,11 +1259,12 @@ function mediaStep(s: Snap, stage: MediaStage): StepOut {
         { id: 'pause', label: 'השהה את הטייס' },
       ],
       recommended: 'approve',
-      why: 'כל התמונות עברו בדיקה ברזולוציה מלאה',
+      why: free ? 'כל התמונות עברו בדיקה ברזולוציה מלאה. בלי תשובה ממשיך להנפשה באנלימיטד, בלי קרדיטים' : 'כל התמונות עברו בדיקה ברזולוציה מלאה. ההנפשה עולה קרדיטים, אז מחכים לך',
       cost: costOf(credits),
       allowNote: true,
       chips: [...REASON_CHIPS],
-      timed: false,
+      timed: free,
+      free,
       items: [...items.map((i) => ({ label: `שוט ${i.number}`, link: `/api/media/${i.mediaId}/file` })), ...(take ? [{ label: `קריינות טייק ${take.version}`, link: `/api/media/${take.mediaId}/file` }] : [])],
       link,
     },
@@ -1250,6 +1283,22 @@ function provisionalTake(s: Snap) {
   const usable = v.takes.filter((t) => (t.status === 'ready' || t.status === 'approved') && (t.current || t.manual));
   if (usable.some((t) => t.approved)) return null;
   return usable.find((t) => t.manual) ?? usable.find((t) => t.mediaId === v.best?.mediaId) ?? usable.find((t) => t.qa?.verdict === 'pass') ?? usable[0] ?? null;
+}
+
+/**
+ * הטייק שבסרטון (המאושר במערכת), והאם הבעלים אישר אותו בעצמו: העלאה ידנית, "מאושר" בתחנת הקריינות,
+ * או "מאושר" בתחנת התמונות כשהטייק הוצג בה. אחרת הוא נכנס זמנית, ואישור הסרטון הסופי מאשר אותו.
+ */
+export function filmTake(s: Snap): { take: Snap['voice']['takes'][number]; byOwner: boolean } | null {
+  if (!s.voice.needed) return null;
+  const take = s.voice.takes.find((t) => t.approved);
+  if (!take) return null;
+  // השלכה של תשובה נרשמת ביומן כ-ans:<מזהה ההחלטה>:<n>; רק תשובה של אדם (לא "עבר הזמן") נחשבת אישור
+  const human = new Set(s.decisions.filter((d) => d.answeredAt && (d.by === 'owner' || d.by === 'operator')).map((d) => d.id));
+  const byOwner =
+    take.manual ||
+    s.actions.some((a) => a.key.startsWith('ans:') && human.has(a.key.split(':')[1]) && (a.data.mediaId === take.mediaId || a.data.voiceApproved === take.mediaId));
+  return { take, byOwner };
 }
 
 /** כמה קרדיטים ההנפשה תעלה לפי המדיניות הנוכחית */
@@ -1293,35 +1342,13 @@ function sound(s: Snap): StepOut {
     });
   }
   if (a.music?.status === 'generating') return wait('sound', 'job', 'מלחין מוזיקה');
-  // קריינות: הטייק שנבחר בתחנה (או הטוב ביותר) נהיה המאושר לפני שמאשרים את שלב הסאונד
+  // קריינות: הטייק שנבחר בתחנה (או הטוב ביותר) נכנס לעריכה. טייק שאף אחד לא אישר נכנס זמנית — שום דבר לא נשלח
+  // ולא יוצא קרדיט, והבעלים מאשר אותו עם הסרטון הסופי. אין כאן תחנה שחוסמת את העריכה
   if (s.voice.needed && !s.voice.takes.some((t) => t.approved)) {
     const t = provisionalTake(s);
     if (!t) return wait('sound', 'owner', 'אין טייק קריינות לעריכה');
     if (t.manual || t.qa?.verdict === 'pass') return go('sound', `voice.pick:${t.mediaId}`, `טייק הקריינות ${t.version} נבחר לעריכה`, { do: 'voice.pick', mediaId: t.mediaId });
-    const prefix = `voice:${s.voice.textKey}:${t.mediaId}:`;
-    return ask(
-      s,
-      'sound',
-      {
-        key: `${prefix}${answers(s, prefix).length + 1}`,
-        type: 'gate',
-        stop: 'voice',
-        title: `קריינות לאישור (טייק ${t.version})`,
-        text: t.qa?.summary?.slice(0, 260) || 'הבדיקה האוטומטית לא הושלמה. תאזין ותחליט.',
-        options: [
-          { id: 'accept', label: 'מאושר' },
-          { id: 'another', label: 'טייק נוסף' },
-          { id: 'manual', label: 'אפיק בעצמי' },
-        ],
-        recommended: '',
-        why: 'אין בדיקה שעברה על הטייק הזה',
-        allowNote: true,
-        timed: false,
-        items: [{ label: `טייק ${t.version}`, link: `/api/media/${t.mediaId}/file` }],
-        link: page(s, 'voiceover'),
-      },
-      { accept: [{ do: 'voice.pick', mediaId: t.mediaId }], another: [{ do: 'voice.generate', respell: t.qa?.respell ?? [] }], manual: [] },
-    );
+    return go('sound', `voice.pick:${t.mediaId}`, `טייק הקריינות ${t.version} נכנס לעריכה בלי אישור: תאשר אותו עם הסרטון הסופי`, { do: 'voice.pick', mediaId: t.mediaId, provisional: true });
   }
   return go('sound', `sound.approve:${tries(s, 'sound.approve:') + 1}`, 'הסאונד מוכן: ממשיך לעריכה', { do: 'stage.approve', stage: 'audio' });
 }
@@ -1446,6 +1473,8 @@ function review(s: Snap): StepOut {
   const fails = (r?.issues ?? []).filter((i) => i.severity === 'fail');
   const passed = r?.verdict === 'pass';
   const retried = answers(s, prefix).some((d) => d.chosen === 'changes');
+  const vo = filmTake(s);
+  const voLine = vo ? `קריינות בסרטון: טייק ${vo.take.version}${vo.byOwner ? '' : ' (עוד לא אישרת אותה: אישור הסרטון מאשר גם אותה)'}` : '';
   return ask(
     s,
     'review',
@@ -1454,7 +1483,10 @@ function review(s: Snap): StepOut {
       type: 'gate',
       stop: 'final',
       title: passed ? 'הסרטון מוכן' : 'הסרטון מוכן, עם הערות מהבדיקה',
-      text: [passed ? r!.summary : fails.length ? issuesText(fails) : (r?.summary ?? 'הבדיקה האוטומטית לא הושלמה, תראה בעצמך.'), retried ? 'התיקון האחרון לא החזיר רינדור חדש.' : ''].filter(Boolean).join('\n').slice(0, 600),
+      text: [voLine, passed ? r!.summary : fails.length ? issuesText(fails) : (r?.summary ?? 'הבדיקה האוטומטית לא הושלמה, תראה בעצמך.'), retried ? 'התיקון האחרון לא החזיר רינדור חדש.' : '']
+        .filter(Boolean)
+        .join('\n')
+        .slice(0, 600),
       options: [
         { id: 'approve', label: 'מאושר', primary: passed },
         { id: 'changes', label: 'תקן לפי הערה', primary: !passed },
@@ -1466,11 +1498,12 @@ function review(s: Snap): StepOut {
       chips: [...REASON_CHIPS],
       timed: false,
       critical: true,
-      items: [{ label: 'הסרטון', link: `/api/media/${e.final.mediaId}/file` }],
+      items: [{ label: 'הסרטון', link: `/api/media/${e.final.mediaId}/file` }, ...(vo ? [{ label: `קריינות טייק ${vo.take.version}`, link: `/api/media/${vo.take.mediaId}/file` }] : [])],
       link: page(s, 'production'),
     },
     {
-      approve: [{ do: 'stage.approve', stage: 'editing' }],
+      // אישור הסרטון הוא גם אישור הקריינות שבו (הטייק שנכנס לעריכה בלי אישור)
+      approve: [...(vo && !vo.byOwner ? [{ do: 'mark', data: { voiceApproved: vo.take.mediaId } } as Action] : []), { do: 'stage.approve', stage: 'editing' }],
       changes: [{ do: 'answer.fix', target: 'final', mediaId: e.final.mediaId, round: tries(s, 'qa.fix:') + answers(s, 'final:').length + 1, shots: s.animation.items.map((i) => ({ shotId: i.shotId, number: i.number, mediaId: i.mediaId })) }],
       pause: PAUSE,
     },

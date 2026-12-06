@@ -2,7 +2,11 @@ import {
   AUTOPILOT_STATUS_LABELS,
   AUTOPILOT_STEP_LABELS,
   AUTOPILOT_STOPS,
+  CAPPED_FAMILIES,
+  MODEL_FAMILY_LABELS,
   PREFLIGHT_STAGES,
+  SHADOW_AGREE,
+  SHADOW_WINDOW,
   PREFLIGHT_STAGE_LABELS,
   TRUST_LABELS,
   TRUST_LEVELS,
@@ -16,7 +20,9 @@ import {
   type AutopilotStep,
   type AutopilotStepView,
   type AutopilotWait,
+  type AutopilotStop,
   type PreflightQuestion,
+  type StopAgreement,
   type PreflightView,
   type TrustLevel,
   type WorkerBeat,
@@ -54,6 +60,8 @@ interface RunViewData {
   budget: { cap: number; spent: number; left: number; daily: number; today: number } | null;
   plan: AutopilotPlan | null;
   workers: WorkerBeat[];
+  /** מצב הצל של תחנות הסטודיו (לכל הפרויקטים) */
+  stops?: StopAgreement[];
 }
 
 const POLL_MS = 10_000;
@@ -106,10 +114,11 @@ export function AutopilotTab({ detail }: TabProps) {
               <p className="muted">הפרויקט נמסר ללקוח, ולכן אין הרצה חדשה של הטייס.</p>
             </section>
           ) : (
-            <Preflight projectId={id} onStarted={view.reload} />
+            <Preflight projectId={id} onStarted={view.reload} stopsOff={(d.stops ?? []).filter((s) => s.off).map((s) => s.stop)} />
           )}
         </>
       )}
+      {d.stops && d.stops.length > 0 && <StopsCard stops={d.stops} onDone={view.reload} />}
       <AutonomyCard projectId={id} />
     </div>
   );
@@ -140,7 +149,7 @@ function EnabledSwitch({ onDone }: { onDone: () => Promise<void> }) {
 
 /* ---------- לפני הרצה ---------- */
 
-type PolicyDraft = Pick<AutopilotPolicy, 'trust' | 'route' | 'capCredits' | 'dailyCredits' | 'maxJobCredits' | 'clientApproval' | 'ownerOnlyModels'>;
+type PolicyDraft = Pick<AutopilotPolicy, 'trust' | 'route' | 'capCredits' | 'dailyCredits' | 'maxJobCredits' | 'clientApproval' | 'ownerOnlyModels' | 'modelCaps'>;
 const pickPolicy = (p: AutopilotPolicy): PolicyDraft => ({
   trust: p.trust,
   route: p.route,
@@ -149,9 +158,13 @@ const pickPolicy = (p: AutopilotPolicy): PolicyDraft => ({
   maxJobCredits: p.maxJobCredits,
   clientApproval: p.clientApproval,
   ownerOnlyModels: p.ownerOnlyModels,
+  modelCaps: { ...p.modelCaps },
 });
 
-function Preflight({ projectId, onStarted }: { projectId: string; onStarted: () => Promise<void> }) {
+/** התחנות שעוצרות ברמת האמון, בלי מה שהבעלים הוריד מברירת המחדל של הסטודיו. הסרטון הסופי נשאר תמיד */
+const activeStops = (trust: TrustLevel, off: AutopilotStop[]) => TRUST_STOPS[trust].filter((s) => s === 'final' || !off.includes(s));
+
+function Preflight({ projectId, onStarted, stopsOff }: { projectId: string; onStarted: () => Promise<void>; stopsOff: AutopilotStop[] }) {
   const [gapsBusy, setGapsBusy] = useState(false);
   const pf = useServerApi<PreflightView>(`/api/projects/${projectId}/preflight`, gapsBusy ? POLL_MS : 0);
   const act = useAction();
@@ -262,7 +275,7 @@ function Preflight({ projectId, onStarted }: { projectId: string; onStarted: () 
         ))}
       </section>
 
-      <PolicyCard policy={p} onChange={(patch) => setPolicyEdits((x) => ({ ...x, ...patch }))} dirty={policyDirty} />
+      <PolicyCard policy={p} onChange={(patch) => setPolicyEdits((x) => ({ ...x, ...patch }))} dirty={policyDirty} stopsOff={stopsOff} />
 
       <PlanCard plan={v.plan} trust={p.trust} stale={dirty} />
 
@@ -391,7 +404,7 @@ function PreflightRow({ q, value, onChange }: { q: PreflightQuestion; value: str
   );
 }
 
-function PolicyCard({ policy: p, onChange, dirty }: { policy: PolicyDraft; onChange: (patch: Partial<PolicyDraft>) => void; dirty: boolean }) {
+function PolicyCard({ policy: p, onChange, dirty, stopsOff }: { policy: PolicyDraft; onChange: (patch: Partial<PolicyDraft>) => void; dirty: boolean; stopsOff: AutopilotStop[] }) {
   const num = (v: string) => Math.max(0, Math.round(Number(v) || 0));
   return (
     <section className="card stack">
@@ -414,7 +427,10 @@ function PolicyCard({ policy: p, onChange, dirty }: { policy: PolicyDraft; onCha
             </label>
           ))}
         </div>
-        <p className="muted small">תחנות שבהן הטייס עוצר לאישור שלך: {TRUST_STOPS[p.trust].map((s) => AUTOPILOT_STOPS[s]).join(' · ')}</p>
+        <p className="muted small">
+          תחנות שבהן הטייס עוצר לאישור שלך: {activeStops(p.trust, stopsOff).map((s) => AUTOPILOT_STOPS[s]).join(' · ')}
+          {TRUST_STOPS[p.trust].some((s) => stopsOff.includes(s)) && ` (הורדת מברירת המחדל: ${TRUST_STOPS[p.trust].filter((s) => stopsOff.includes(s)).map((s) => AUTOPILOT_STOPS[s]).join(' · ')})`}
+        </p>
       </div>
       <div className="ap-policy-grid">
         <label className="field">
@@ -432,6 +448,19 @@ function PolicyCard({ policy: p, onChange, dirty }: { policy: PolicyDraft; onCha
           <input type="number" min={0} value={p.maxJobCredits} onChange={(e) => onChange({ maxJobCredits: num(e.target.value) })} />
           <span className="field-hint">ג'וב יקר מ-{fmtCredits(p.maxJobCredits)} תמיד עוצר ושואל</span>
         </label>
+      </div>
+      <div className="stack gap-s">
+        <b>תקרה לכל משפחת מודלים בהפקה</b>
+        <span className="muted small">מעבר לתקרה של משפחה הטייס עוצר ושואל אותך: להעלות, להשהות או להחליף מודל. רק אתה משנה את התקרות האלה.</span>
+        <div className="ap-policy-grid">
+          {CAPPED_FAMILIES.map((f) => (
+            <label key={f} className="field">
+              <span className="field-label">{MODEL_FAMILY_LABELS[f]}</span>
+              <input type="number" min={0} value={p.modelCaps[f]} onChange={(e) => onChange({ modelCaps: { ...p.modelCaps, [f]: num(e.target.value) } })} />
+              <span className="field-hint">{p.modelCaps[f] ? `עד ${fmtCredits(p.modelCaps[f])}` : 'אפס: לא יוצא קרדיט על המשפחה הזאת'}</span>
+            </label>
+          ))}
+        </div>
       </div>
       <div className="ap-policy-grid">
         <div className="field">
@@ -463,7 +492,7 @@ function PolicyCard({ policy: p, onChange, dirty }: { policy: PolicyDraft; onCha
               [
                 ['ask', 'עוצר ושואל'],
                 ['replace', 'מחליף במודל ברירת המחדל'],
-                ['allow', 'הטייס מריץ גם אותם (בקרדיטים)'],
+                ['allow', `הטייס מריץ גם אותם, עד ${fmtCredits(p.modelCaps.seedance)} על Seedance`],
               ] as const
             ).map(([k, label]) => (
               <button key={k} type="button" className={`chip ${p.ownerOnlyModels === k ? 'chip-on' : ''}`} onClick={() => onChange({ ownerOnlyModels: k })}>
@@ -489,6 +518,21 @@ function PlanCard({ plan, trust, stale }: { plan: AutopilotPlan; trust: TrustLev
         </span>
       </div>
       {stale && <p className="muted small">התוכנית מחושבת לפי ההגדרות השמורות. שמור כדי לעדכן אותה.</p>}
+      {plan.capPreset && (
+        <p className="small">
+          תקרה לפי סוג: <b>{plan.capPreset.label}</b>, {fmtCredits(plan.capPreset.credits)}
+          {plan.capPreset.why && <span className="muted"> · {plan.capPreset.why}</span>}
+          {plan.capPreset.studioCap !== null && (
+            <span>
+              {' · '}תקרת הסטודיו: <b>{fmtCredits(plan.capPreset.studioCap)}</b>
+              {plan.capPreset.studioCap < plan.capPreset.credits && <span className="muted"> (נמוכה יותר, ולכן היא בתוקף)</span>}
+            </span>
+          )}
+          <span className="muted">
+            {plan.capPreset.applied ? ' · זו התקרה של ההפקה, אפשר לשנות אותה בשאלת התקרה' : ' · לא בתוקף: נקבעה תקרה אחרת או שההפקה באנלימיטד'}
+          </span>
+        </p>
+      )}
       {plan.overCap && <Tag tone="danger">ההערכה גבוהה מהתקרה</Tag>}
       <div className="ap-plan-wrap"><table className="simple-table ap-plan">
         <thead>
@@ -528,6 +572,54 @@ function PlanCard({ plan, trust, stale }: { plan: AutopilotPlan; trust: TrustLev
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+/* ---------- תחנות הסטודיו: מצב צל ---------- */
+
+/** לכל תחנה: כמה מ-20 התשובות האחרונות שלך הסכימו עם ההמלצה. 18 ומעלה = הצעה להוריד אותה מברירת המחדל; רק אתה לוחץ */
+function StopsCard({ stops, onDone }: { stops: StopAgreement[]; onDone: () => Promise<void> }) {
+  const act = useAction();
+  const set = async (stop: AutopilotStop, off: boolean) => {
+    if (await act.run(() => api.post(`/api/autopilot/stops/${stop}`, { off }))) await onDone();
+  };
+  return (
+    <section className="card stack" dir="rtl">
+      <div>
+        <h2>תחנות הסטודיו</h2>
+        <p className="muted small">
+          בכל תחנה: כמה מ-{SHADOW_WINDOW} התשובות האחרונות שלך הסכימו עם ההמלצה של הטייס, בכל הפרויקטים. מ-{SHADOW_AGREE} ומעלה אפשר להוריד את התחנה מברירת המחדל. הסרטון הסופי תמיד
+          עוצר.
+        </p>
+      </div>
+      <ul className="action-list">
+        {stops.map((s) => (
+          <li key={s.stop} className="row between wrap gap-s">
+            <span>
+              <b>{s.label}</b>{' '}
+              <span className="muted small">
+                {s.total ? `הסכמה ${s.agreed} מתוך ${s.total}` : 'עוד אין תשובות'}
+                {s.total > 0 && s.total < SHADOW_WINDOW && ` (צריך ${SHADOW_WINDOW} תשובות)`}
+              </span>{' '}
+              {s.off && <Tag tone="neutral">הורדה מברירת המחדל</Tag>}
+              {s.suggest && <Tag tone="ok">הצעה: אפשר להוריד את התחנה</Tag>}
+            </span>
+            {s.off ? (
+              <button className="btn btn-sm" disabled={act.busy} onClick={() => set(s.stop, false)}>
+                החזר את התחנה
+              </button>
+            ) : (
+              s.suggest && (
+                <ConfirmButton disabled={act.busy} confirmLabel="הטייס לא יעצור כאן ברמות האמון. לחץ שוב" onConfirm={() => set(s.stop, true)}>
+                  הורד מברירת המחדל
+                </ConfirmButton>
+              )
+            )}
+          </li>
+        ))}
+      </ul>
+      <InlineError error={act.error} onClose={act.clearError} />
     </section>
   );
 }

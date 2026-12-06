@@ -18,6 +18,7 @@ import {
   isOwnerOnlyModel,
   isVideoRes,
   knownVideoModel,
+  modelFamily,
   videoModel,
   videoModelForShot,
   videoResLabel,
@@ -369,7 +370,7 @@ export function requestHfRun(
     guardSpend(ctx, projectId, {
       faces: stage === 'animation' && faces,
       what: `${what} · ${items.length === 1 ? 'שוט אחד' : `${items.length} שוטים`}`,
-      items: plan.map((j) => ({ est: j.adopt ? Math.max(j.est, j.adopt.est_credits) : j.est, model: j.model, reserved: j.adopt ? reservedOf(j.adopt) : 0 })),
+      items: plan.map((j) => ({ est: j.adopt ? Math.max(j.est, j.adopt.est_credits) : j.est, model: j.model, kind, reserved: j.adopt ? reservedOf(j.adopt) : 0 })),
     });
     const odd = ctx.auto ? jobs.filter((j) => !j.known) : [];
     if (odd.length)
@@ -408,9 +409,9 @@ export function requestHfRun(
     for (const j of plan) {
       if (j.adopt)
         ctx.db
-          .prepare("UPDATE hf_run_items SET run_id = ?, variant = ?, est_credits = MAX(est_credits, ?), status = CASE WHEN provider_job_id IS NULL THEN 'unknown' ELSE 'submitted' END WHERE id = ?")
-          .run(id, j.variant, j.est, j.adopt.id);
-      else addItem(ctx, { runId: id, projectId, shotId: j.item.shotId, kind, variant: j.variant, est: j.est, sig: j.sig });
+          .prepare("UPDATE hf_run_items SET run_id = ?, variant = ?, est_credits = MAX(est_credits, ?), model = COALESCE(model, ?), status = CASE WHEN provider_job_id IS NULL THEN 'unknown' ELSE 'submitted' END WHERE id = ?")
+          .run(id, j.variant, j.est, j.model || null, j.adopt.id);
+      else addItem(ctx, { runId: id, projectId, shotId: j.item.shotId, kind, variant: j.variant, est: j.est, sig: j.sig, model: j.model });
     }
     const short = (m: VideoModelDef | null) => (m ? m.label.split(' · ')[0] : 'לפי השוט');
     const models = faceModel || otherModel ? ` · פנים: ${short(faceModel ?? model)} · שאר: ${short(otherModel ?? model)}` : model ? ` · ${short(model)}` : '';
@@ -431,11 +432,12 @@ export function requestHfRun(
   });
 }
 
-function addItem(ctx: Ctx, o: { runId: string; projectId: string; shotId: string; kind: 'frame' | 'clip'; variant: number; est: number; sig: string; status?: 'queued' | 'unknown' }) {
+/** model = המודל שנמסר לעובד: לפיו נספרת ההוצאה בתקרת המשפחה (Seedance / Kling / תמונה) */
+function addItem(ctx: Ctx, o: { runId: string; projectId: string; shotId: string; kind: 'frame' | 'clip'; variant: number; est: number; sig: string; model?: string; status?: 'queued' | 'unknown' }) {
   const id = uid();
   ctx.db
-    .prepare('INSERT INTO hf_run_items (id, run_id, project_id, shot_id, kind, variant, status, est_credits, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(id, o.runId, o.projectId, o.shotId, o.kind, o.variant, o.status ?? 'queued', o.est, ts(ctx));
+    .prepare('INSERT INTO hf_run_items (id, run_id, project_id, shot_id, kind, variant, status, est_credits, updated_at, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(id, o.runId, o.projectId, o.shotId, o.kind, o.variant, o.status ?? 'queued', o.est, ts(ctx), o.model || null);
   setItemSig(ctx, id, o.sig);
 }
 
@@ -536,8 +538,10 @@ function claimRun(ctx: Ctx, r: Row, who: string): { run: HfRun & HfRunLimits; pr
     // אולי נוצר לפי תוכן קודם של השוט: לא יוצרים מעליו — נשאר רשום, ובקשה חדשה תפתח פריט חדש
     if (status === 'unknown' && sig !== null && sig !== j.sig) continue;
     if (status === 'queued' && auto) {
+      // משפחה אחרת (Kling ↔ Seedance) נספרת בתקרה אחרת מזו שאושרה, גם כשהיא זולה יותר
+      const otherFamily = !!x.model && !!j.model && modelFamily(j.model, x.kind) !== modelFamily(x.model, x.kind);
       const no =
-        !j.known || (isOwnerOnlyModel(j.model) && auto.ownerOnlyModels !== 'allow')
+        !j.known || (isOwnerOnlyModel(j.model) && auto.ownerOnlyModels !== 'allow') || otherFamily
           ? `המודל של השוט השתנה (${j.model}) מאז שההרצה אושרה`
           : j.est > x.est_credits + 0.01
             ? 'השוט השתנה מאז שאושרה העלות'
@@ -574,7 +578,9 @@ function claimRun(ctx: Ctx, r: Row, who: string): { run: HfRun & HfRunLimits; pr
 }
 
 /** רישום המסירה. העובד הישן לא ידווח על הפריט — ולכן מרגע המסירה הוא "אולי נוצר", ויצירה חוזרת נספרת פעמיים */
-function handOut(ctx: Ctx, x: HfItemRow, status: HfItemRow['status'], who: string, j: { est: number; sig: string }, at: string) {
+function handOut(ctx: Ctx, x: HfItemRow, status: HfItemRow['status'], who: string, j: { est: number; sig: string; model?: string }, at: string) {
+  // היומן סופר את המודל שנמסר בפועל: פריט שעוד לא נוצר מקבל את המודל של עכשיו, ופריט ישן בלי מודל רשום — גם הוא
+  if (j.model && (status === 'queued' ? j.model !== x.model : !x.model)) ctx.db.prepare('UPDATE hf_run_items SET model = ? WHERE id = ?').run(j.model, x.id);
   if (who) {
     ctx.db.prepare('UPDATE hf_run_items SET attempts = attempts + 1, updated_at = CASE WHEN ? THEN ? ELSE updated_at END WHERE id = ?').run(status === 'queued' ? 1 : 0, at, x.id);
   } else {
@@ -591,7 +597,7 @@ function ensureItems(ctx: Ctx, r: Row, run: HfRun, variants: number, shotIds: st
   const items = groupItems(ctx, run.projectId, runnable(ctx, run.projectId, run.stage, shotIds), run.group).slice(0, Math.ceil(run.total / variants));
   for (const j of items.map(build))
     for (let v = 1; v <= variants; v++)
-      addItem(ctx, { runId: run.id, projectId: run.projectId, shotId: j.item.shotId, kind: j.item.kind, variant: v, est: j.est, sig: j.sig, status: r.started_at ? 'unknown' : 'queued' });
+      addItem(ctx, { runId: run.id, projectId: run.projectId, shotId: j.item.shotId, kind: j.item.kind, variant: v, est: j.est, sig: j.sig, model: j.model, status: r.started_at ? 'unknown' : 'queued' });
 }
 
 /** סוגר הרצה ומודיע. ההודעות של הרצה שאוהד לחץ עליה לא משתנות */

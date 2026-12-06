@@ -6,6 +6,7 @@ import type {
   AutopilotStatus,
   AutopilotStep,
   AutopilotStepStatus,
+  AutopilotStop,
   AutopilotWait,
   Job,
   Project,
@@ -43,7 +44,8 @@ export type Action =
   | { do: 'script.client'; versionId: string }
   | { do: 'voice.generate'; note?: string; respell?: Array<{ word: string; say: string }> }
   | { do: 'voice.qa'; mediaId: string }
-  | { do: 'voice.pick'; mediaId: string }
+  /** provisional = נכנס לעריכה בלי אישור; הבעלים מאשר אותו עם הסרטון הסופי */
+  | { do: 'voice.pick'; mediaId: string; provisional?: boolean }
   | { do: 'storyboard.generate'; versionId: string; notes?: string }
   | { do: 'storyboard.qa' }
   | { do: 'storyboard.fix'; items: Array<{ shotId: string; note: string }> }
@@ -334,6 +336,8 @@ export interface Snap {
   ownerIdleSec: number | null;
   budget: Budget;
   kieReady: boolean;
+  /** תחנות שהבעלים הוריד מברירת המחדל של הסטודיו (מצב צל) */
+  stopsOff?: AutopilotStop[];
   readonly briefMissing: Array<{ field: string; label: string }>;
   readonly concept: ConceptSnap;
   readonly script: ScriptSnap;

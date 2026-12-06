@@ -212,8 +212,8 @@ export const openDecision = (ctx: Ctx, runId: string): AutopilotDecision | null 
 export function insertDecision(ctx: Ctx, run: Run, q: AutopilotQuestion, gate: string): string {
   const id = uid();
   ctx.db
-    .prepare('INSERT INTO autopilot_decisions (id, run_id, project_id, key, gate, type, options, recommended, why, asked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(id, run.id, run.projectId, q.key, gate, q.type, json(q.options), q.recommended, q.why, ctx.now().toISOString());
+    .prepare('INSERT INTO autopilot_decisions (id, run_id, project_id, key, gate, stop, type, options, recommended, why, asked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(id, run.id, run.projectId, q.key, gate, q.stop ?? null, q.type, json(q.options), q.recommended, q.why, ctx.now().toISOString());
   return id;
 }
 

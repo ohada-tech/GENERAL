@@ -6,7 +6,7 @@ import { conceptText, shotFieldsSchema, type Media, type Project, type ProjectSe
 import { actorOf } from '../action-log.js';
 import { autonomyMetrics } from '../metrics.js';
 import { applyPreflight, buildPlan, preflightView, requestGaps, savePreflight, startAck, type PreflightInput } from '../preflight.js';
-import { projectPolicy } from '../preflight-facts.js';
+import { ownerCap, projectPolicy, setOwnerCap } from '../preflight-facts.js';
 import { AUTOPILOT_ACTOR, NotFoundError, type Ctx } from '../../context.js';
 import { json, parse } from '../../db/db.js';
 import { currentStoryboard, getMedia, getProject, getShot, listGates, listJobs, listMedia, listRefsForStoryboard, listScripts, listShots, listProjects } from '../../db/repo.js';
@@ -260,7 +260,7 @@ export function answeredRender(ctx: Ctx, runId: string, sig: string): boolean {
     .get(runId, `edit:lint:${sig}:`.length, `edit:lint:${sig}:`);
 }
 
-export { applyPreflight, autonomyMetrics, buildPlan, preflightView, projectPolicy, requestGaps, savePreflight, startAck, actorOf };
+export { applyPreflight, autonomyMetrics, buildPlan, ownerCap, preflightView, projectPolicy, requestGaps, savePreflight, setOwnerCap, startAck, actorOf };
 export type { PreflightInput };
 export type { Media, QualityIssue };
 export { parse };

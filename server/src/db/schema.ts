@@ -667,4 +667,11 @@ export const MIGRATIONS: string[] = [
   /* v30 — "מחכה לך" לפי סשן: התראה נסגרת לבד כשאוהד עונה באותו סשן */ `
   ALTER TABLE notifications ADD COLUMN session TEXT;
   `,
+  /* v31 — המודל של כל פריט ביומן ההוצאות של היגספילד: תקרה לכל משפחת מודלים (Seedance / Kling / תמונה) */ `
+  ALTER TABLE hf_run_items ADD COLUMN model TEXT;
+  UPDATE hf_run_items SET model = 'image' WHERE model IS NULL AND kind = 'frame';
+  UPDATE hf_run_items SET model = (SELECT NULLIF(TRIM(json_extract(s.fields, '$.animationModel')), '') FROM shots s WHERE s.id = hf_run_items.shot_id)
+    WHERE model IS NULL AND kind = 'clip';
+  ALTER TABLE autopilot_decisions ADD COLUMN stop TEXT;
+  `,
 ];

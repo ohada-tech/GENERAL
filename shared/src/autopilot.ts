@@ -47,10 +47,57 @@ export const TRUST_STOPS: Record<TrustLevel, AutopilotStop[]> = {
   2: ['script', 'images', 'final'],
   3: ['final'],
 };
-/** תחנות שאף פעם לא ממשיכים מהן לבד אחרי שעה בלי תשובה */
+/** תחנות שרק הבעלים עונה עליהן (לא סשן עם הטוקן) */
 export const PROTECTED_STOPS: readonly AutopilotStop[] = ['images', 'final'];
+/** תחנות שאף פעם לא ממשיכים מהן לבד, גם כשההמשך חינם */
+export const ALWAYS_WAIT_STOPS: readonly AutopilotStop[] = ['final'];
+/**
+ * תחנות מוגנות שמותר להמשיך מהן לבד אחרי שעה בלי תשובה, רק כשמה שבא אחריהן לא מוציא קרדיט
+ * (אנלימיטד, ובלי עבודה בקרדיטים בתור). אם ההמשך עולה כסף — מחכים.
+ */
+export const FREE_TIMEOUT_STOPS: readonly AutopilotStop[] = ['images', 'look'];
+/** הבעלים יכול להוריד מהסטודיו רק תחנות שאינן הסרטון הסופי */
+export const REMOVABLE_STOPS: readonly AutopilotStop[] = ['concept', 'script', 'voice', 'storyboard', 'look', 'images'];
+/** מצב צל: כמה תשובות אחרונות נבדקות, וכמה מהן צריכות להסכים עם ההמלצה כדי להציע להוריד תחנה */
+export const SHADOW_WINDOW = 20;
+export const SHADOW_AGREE = 18;
 /** שוט יחיד שעולה יותר מזה (קרדיטים) תמיד עוצר ושואל — גם כשהתקרה גבוהה */
 export const CREDIT_USD = 0.04;
+
+/* ---------- משפחות מודלים: תקרה נפרדת לכל משפחה ---------- */
+
+export const MODEL_FAMILIES = ['seedance', 'kling', 'image', 'other'] as const;
+export type ModelFamily = (typeof MODEL_FAMILIES)[number];
+/** המשפחות שיש להן תקרה משלהן בהפקה (לשאר — רק התקרה הכוללת) */
+export const CAPPED_FAMILIES = ['seedance', 'kling', 'image'] as const;
+export type CappedFamily = (typeof CAPPED_FAMILIES)[number];
+export const MODEL_FAMILY_LABELS: Record<ModelFamily, string> = { seedance: 'Seedance', kling: 'Kling', image: 'מודלי תמונה', other: 'מודלים אחרים' };
+export const DEFAULT_MODEL_CAPS: Record<CappedFamily, number> = { seedance: 500, kling: 200, image: 150 };
+
+const IMAGE_MODEL_RE = /nano[\s_-]*banana|gpt[\s_-]*image|\bsoul\b|flux|seedream|imagen|midjourney|recraft|ideogram|dall[\s_-]*e|\bimage\b|תמונה/i;
+/**
+ * המשפחה של מודל לפי השם או המזהה שלו. kind=frame (תמונה) הוא תמיד מודל תמונה.
+ * שם שלא מזוהה = other (נספר רק בתקרה הכוללת).
+ */
+export function modelFamily(model: string | null | undefined, kind?: 'frame' | 'clip' | string): ModelFamily {
+  const t = String(model ?? '').trim();
+  if (/seedance/i.test(t)) return 'seedance';
+  if (/kling/i.test(t)) return 'kling';
+  if (kind === 'frame' || IMAGE_MODEL_RE.test(t)) return 'image';
+  return 'other';
+}
+export const isCappedFamily = (f: ModelFamily): f is CappedFamily => (CAPPED_FAMILIES as readonly string[]).includes(f);
+
+/* ---------- תקרה לפי סוג הסרטון ---------- */
+
+export const CAP_PRESETS = {
+  ad_kling: { credits: 400, label: 'מודעה ב-Kling' },
+  ad_seedance: { credits: 750, label: 'מודעה עם Seedance' },
+  lipsync_seedance: { credits: 800, label: 'ליפסינק עם Seedance' },
+  app_cinematic: { credits: 1000, label: 'אפליקציה וקולנוע' },
+  product_character: { credits: 1500, label: 'מוצר עם דמות' },
+} as const;
+export type CapPresetId = keyof typeof CAP_PRESETS;
 
 /** מדיניות ההפקה: מה שאוהד קבע בשאלות המקדימות. ברירות המחדל שמרניות — שום הוצאה בלי תקרה שהוא כתב */
 export const autopilotPolicySchema = z.object({
@@ -76,9 +123,20 @@ export const autopilotPolicySchema = z.object({
   music: z.enum(['auto', 'none']).default('auto'),
   musicBrief: z.string().max(400).default(''),
   grade: z.enum(['none', 'subtle']).default('subtle'),
-  /** שוטים במודלים שרק אוהד מריץ: ask = עוצרים ושואלים; replace = מחליפים במודל ברירת המחדל; allow = אישור מפורש להפקה הזאת */
-  ownerOnlyModels: z.enum(['ask', 'replace', 'allow']).default('ask'),
-  /** כמה דקות מחכים לתשובה לפני שממשיכים עם ההמלצה (0 = מחכים תמיד). לא חל על הוצאה, שליחה, התחברות, התחנה שלפני ההנפשה והסרטון הסופי */
+  /**
+   * שוטים במודלים שרק אוהד מריץ (Seedance): allow = הטייס מריץ אותם בתוך התקרה של המשפחה (החלטת הבעלים, 6.12.2026);
+   * ask = עוצרים ושואלים; replace = מחליפים במודל ברירת המחדל
+   */
+  ownerOnlyModels: z.enum(['ask', 'replace', 'allow']).default('allow'),
+  /** תקרה לכל משפחת מודלים בהפקה (קרדיטים, נטו אחרי החזרים). מעבר לה — שאלת תשלום */
+  modelCaps: z
+    .object({
+      seedance: z.number().min(0).max(20_000).default(DEFAULT_MODEL_CAPS.seedance),
+      kling: z.number().min(0).max(20_000).default(DEFAULT_MODEL_CAPS.kling),
+      image: z.number().min(0).max(20_000).default(DEFAULT_MODEL_CAPS.image),
+    })
+    .default({}),
+  /** כמה דקות מחכים לתשובה לפני שממשיכים עם ההמלצה (0 = מחכים תמיד). לא חל על הוצאה, שליחה, התחברות והסרטון הסופי; תחנת התמונות והלוק ממשיכות לבד רק כשמה שאחריהן לא עולה קרדיט */
   answerTimeoutMin: z.number().int().min(0).max(1440).default(60),
   /** בלי התראות בין 00:00 ל-08:00 — השאלה מחכה לבוקר */
   quietHours: z.boolean().default(true),
@@ -96,7 +154,39 @@ export const autopilotPolicySchema = z.object({
 });
 export type AutopilotPolicy = z.infer<typeof autopilotPolicySchema>;
 export const defaultPolicy = (): AutopilotPolicy => autopilotPolicySchema.parse({});
-export const policyStops = (p: Pick<AutopilotPolicy, 'trust'>): AutopilotStop[] => TRUST_STOPS[p.trust];
+
+/**
+ * הגדרות שרק הבעלים מרחיב (כסף, תחנות, מסלול, מודל של הבעלים, ויתור על הלקוח): המפתחות שהשינוי מ-before ל-after מרחיב.
+ * החמרה (תקרה נמוכה יותר, יותר תחנות) מותרת גם לסשן עם הטוקן.
+ */
+export function policyLoosened(before: AutopilotPolicy, after: AutopilotPolicy): string[] {
+  const out: string[] = [];
+  if (after.capCredits > before.capCredits) out.push('capCredits');
+  if (before.dailyCredits > 0 && (after.dailyCredits === 0 || after.dailyCredits > before.dailyCredits)) out.push('dailyCredits');
+  if (after.maxJobCredits > before.maxJobCredits) out.push('maxJobCredits');
+  if (CAPPED_FAMILIES.some((f) => after.modelCaps[f] > before.modelCaps[f])) out.push('modelCaps');
+  if (after.trust > before.trust) out.push('trust');
+  if (after.route === 'credits' && before.route !== 'credits') out.push('route');
+  if (after.ownerOnlyModels === 'allow' && before.ownerOnlyModels !== 'allow') out.push('ownerOnlyModels');
+  if (after.clientApproval === 'skip' && before.clientApproval !== 'skip') out.push('clientApproval');
+  return out;
+}
+/** התחנות בפועל: לפי רמת האמון, בלי תחנות שהבעלים הוריד מברירת המחדל של הסטודיו (הסרטון הסופי תמיד נשאר) */
+export const policyStops = (p: Pick<AutopilotPolicy, 'trust'>, off: readonly AutopilotStop[] = []): AutopilotStop[] =>
+  TRUST_STOPS[p.trust].filter((s) => ALWAYS_WAIT_STOPS.includes(s) || !off.includes(s));
+
+/** מצב צל לתחנה: כמה מתוך 20 התשובות האחרונות של הבעלים (בכל הפרויקטים) הסכימו עם ההמלצה */
+export interface StopAgreement {
+  stop: AutopilotStop;
+  label: string;
+  /** כמה תשובות נבדקו (עד 20) וכמה מהן הסכימו */
+  total: number;
+  agreed: number;
+  /** 18 מתוך 20 ומעלה: מציעים להוריד את התחנה מברירת המחדל של הסטודיו (רק בלחיצה של הבעלים) */
+  suggest: boolean;
+  /** התחנה כבר הורדה מברירת המחדל של הסטודיו */
+  off: boolean;
+}
 
 export type AutopilotStatus = 'running' | 'waiting' | 'paused' | 'done' | 'stopped';
 export const AUTOPILOT_STATUS_LABELS: Record<AutopilotStatus, string> = {
@@ -258,6 +348,9 @@ export interface AutopilotPlan {
   usd: number;
   capCredits: number;
   overCap: boolean;
+  /** התקרה לפי סוג הסרטון (ברירת המחדל של התקרה); applied = זו התקרה שבתוקף */
+  /** studioCap = תקרת ברירת המחדל של הסטודיו, אם נקבעה (התקרה בפועל = הנמוכה מבין השתיים) */
+  capPreset: { id: CapPresetId; credits: number; label: string; why: string; studioCap: number | null; applied: boolean } | null;
   minutes: number;
   warnings: string[];
   /** בלי לפתור אותם אי אפשר להתחיל */

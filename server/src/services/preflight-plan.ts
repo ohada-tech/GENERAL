@@ -22,7 +22,8 @@ import type { Ctx } from '../context.js';
 import { parse } from '../db/db.js';
 import { currentStoryboard } from '../db/repo.js';
 import { workerBeats } from './worker-beats.js';
-import { estimateCredits, expectedTakes, type Loaded } from './preflight-facts.js';
+import { stopsOff } from './autopilot-stops.js';
+import { PRESET_FROM, estimateCredits, expectedTakes, type Loaded } from './preflight-facts.js';
 import { QUESTIONS, defaultOf, formatConflict, noPeople, type QuestionDef } from './preflight-questions.js';
 
 const meta = (ctx: Ctx, key: string) => (ctx.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as { value: string } | undefined)?.value ?? null;
@@ -68,7 +69,7 @@ export function planOf(ctx: Ctx, f: Loaded, policy: AutopilotPolicy): AutopilotP
   const credits = policy.route === 'credits';
   const est = estimateCredits(work, policy, s);
   const beats = workerBeats(ctx);
-  const stops = new Set<AutopilotStep>(policyStops(policy).map((x) => (x === 'final' ? 'review' : x)));
+  const stops = new Set<AutopilotStep>(policyStops(policy, stopsOff(ctx)).map((x) => (x === 'final' ? 'review' : x)));
   const gaps = project.briefCompletedAt ? { fillable: [], blocking: [] } : briefGaps(f);
   const sb = currentStoryboard(ctx.db, project.id);
   const vo = brief.voiceoverNeeded;
@@ -180,7 +181,7 @@ export function planOf(ctx: Ctx, f: Loaded, policy: AutopilotPolicy): AutopilotP
   if (!credits && est.clips.n > 0) warnings.push('הנפשה באנלימיטד עוד לא הוכחה בהרצה אוטומטית. ייתכן שנעצור לשאול');
   if (overCap && policy.capCredits > 0 && est.min <= policy.capCredits) warnings.push(`עם החזרות הצפויות ההפקה תעלה ${hfCostLabel(total)}, מעל התקרה ${hfCostLabel(policy.capCredits)}. כשמגיעים לתקרה עוצרים ושואלים`);
   if (est.ownerOnly.length) {
-    const what = { ask: 'המערכת תעצור ותשאל לפני שמריצים', replace: `יוחלפו ל-${videoModel(s.videoModel).label.split(' · ')[0]}`, allow: 'ירוצו בהפקה הזאת, בתוך התקרה' }[policy.ownerOnlyModels];
+    const what = { ask: 'המערכת תעצור ותשאל לפני שמריצים', replace: `יוחלפו ל-${videoModel(s.videoModel).label.split(' · ')[0]}`, allow: `ירוצו בהפקה הזאת, עד ${hfCostLabel(policy.modelCaps.seedance)} על Seedance` }[policy.ownerOnlyModels];
     warnings.push(`${nums(est.ownerOnly)} ב-Seedance, שרק אתה מריץ: ${what}`);
   }
   const unknown = work.shots.filter((x) => x.unknownModel);
@@ -209,6 +210,13 @@ export function planOf(ctx: Ctx, f: Loaded, policy: AutopilotPolicy): AutopilotP
     usd: Math.round(total * CREDIT_USD * 100) / 100,
     capCredits: policy.capCredits,
     overCap,
+    capPreset: f.capPreset
+      ? {
+          ...f.capPreset,
+          // התקרה שבתוקף היא זו של הסוג: לא נכתבה תקרה לפרויקט, וההפקה במסלול קרדיטים
+          applied: credits && f.saved.capCredits === undefined && !!f.baseFrom.capCredits?.startsWith(PRESET_FROM),
+        }
+      : null,
     minutes: list.reduce((sum, x) => sum + x.minutes, 0),
     warnings,
     blockers,
@@ -228,7 +236,7 @@ export function ackOf(f: Pick<Loaded, 'project' | 'voiceTake' | 'script'>, polic
       ? `יוצאים עד ${hfCostLabel(policy.capCredits)} בלי לשאול לפני כל סבב. ג'וב מעל ${policy.maxJobCredits} קרדיטים עדיין עוצר`
       : 'סבבי הג׳נרציה באנלימיטד רצים בלי עדכון לפני כל סבב',
   );
-  if (policy.ownerOnlyModels === 'allow') out.push('מותר להריץ Seedance בהפקה הזאת בלי שאתה מריץ');
+  if (policy.ownerOnlyModels === 'allow') out.push(`מותר להריץ Seedance בהפקה הזאת בלי שאתה מריץ, עד ${hfCostLabel(policy.modelCaps.seedance)} על Seedance`);
   if (policy.clientApproval === 'skip') out.push('ממשיכים לקריינות ולתמונות בלי שהלקוח אישר את התסריט');
   return out;
 }

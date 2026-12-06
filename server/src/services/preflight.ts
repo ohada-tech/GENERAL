@@ -1,6 +1,8 @@
 /** שאלות מקדימות: כל מה שצריך לדעת לפני שלוחצים "הפק", במקום אחד. */
 import {
   DISCOVERY_QUESTIONS,
+  autopilotPolicySchema,
+  policyLoosened,
   validateBrief,
   type AutopilotPlan,
   type AutopilotPolicy,
@@ -21,7 +23,7 @@ import { enqueueJob } from '../workflow/queue.js';
 import { dnaBlock } from './dna.js';
 import { repeats } from './dna-text.js';
 import { artifactOf } from './quality.js';
-import { POLICY_KEYS, cleanGaps, loadFacts, policyValue, projectPolicy, readStored, reconcile, snapOf, type Gap, type Loaded, type PolicyKey } from './preflight-facts.js';
+import { POLICY_KEYS, cleanGaps, loadFacts, policyValue, projectPolicy, readStored, reconcile, setOwnerCap, snapOf, type Gap, type Loaded, type PolicyKey } from './preflight-facts.js';
 import { ackOf, planOf } from './preflight-plan.js';
 import { FROM, QUESTIONS, defaultOf, isFilled, isInherited, isShown, oneLine, parseAnswer, questionById, toQuestion, valueText, type AnswerValue } from './preflight-questions.js';
 
@@ -120,7 +122,8 @@ export interface PreflightInput {
 const SETTING = { route: ['hfRoute', 'unlimited'], voiceId: ['elevenVoiceId', ''], voiceModel: ['elevenModel', 'eleven_v3'] } as const;
 const isSynced = (k: PolicyKey): k is keyof typeof SETTING => k in SETTING;
 
-export function savePreflight(ctx: Ctx, projectId: string, input: PreflightInput): PreflightView {
+/** by = מי שומר: סשן עם הטוקן (operator) לא מרחיב כסף, תחנות, מסלול, מודל של הבעלים או ויתור על הלקוח */
+export function savePreflight(ctx: Ctx, projectId: string, input: PreflightInput, by: 'owner' | 'operator' = 'owner'): PreflightView {
   tx(ctx.db, () => {
     const f = loadFacts(ctx, projectId);
     const { project } = f;
@@ -200,6 +203,11 @@ export function savePreflight(ctx: Ctx, projectId: string, input: PreflightInput
     }
 
     // ערך שאוהד אישר כבר לא "מולא על ידי AI"
+    if (by === 'operator') {
+      const after = autopilotPolicySchema.safeParse({ ...f.base, ...policy });
+      const wider = after.success ? policyLoosened(f.policy, after.data) : [];
+      if (wider.length) throw new GateError(`את ההגדרות האלה קובע רק הבעלים: ${wider.join(', ')}`, 403, { code: 'owner_only', fields: wider });
+    }
     const aiFilled = project.brief.aiFilled.filter((k) => !confirmed.has(k));
     if (aiFilled.length !== project.brief.aiFilled.length) patch.aiFilled = aiFilled;
     if (Object.keys(patch).length) updateBrief(ctx, projectId, patch as Partial<Brief>, { note: NOTE, base: base as Partial<Brief> });
@@ -210,6 +218,14 @@ export function savePreflight(ctx: Ctx, projectId: string, input: PreflightInput
 
     if (changed.length || Object.keys(settings).length) {
       writeStored(ctx, projectId, { answers, policy: policy as Partial<AutopilotPolicy> });
+    }
+    const final = projectPolicy(ctx, projectId);
+    if (by === 'operator') {
+      // גם בעקיפין: סוג הסרטון, הסגנון או מודלי השוטים שהשתנו כאן מעלים את התקרה לפי סוג. ה-tx מגלגל הכול אחורה
+      const wider = policyLoosened(f.policy, final);
+      if (wider.length) throw new GateError(`השינוי מרחיב הגדרות שרק הבעלים קובע: ${wider.join(', ')}`, 403, { code: 'owner_only', fields: wider });
+    } else setOwnerCap(ctx, projectId, final.capCredits);
+    if (changed.length || Object.keys(settings).length) {
       emit(ctx, {
         projectId,
         type: 'preflight.saved',

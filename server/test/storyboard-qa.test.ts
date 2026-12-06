@@ -10,6 +10,7 @@ import { listJobs, listShots } from '../src/db/repo.js';
 import { drain } from '../src/jobs/worker.js';
 import { ProviderError } from '../src/providers/types.js';
 import { createRule } from '../src/services/dna.js';
+import { savePreflight } from '../src/services/preflight.js';
 import { latestQuality } from '../src/services/quality.js';
 import { requestStoryboardQa, storyboardCodeIssues, storyboardQaState } from '../src/services/storyboard-qa.js';
 import { makeCtx, projectWithBrief } from './helpers.js';
@@ -140,7 +141,10 @@ describe('בדיקות הקוד של הסטורי בורד', () => {
     const list = storyboardCodeIssues(ctx, p.id);
     expect(list.find((x) => x.ruleId === 'sb.model-unknown')).toMatchObject({ shotId: s[1].id, severity: 'fail' });
     expect(list.some((x) => x.shotId === s[2].id)).toBe(false);
-    expect(list.find((x) => x.ruleId === 'sb.owner-model')).toMatchObject({ shotId: s[3].id, severity: 'warn' });
+    // ברירת המחדל: מודל של הבעלים מותר (בתוך התקרה של Seedance), אז אין אזהרה
+    expect(list.some((x) => x.ruleId === 'sb.owner-model')).toBe(false);
+    savePreflight(ctx, p.id, { answers: { 'budget_route_deadline.models': 'ask' } });
+    expect(storyboardCodeIssues(ctx, p.id).find((x) => x.ruleId === 'sb.owner-model')).toMatchObject({ shotId: s[3].id, severity: 'warn' });
   });
 
   it('קריינות שלא מכוסה בשוטים נפסלת עם הציטוט; קריינות שהוחלפה בין שוטים = לא בסדר', () => {

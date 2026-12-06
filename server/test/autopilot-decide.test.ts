@@ -142,6 +142,11 @@ describe('decide: concept gate by trust level', () => {
     expect(d.question.stop).toBe('concept');
     expect(d.question.timed).toBe(false);
   });
+  it('trust 2 below the bar: when the owner removed the concept stop from the studio defaults, it does not stop', () => {
+    const s = withConcept(2, true);
+    const d = asDo(run({ ...s, stopsOff: ['concept'] }));
+    expect(d.action.do).toBe('script.generate');
+  });
   it('trust 3 never stops at concept, even below the bar', () => {
     expect(asDo(run(withConcept(3, true))).action.do).toBe('script.generate');
   });
@@ -241,10 +246,55 @@ describe('decide: voice takes and stations', () => {
     expect(d.question.type).toBe('choice');
     expect(d.question.timed).toBe(false);
   });
-  it('unsure take at trust 1 → untimed gate without a recommendation', () => {
-    const d = asAsk(run(snap({ policyPatch: { trust: 1 }, voice: v([take('t1', { qa: vqa('unsure') })]) })));
-    expect(d.question.recommended).toBe('');
-    expect(d.question.timed).toBe(false);
+  it('unsure take at trust 1 → timed gate that recommends continuing; the take is approved with the final film', () => {
+    const s = (decisions: AutopilotDecision[] = []) => snap({ policyPatch: { trust: 1 }, voice: v([take('t1', { qa: vqa('unsure') })]), decisions });
+    const d = asAsk(run(s()));
+    expect(d.question.stop).toBe('voice');
+    expect(d.question.recommended).toBe('later');
+    expect(d.question.timed).toBe(true);
+    expect(d.effects.later).toEqual([]);
+    // "להמשיך": שלב הקריינות נגמר בלי אישור, והתחנה לא נשאלת שוב
+    expect(stepOf(s([answered(d.question.key, 'later')]), 'voice').status).toBe('done');
+  });
+  it('unsure take at trust 3 / with the voice stop removed from the studio → no stop at all', () => {
+    expect(stepOf(snap({ policyPatch: { trust: 3 }, voice: v([take('t1', { qa: vqa('unsure') })]) }), 'voice').status).toBe('done');
+    expect(stepOf(snap({ policyPatch: { trust: 1 }, stopsOff: ['voice'], voice: v([take('t1', { qa: vqa('pass') })], 't1') }), 'voice').status).not.toBe('waiting');
+  });
+  it('unapproved unsure take reaching the sound step → provisional pick into the edit, no stop', () => {
+    const d = asDo(
+      run(
+        snap({
+          policyPatch: { trust: 1, music: 'none', sfx: false },
+          voice: v([take('t1', { qa: vqa('unsure') })]),
+          decisions: [{ ...answered('voice:tk:t1:1', 'later'), id: 'dv1' }],
+          sound: { musicOn: false, music: null, musicFailed: '', sfx: [], gate: false },
+          edit: { sig: 'sig1', missing: [], fails: [], last: null, gate: false, final: null },
+        }),
+      ),
+    );
+    expect(d.step).toBe('sound');
+    expect(d.action).toEqual({ do: 'voice.pick', mediaId: 't1', provisional: true });
+  });
+  it('final review names the VO take in the film; approving the final records the take approval when the owner never approved it', () => {
+    const editDone = { sig: 'sig1', missing: [], fails: [], last: { id: 'e1', status: 'done', mediaId: 'f1', error: '', round: 1, requestedAt: at(25), stage: '' }, gate: false, final: { mediaId: 'f1', editId: 'e1', status: 'ready', requestedAt: at(30) } };
+    const base = { voice: v([take('t1', { version: 3, qa: vqa('unsure'), approved: true })]), edit: editDone, final: { report: { verdict: 'pass', issues: [], summary: 'ok', score: 90 } }, actions: [act('edit.run:sig1:a1', { editId: 'e1' }, 25)] };
+    const q = asAsk(run(snap(base)));
+    expect(q.question.stop).toBe('final');
+    expect(q.question.text).toContain('קריינות בסרטון: טייק 3');
+    expect(q.question.text).toContain('אישור הסרטון מאשר גם אותה');
+    expect(q.question.items.some((i) => i.link === '/api/media/t1/file')).toBe(true);
+    expect(q.effects.approve).toEqual([{ do: 'mark', data: { voiceApproved: 't1' } }, { do: 'stage.approve', stage: 'editing' }]);
+    // הבעלים כבר אישר את הטייק (תשובה שלו שבחרה אותו): הסרטון לא מאשר אותו שוב
+    const owned = asAsk(
+      run(snap({ ...base, decisions: [{ ...answered('voice:tk:t1:1', 'accept'), id: 'dv9' }], actions: [...base.actions, act('ans:dv9:0', { mediaId: 't1' })] })),
+    );
+    expect(owned.question.text).not.toContain('עוד לא אישרת');
+    expect(owned.effects.approve).toEqual([{ do: 'stage.approve', stage: 'editing' }]);
+    // "עבר הזמן" הוא לא אישור של הבעלים
+    const timedOut = asAsk(
+      run(snap({ ...base, decisions: [{ ...answered('voice:tk:t1:1', 'accept'), id: 'dv8', by: 'timeout' }], actions: [...base.actions, act('ans:dv8:0', { mediaId: 't1' })] })),
+    );
+    expect(timedOut.question.text).toContain('עוד לא אישרת');
   });
 });
 
@@ -332,11 +382,47 @@ describe('decide: images — pilot before batch, stall guard', () => {
     const after = snap({ ...imgs([item(1), missingItem(2), missingItem(3)]), actions: runs, decisions: [answered('ops:images.run.agent:1', 'retry')] });
     expect(asDo(run(after)).key).toBe('images.run:3');
   });
-  it('all images pass at trust 2 → images stop: protected, never timed, cost of animation shown', () => {
+  it('all images pass at trust 2, animation free (unlimited) → images stop that may continue on timeout', () => {
     const d = asAsk(run(snap({ policyPatch: { trust: 2 }, images: { gate: false, items: [item(1, { status: 'ready' }), item(2, { status: 'ready' })] }, animation: { gate: false, items: [missingItem(1), missingItem(2)] } })));
     expect(d.question.stop).toBe('images');
     expect(d.question.recommended).toBe('approve');
+    expect(d.question.timed).toBe(true);
+    expect(d.question.cost).toBeNull();
+  });
+  it('images stop where continuing spends credits (credits route / a credits run queued) → never timed, cost shown', () => {
+    const imgsReady = { gate: false, items: [item(1, { status: 'ready' }), item(2, { status: 'ready' })] };
+    const budget = { cap: 1000, spent: 0, left: 1000, daily: 0, today: 0 };
+    const credits = asAsk(run(snap({ policyPatch: { trust: 2, route: 'credits', capCredits: 1000 }, budget, images: imgsReady, animation: { gate: false, items: [missingItem(1), missingItem(2)] } })));
+    expect(credits.question.timed).toBe(false);
+    expect(credits.question.cost?.credits).toBe(24);
+    const queued = asAsk(
+      run(
+        snap({
+          policyPatch: { trust: 2 },
+          images: imgsReady,
+          animation: { gate: false, items: [missingItem(1), missingItem(2)] },
+          hf: [{ id: 'h1', stage: 'animation', scope: 'all', status: 'queued', active: true, total: 1, done: 0, credits: 4, error: '', requestedAt: at(10), mine: false }],
+        }),
+      ),
+    );
+    expect(queued.question.timed).toBe(false);
+  });
+  it('final stop is never timed even when everything after it is free', () => {
+    const d = asAsk(
+      run(
+        snap({
+          edit: { sig: 'sig1', missing: [], fails: [], last: { id: 'e1', status: 'done', mediaId: 'f1', error: '', round: 1, requestedAt: at(25), stage: '' }, gate: false, final: { mediaId: 'f1', editId: 'e1', status: 'ready', requestedAt: at(30) } },
+          final: { report: { verdict: 'pass', issues: [], summary: 'ok', score: 90 } },
+          actions: [act('edit.run:sig1:a1', { editId: 'e1' }, 25)],
+        }),
+      ),
+    );
+    expect(d.question.stop).toBe('final');
     expect(d.question.timed).toBe(false);
+  });
+  it('studio removed the images stop → approves and moves on without asking', () => {
+    const d = asDo(run(snap({ policyPatch: { trust: 2 }, stopsOff: ['images'], images: { gate: false, items: [item(1, { status: 'ready' }), item(2, { status: 'ready' })] }, animation: { gate: false, items: [missingItem(1), missingItem(2)] } })));
+    expect(d.action).toEqual({ do: 'stage.approve', stage: 'images' });
   });
 });
 
@@ -373,16 +459,18 @@ describe('decide: payment, owner-only models, faces', () => {
     expect(d.question.type).toBe('payment');
     expect(d.question.timed).toBe(false);
   });
-  it('owner-only model: ask → untimed choice; replace → swap the model; allow → generate', () => {
+  it('owner-only model: default allow → generate; ask → untimed choice; replace → swap the model', () => {
     const items = [item(1), missingItem(2, { ownerOnly: true })];
-    const q = asAsk(run(anim(items))).question;
+    expect(asDo(run(anim(items))).action).toMatchObject({ do: 'agent', kind: 'hf_unlimited', stage: 'animation' });
+    const q = asAsk(run(anim(items, { ownerOnlyModels: 'ask' }))).question;
     expect(q.type).toBe('choice');
     expect(q.timed).toBe(false);
     expect(asDo(run(anim(items, { ownerOnlyModels: 'replace' }))).action).toEqual({ do: 'shots.model', shotIds: ['s2'] });
     expect(asDo(run(anim(items, { ownerOnlyModels: 'allow' }))).action).toMatchObject({ do: 'agent', kind: 'hf_unlimited', stage: 'animation' });
   });
   it('owner said he runs it himself → waits for his upload, nothing generated for that shot', () => {
-    const d = asAsk(run(anim([item(1), missingItem(2, { ownerOnly: true })], {}, { decisions: [answered(asAsk(D(anim([item(1), missingItem(2, { ownerOnly: true })]))).question.key, 'self')] })));
+    const ask = { ownerOnlyModels: 'ask' as const };
+    const d = asAsk(run(anim([item(1), missingItem(2, { ownerOnly: true })], ask, { decisions: [answered(asAsk(D(anim([item(1), missingItem(2, { ownerOnly: true })], ask))).question.key, 'self')] })));
     expect(d.question.type).toBe('info');
     expect(d.question.timed).toBe(false);
   });
@@ -436,11 +524,11 @@ describe('decide: review fixes', () => {
 
   it('owner runs the owner-only shots himself → the browser run names only the other shots', () => {
     const items = [item(1), missingItem(2), missingItem(3, { ownerOnly: true })];
-    const key = asAsk(D(anim(items))).question.key;
-    const d = asDo(run(anim(items, {}, { decisions: [answered(key, 'self')] })));
+    const key = asAsk(D(anim(items, { ownerOnlyModels: 'ask' }))).question.key;
+    const d = asDo(run(anim(items, { ownerOnlyModels: 'ask' }, { decisions: [answered(key, 'self')] })));
     expect(d.action).toMatchObject({ do: 'agent', kind: 'hf_unlimited', stage: 'animation', shotIds: ['s2'], track: ['s2'] });
     // בקרדיטים: אותה רשימה מפורשת להרצה
-    const c = asDo(run(anim(items, { route: 'credits', capCredits: 1000 }, { decisions: [answered(key, 'self')], budget: { cap: 1000, spent: 0, left: 1000, daily: 0, today: 0 } })));
+    const c = asDo(run(anim(items, { ownerOnlyModels: 'ask', route: 'credits', capCredits: 1000 }, { decisions: [answered(key, 'self')], budget: { cap: 1000, spent: 0, left: 1000, daily: 0, today: 0 } })));
     expect(c.action).toMatchObject({ do: 'hf', stage: 'animation', shotIds: ['s2'], track: ['s2'] });
   });
 
@@ -494,6 +582,24 @@ describe('decide: review fixes', () => {
     expect(d.action).toMatchObject({ do: 'agent', kind: 'look' });
   });
 
+  it('trust 2 new character: the look stop the owner removed from the studio defaults is honored (no look gate)', () => {
+    const base = { policyPatch: { trust: 2 as const }, tasks: [task({ data: { characters: [{ source: 'new', name: 'x' }] } })], actions: [act('look:b1:a1', { taskId: 't1' })] };
+    expect(asAsk(run(snap(base))).question.key).toBe('look:gate:t1:1');
+    const out = run(snap({ ...base, stopsOff: ['look'] }));
+    expect(out.type === 'ask' && out.question.key.startsWith('look:gate:')).toBe(false);
+  });
+
+  it('new character look stop: may continue on timeout only when what follows is free; on credits it waits for the owner', () => {
+    const base = { tasks: [task({ data: { characters: [{ source: 'new', name: 'x' }] } })], actions: [act('look:b1:a1', { taskId: 't1' })] };
+    const free = asAsk(run(snap({ ...base, policyPatch: { trust: 2 as const } })));
+    expect(free.question.stop).toBe('look');
+    expect(free.question.timed).toBe(true);
+    expect(free.question.why).toContain('בלי קרדיטים');
+    const paid = asAsk(run(snap({ ...base, policyPatch: { trust: 2 as const, route: 'credits', capCredits: 1000 }, budget: { cap: 1000, spent: 0, left: 1000, daily: 0, today: 0 } })));
+    expect(paid.question.timed).toBe(false);
+    expect(paid.question.why).toContain('מחכים לך');
+  });
+
   it('concept "I will write it" waits for the owner text; continues only once the brief holds his own idea', () => {
     const options = [0, 1, 2].map((i) => ({ title: `c${i}`, idea: 'i', avg: 8 + i * 0.2, rejected: false, chosen: false, verdict: 'v' }));
     const mk = (text: string, chosen = -1, decisions: AutopilotDecision[] = []) =>
@@ -541,7 +647,7 @@ describe('decide: review fixes', () => {
 
   it('owner-only replacement names the model that will really be used', () => {
     const items = [item(1), missingItem(2, { ownerOnly: true })];
-    const q = asAsk(run(anim(items, {}, { project: { id: 'p1', name: 'P', briefCompletedAt: T0, settings: { defaultAnimationModel: 'Veo 3' } } }))).question;
+    const q = asAsk(run(anim(items, { ownerOnlyModels: 'ask' }, { project: { id: 'p1', name: 'P', briefCompletedAt: T0, settings: { defaultAnimationModel: 'Veo 3' } } }))).question;
     expect(q.options.find((o) => o.id === 'replace')?.label).toBe('להחליף ל-Veo 3');
   });
 

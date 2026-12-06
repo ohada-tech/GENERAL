@@ -3,6 +3,7 @@
  * הסרטון הקודם של הלקוח, הקולות המוכרים, וכמה עבודה נשארה. רק קריאה ממסד הנתונים: בלי רשת ובלי LLM.
  */
 import {
+  CAP_PRESETS,
   autopilotPolicySchema,
   defaultPolicy,
   hfImageCredits,
@@ -15,6 +16,7 @@ import {
   videoModel,
   videoModelForShot,
   type AutopilotPolicy,
+  type CapPresetId,
   type DnaDefaults,
   type DnaGenre,
   type Media,
@@ -26,7 +28,7 @@ import { parse } from '../db/db.js';
 import { currentStoryboard, getProject, listScripts, listShots } from '../db/repo.js';
 import { latestMedia } from '../workflow/production.js';
 import { dnaDefaults, dnaGenres } from './dna-store.js';
-import { FROM, isMotionOnly, type Facts, type Option, type PreviousFilm } from './preflight-questions.js';
+import { FROM, isMotionOnly, noPeople, type Facts, type Option, type PreviousFilm } from './preflight-questions.js';
 
 export type PolicyKey = keyof AutopilotPolicy;
 export const POLICY_KEYS = Object.keys(autopilotPolicySchema.shape) as PolicyKey[];
@@ -172,10 +174,63 @@ export interface PolicyLayers {
   base: AutopilotPolicy;
   baseFrom: Partial<Record<PolicyKey, string>>;
   saved: Partial<AutopilotPolicy>;
+  /** התקרה לפי סוג הסרטון (ברירת המחדל של התקרה במסלול קרדיטים) */
+  capPreset: CapPreset;
+}
+
+/* ---------- תקרה לפי סוג הסרטון ---------- */
+
+export interface CapPreset {
+  id: CapPresetId;
+  credits: number;
+  label: string;
+  /** ממה נגזרה (סוג, סגנון, Seedance, ליפסינק) */
+  why: string;
+  /** תקרת ברירת המחדל שהבעלים קבע לסטודיו, אם קבע. התקרה בפועל לא עולה מעליה */
+  studioCap: number | null;
+}
+export const PRESET_FROM = 'לפי סוג הסרטון';
+const LIPSYNC = /lip ?-?sync|ליפ ?סינק|ליפסינק|סנכרון שפתיים/i;
+const APP = /אפליקצי|\bapp\b|\bsaas\b/i;
+const CINEMATIC = /קולנוע|סינמ|cinema/i;
+const PRODUCT = /מוצר|ביוטי|קוסמטיק|\bproduct\b|\bbeauty\b/i;
+
+/**
+ * התקרה של ההפקה לפי סוג הסרטון והסגנון (החלטת הבעלים, 6.12.2026): מודעה ב-Kling 400, מודעה עם Seedance 750,
+ * ליפסינק עם Seedance 800, אפליקציה וקולנוע 1000, מוצר עם דמות 1500. הבעלים משנה לכל פרויקט.
+ */
+export function capPreset(project: Project, work: Work, answers: Record<string, string>): CapPreset {
+  const b = project.brief;
+  const kind = `${b.videoType} ${project.name}`;
+  const style = b.visualStyle;
+  const seedance = work.shots.some((s) => s.seedance);
+  const lipsync = work.shots.some((s) => s.lipsync) || LIPSYNC.test(`${kind} ${style} ${b.notes}`);
+  const people = !noPeople({ answers, project });
+  const id: CapPresetId =
+    PRODUCT.test(`${kind} ${style}`) && people
+      ? 'product_character'
+      : APP.test(`${kind} ${style}`) && CINEMATIC.test(style)
+        ? 'app_cinematic'
+        : lipsync && seedance
+          ? 'lipsync_seedance'
+          : seedance
+            ? 'ad_seedance'
+            : 'ad_kling';
+  const why = [
+    b.videoType.trim() ? `סוג: ${b.videoType.trim()}` : '',
+    style.trim() ? `סגנון: ${style.trim()}` : '',
+    seedance ? 'יש שוטים ב-Seedance' : '',
+    lipsync ? 'ליפסינק' : '',
+    id === 'product_character' ? 'עם דמויות' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+    .slice(0, 200);
+  return { id, credits: CAP_PRESETS[id].credits, label: CAP_PRESETS[id].label, why, studioCap: null };
 }
 
 /** כללי ← סטודיו ← הסרטון הקודם ← הגדרות הפרויקט ← מה שנשמר כאן */
-export function policyLayers(ctx: Ctx, project: Project, stored: Stored, studio: DnaDefaults, previous: PreviousFilm | null): PolicyLayers {
+export function policyLayers(ctx: Ctx, project: Project, stored: Stored, studio: DnaDefaults, previous: PreviousFilm | null, work?: Work): PolicyLayers {
   const base = defaultPolicy() as Record<string, unknown>;
   const baseFrom: Partial<Record<PolicyKey, string>> = {};
   const put = (k: PolicyKey, v: unknown, from: string) => {
@@ -205,7 +260,13 @@ export function policyLayers(ctx: Ctx, project: Project, stored: Stored, studio:
   if (s.hfRoute === 'credits' || (base.route !== s.hfRoute && chosenRoute())) put('route', s.hfRoute, FROM.settings);
   const saved = reconcile(stored, s);
   if (saved.voiceId && bannedVoices(studio).includes(saved.voiceId)) delete saved.voiceId;
-  return { policy: { ...(base as AutopilotPolicy), ...saved }, base: base as AutopilotPolicy, baseFrom, saved };
+  // התקרה לפי סוג הסרטון: ברירת המחדל של התקרה רק כשההפקה במסלול קרדיטים (באנלימיטד התקרה נשארת 0 עד שכותבים)
+  // תקרה שהבעלים קבע לסטודיו היא גבול: הסוג לא מעלה אותה בשקט (הנמוכה מבין השתיים, והבעלים משנה לפרויקט)
+  const studioCap = baseFrom.capCredits === FROM.studio ? (base.capCredits as number) : null;
+  const preset = { ...capPreset(project, work ?? workLeft(ctx, project), stored.answers), studioCap };
+  if ((saved.route ?? base.route) === 'credits')
+    put('capCredits', studioCap !== null ? Math.min(preset.credits, studioCap) : preset.credits, `${PRESET_FROM}: ${preset.label}${studioCap !== null && studioCap < preset.credits ? ' · תקרת הסטודיו' : ''}`);
+  return { policy: { ...(base as AutopilotPolicy), ...saved }, base: base as AutopilotPolicy, baseFrom, saved, capPreset: preset };
 }
 
 /** מזהה השאלה של כל מפתח מדיניות (כמו שהסטודיו שומר תשובות קבועות) */
@@ -280,6 +341,9 @@ export interface ShotWork {
   model: string;
   ownerOnly: boolean;
   unknownModel: string;
+  /** השוט מתוכנן ל-Seedance (גם אם כבר נוצר) / לליפסינק — לתקרה לפי סוג */
+  seedance: boolean;
+  lipsync: boolean;
 }
 export interface Work {
   source: 'storyboard' | 'estimate';
@@ -299,7 +363,20 @@ export function workLeft(ctx: Ctx, project: Project): Work {
     return {
       source: 'estimate',
       approved: false,
-      shots: Array.from({ length: n }, (_, i) => ({ number: i + 1, seconds: 5, frame: !motion, clip: !motion, motion, manual: false, face: !motion, model: fallback, ownerOnly: false, unknownModel: '' })),
+      shots: Array.from({ length: n }, (_, i) => ({
+        number: i + 1,
+        seconds: 5,
+        frame: !motion,
+        clip: !motion,
+        motion,
+        manual: false,
+        face: !motion,
+        model: fallback,
+        ownerOnly: false,
+        unknownModel: '',
+        seedance: !motion && isOwnerOnlyModel(fallback),
+        lipsync: false,
+      })),
     };
   }
   const { latest } = latestMedia(ctx, project.id);
@@ -326,6 +403,8 @@ export function workLeft(ctx: Ctx, project: Project): Work {
         model: videoModelForShot(text, project.settings.videoModel).id,
         ownerOnly: clip && isOwnerOnlyModel(text),
         unknownModel: clip && text && !knownVideoModel(text) ? text : '',
+        seedance: genClip && isOwnerOnlyModel(text || project.settings.videoModel),
+        lipsync: genClip && LIPSYNC.test(`${text} ${s.animationPrompt} ${s.action}`),
       };
     }),
   };
@@ -392,6 +471,7 @@ export function estimateCredits(work: Work, policy: Pick<AutopilotPolicy, 'shotR
 export interface Loaded extends Facts {
   stored: Stored;
   work: Work;
+  capPreset: CapPreset;
 }
 
 export function loadFacts(ctx: Ctx, projectId: string): Loaded {
@@ -400,10 +480,10 @@ export function loadFacts(ctx: Ctx, projectId: string): Loaded {
   const stored = readStored(ctx, projectId);
   const studio = studioDefaults(ctx);
   const previous = previousFilm(ctx, project);
-  const layers = policyLayers(ctx, project, stored, studio, previous);
+  const work = workLeft(ctx, project);
+  const layers = policyLayers(ctx, project, stored, studio, previous, work);
   const banned = bannedVoices(studio);
   const { voices, approvedHere } = knownVoices(ctx, project, previous, banned);
-  const work = workLeft(ctx, project);
   const est = estimateCredits(work, layers.policy, project.settings);
   const scripts = listScripts(ctx.db, projectId);
   const take = ctx.db.prepare("SELECT 1 FROM media WHERE project_id = ? AND kind = 'voiceover' AND status = 'approved' LIMIT 1").get(projectId);
@@ -424,6 +504,22 @@ export function loadFacts(ctx: Ctx, projectId: string): Loaded {
     ownerOnlyShots: est.ownerOnly,
     estimate: { credits: est.credits, min: est.min },
   };
+}
+
+/* ---------- התקרה שהבעלים ראה ---------- */
+
+/**
+ * התקרה הכוללת שהבעלים ראה בפעם האחרונה ששמר את השאלות המקדימות או הפעיל את הטייס בפרויקט.
+ * התקרה לפי סוג נגזרת מהאפיון, מהסגנון ומהשוטים — וסשן עם הטוקן יכול לשנות אותם. לכן סשן מפעיל רק עד התקרה הזאת.
+ */
+const ownerCapKey = (projectId: string) => `autopilot_owner_cap:${projectId}`;
+export function ownerCap(ctx: Ctx, projectId: string): number | null {
+  const v = (ctx.db.prepare('SELECT value FROM meta WHERE key = ?').get(ownerCapKey(projectId)) as { value: string } | undefined)?.value;
+  const n = Number(v);
+  return v !== undefined && v.trim() !== '' && Number.isFinite(n) && n >= 0 ? n : null;
+}
+export function setOwnerCap(ctx: Ctx, projectId: string, credits: number) {
+  ctx.db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(ownerCapKey(projectId), String(credits));
 }
 
 export function projectPolicy(ctx: Ctx, projectId: string): AutopilotPolicy {

@@ -55,6 +55,7 @@ export function ownerOnlyPatch(patch: Record<string, unknown>): boolean {
     patch.capCredits !== undefined ||
     patch.dailyCredits !== undefined ||
     patch.maxJobCredits !== undefined ||
+    patch.modelCaps !== undefined ||
     patch.trust !== undefined ||
     patch.route === 'credits' ||
     patch.ownerOnlyModels === 'allow' ||
@@ -204,7 +205,7 @@ export function execute(ctx0: Ctx, run: Run, action: Action, key: string, _logId
       return d.requestVoiceQa(ctx, action.mediaId);
     case 'voice.pick':
       d.pickVersion(ctx, action.mediaId);
-      return { mediaId: action.mediaId };
+      return { mediaId: action.mediaId, ...(action.provisional ? { provisional: true } : {}) };
     case 'storyboard.generate':
       return enqueue(ctx, run, key, 'storyboard.generate', { scriptVersionId: action.versionId, allowInternalApproved: true, ...(action.notes ? { notes: action.notes } : {}) });
     case 'storyboard.qa': {

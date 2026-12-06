@@ -311,13 +311,18 @@ describe('autopilot: simulated full production (fake ChatGPT, ElevenLabs and wor
     expect(stopsOf(r.asked)).toEqual(['final']);
   }, 120_000);
 
-  it('an idle owner: timed gates continue with the recommendation, protected stops still wait for him', async () => {
+  it('an idle owner: timed gates continue with the recommendation; images continue only because the animation ahead is free; the final video still waits for him', async () => {
     const r = await simulate(2, { idleOnTimed: true });
     expectCleanFinish(r);
     const ds = listDecisions(r.ctx, r.runId);
     const script = ds.find((d) => d.key.startsWith('script:'))!;
     expect(script).toMatchObject({ by: 'timeout', chosen: 'approve' });
-    for (const d of ds.filter((x) => x.key.startsWith('images:') || x.key.startsWith('final:'))) expect(d.by).toBe('owner');
+    const images = ds.filter((x) => x.key.startsWith('images:'));
+    expect(images.length).toBeGreaterThan(0);
+    for (const d of images) expect(d).toMatchObject({ by: 'timeout', chosen: 'approve' });
+    const finals = ds.filter((x) => x.key.startsWith('final:'));
+    expect(finals.length).toBeGreaterThan(0);
+    for (const d of finals) expect(d.by).toBe('owner');
   }, 120_000);
 
   it('no double dispatch across restarts: a new connection to the same db every 4 ticks', async () => {

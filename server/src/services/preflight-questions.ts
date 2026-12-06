@@ -764,7 +764,7 @@ export const QUESTIONS: QuestionDef[] = [
     policyKey: 'capCredits',
     format: 'number',
     q: 'עד כמה קרדיטים מותר להוציא על הסרטון בלי לשאול?',
-    why: 'בלי תקרה שכתבת לא יוצא אף קרדיט. מעבר לה המערכת עוצרת ושואלת',
+    why: 'בלי תקרה לא יוצא אף קרדיט. ברירת המחדל היא תקרה לפי סוג הסרטון. מעבר לתקרה המערכת עוצרת ושואלת',
     options: (f) => {
       const best = recommendedCap(f.estimate.credits);
       return [...new Set([...CAP_STEPS, best])].sort((a, b) => a - b).map((c) => opt(String(c), c === best && f.estimate.credits > 0 ? `${capLabel(c)}, מכסה את ההערכה` : capLabel(c)));

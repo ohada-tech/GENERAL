@@ -1,11 +1,12 @@
 import { validateBrief, type PreflightView } from '@apos/shared';
 import { describe, expect, it } from 'vitest';
-import { NotFoundError } from '../src/context.js';
+import { GateError, NotFoundError } from '../src/context.js';
 import { currentStoryboard, getProject, listScripts, listShots } from '../src/db/repo.js';
 import { drain } from '../src/jobs/worker.js';
 import { applyPreflight, buildPlan, decisionsText, preflightView, projectPolicy, requestGaps, savePreflight, startAck } from '../src/services/preflight.js';
 import { artifactOf } from '../src/services/quality.js';
 import { FROM } from '../src/services/preflight-questions.js';
+import { capPreset } from '../src/services/preflight-facts.js';
 import * as cmd from '../src/workflow/commands.js';
 import { FakeTextProvider, FULL_BRIEF, makeCtx } from './helpers.js';
 
@@ -187,19 +188,22 @@ describe('preflight: קול', () => {
 });
 
 describe('preflight: מסלול, תקרה ותוכנית', () => {
-  it('קרדיטים בלי תקרה חוסם; תקרה בדולרים נשמרת בקרדיטים; תקרה מתחת למינימום חוסמת', () => {
+  it('קרדיטים: התקרה לפי סוג הסרטון היא ברירת המחדל; תקרה בדולרים נשמרת בקרדיטים וגוברת; תקרה מתחת למינימום חוסמת', () => {
     const ctx = make();
     withVoice(ctx);
     const pid = project(ctx, FULL_BRIEF);
     let v = savePreflight(ctx, pid, { answers: { voice: 'voiceAbc123', budget_route_deadline: 'credits' } });
     expect(getProject(ctx.db, pid)!.settings.hfRoute).toBe('credits');
-    expect(q(v, 'budget_route_deadline.cap')).toMatchObject({ required: true, answer: '' });
-    expect(v.plan.blockers).toContain('מסלול קרדיטים בלי תקרה. כותבים עד כמה מותר להוציא');
-    expect(v.ready).toBe(false);
+    // מודעה ב-Kling בלי Seedance ובלי ליפסינק: 400 קרדיטים
+    expect(q(v, 'budget_route_deadline.cap')).toMatchObject({ required: false, answer: '', default: '400', defaultFrom: 'לפי סוג הסרטון: מודעה ב-Kling' });
+    expect(v.policy.capCredits).toBe(400);
+    expect(v.plan.capPreset).toMatchObject({ id: 'ad_kling', credits: 400, label: 'מודעה ב-Kling', applied: true });
+    expect(v.plan.blockers).not.toContain('מסלול קרדיטים בלי תקרה. כותבים עד כמה מותר להוציא');
     expect(v.plan.credits).toBeGreaterThan(0);
     expect(v.plan.usd).toBeCloseTo(v.plan.credits * 0.04, 1);
     v = savePreflight(ctx, pid, { answers: { 'budget_route_deadline.cap': '$30' } });
     expect(v.policy.capCredits).toBe(750);
+    expect(v.plan.capPreset?.applied).toBe(false);
     expect(v.plan.blockers).toEqual([]);
     expect(v.ready).toBe(true);
     v = savePreflight(ctx, pid, { answers: { 'budget_route_deadline.cap': '10' } });
@@ -244,7 +248,14 @@ describe('preflight: מסלול, תקרה ותוכנית', () => {
     expect(v.plan.warnings.join(' ')).toContain(`שוט ${shots[0].number} צריך חומר ממך`);
     expect(v.plan.warnings.join(' ')).toContain('Seedance');
     expect(q(v, 'budget_route_deadline.models')!.q).toContain(String(shots[1].number));
-    expect(v.policy.ownerOnlyModels).toBe('ask');
+    expect(v.policy.ownerOnlyModels).toBe('allow');
+    expect(v.plan.warnings.join(' ')).toContain('עד 500 קרדיטים ($20.00) על Seedance');
+    // שוט Seedance בהפקה: התקרה לפי סוג עולה למודעה עם Seedance
+    expect(v.plan.capPreset).toMatchObject({ id: 'ad_seedance', credits: 750, applied: true });
+    expect(v.policy.capCredits).toBe(750);
+    const asked = savePreflight(ctx, pid, { answers: { 'budget_route_deadline.models': 'ask' } });
+    expect(asked.policy.ownerOnlyModels).toBe('ask');
+    expect(asked.plan.warnings.join(' ')).toContain('המערכת תעצור ותשאל');
   });
 });
 
@@ -397,5 +408,64 @@ describe('preflight.gaps', () => {
     const a = requestGaps(ctx, pid).jobId;
     expect(requestGaps(ctx, pid).jobId).toBe(a);
     expect(preflightView(ctx, pid).gapsRunning).toBe(true);
+  });
+});
+
+describe('preflight: תקרה לפי סוג הסרטון', () => {
+  const proj = (brief: Record<string, string>, name = 'Test — clip') => ({ name, brief: { ...FULL_BRIEF, videoType: 'מודעה ממומנת', visualStyle: 'ריאליסטי', notes: '', ...brief } }) as never;
+  const work = (shots: Array<{ seedance?: boolean; lipsync?: boolean }> = []) => ({ shots }) as never;
+  it('מודעה ב-Kling 400 · עם Seedance 750 · ליפסינק עם Seedance 800 · אפליקציה וקולנוע 1000 · מוצר עם דמות 1500', () => {
+    expect(capPreset(proj({}), work([{}]), {})).toMatchObject({ id: 'ad_kling', credits: 400 });
+    expect(capPreset(proj({}), work([{}, { seedance: true }]), {})).toMatchObject({ id: 'ad_seedance', credits: 750, why: expect.stringContaining('Seedance') });
+    expect(capPreset(proj({}), work([{ seedance: true, lipsync: true }]), {})).toMatchObject({ id: 'lipsync_seedance', credits: 800 });
+    // ליפסינק מהאפיון, בלי Seedance — עדיין מודעה ב-Kling
+    expect(capPreset(proj({ notes: 'ליפסינק לדמות' }), work([{}]), {})).toMatchObject({ id: 'ad_kling' });
+    expect(capPreset(proj({ notes: 'ליפסינק לדמות' }), work([{ seedance: true }]), {})).toMatchObject({ id: 'lipsync_seedance' });
+    expect(capPreset(proj({ videoType: 'סרטון אפליקציה', visualStyle: 'קולנועי' }), work([{ seedance: true }]), {})).toMatchObject({ id: 'app_cinematic', credits: 1000 });
+    expect(capPreset(proj({ videoType: 'סרטון מוצר' }), work([{ seedance: true }]), {})).toMatchObject({ id: 'product_character', credits: 1500, why: expect.stringContaining('עם דמויות') });
+    // מוצר בלי אנשים — לא "מוצר עם דמות"
+    expect(capPreset(proj({ videoType: 'סרטון מוצר' }), work([{}]), { people_casting: 'none' })).toMatchObject({ id: 'ad_kling' });
+  });
+
+  it('סשן (operator) לא מעלה את התקרה בעקיפין: שינוי סוג הסרטון שמעלה את התקרה לפי סוג נדחה ומתגלגל אחורה', () => {
+    const ctx = make();
+    withVoice(ctx);
+    const pid = project(ctx, FULL_BRIEF);
+    expect(savePreflight(ctx, pid, { answers: { voice: 'voiceAbc123', budget_route_deadline: 'credits' } }).policy.capCredits).toBe(400);
+    let err: unknown = null;
+    try {
+      savePreflight(ctx, pid, { answers: { 'style_reference.type': 'סרטון מוצר' } }, 'operator');
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(GateError);
+    expect((err as GateError).statusCode).toBe(403);
+    expect((err as GateError).data).toMatchObject({ code: 'owner_only', fields: ['capCredits'] });
+    expect(getProject(ctx.db, pid)!.brief.videoType).toBe(FULL_BRIEF.videoType);
+    expect(projectPolicy(ctx, pid).capCredits).toBe(400);
+    // הבעלים — מותר, והתקרה החדשה היא זו שהוא ראה
+    expect(savePreflight(ctx, pid, { answers: { 'style_reference.type': 'סרטון מוצר' } }).policy.capCredits).toBe(1500);
+  });
+
+  it('תקרת ברירת מחדל של הסטודיו נמוכה מהתקרה לפי סוג: היא בתוקף, והתוכנית מציגה את שתיהן', () => {
+    const ctx = make();
+    ctx.db.prepare("INSERT INTO dna_docs (key, content, updated_at) VALUES ('defaults', ?, ?)").run(JSON.stringify({ answers: {}, policy: { capCredits: 300 } }), ctx.now().toISOString());
+    const pid = project(ctx, { ...FULL_BRIEF, videoType: 'סרטון מוצר', voiceoverNeeded: false }, { settings: { hfRoute: 'credits' } });
+    const v = preflightView(ctx, pid);
+    expect(v.policy.route).toBe('credits');
+    expect(v.policy.capCredits).toBe(300);
+    expect(v.plan.capPreset).toMatchObject({ id: 'product_character', credits: 1500, studioCap: 300, applied: true });
+    // תקרת סטודיו גבוהה מהסוג: הסוג בתוקף
+    ctx.db.prepare("UPDATE dna_docs SET content = ? WHERE key = 'defaults'").run(JSON.stringify({ answers: {}, policy: { capCredits: 5000 } }));
+    expect(projectPolicy(ctx, pid).capCredits).toBe(1500);
+  });
+
+  it('באנלימיטד התקרה לא מתמלאת מהסוג (נשארת 0, בלי הגבלה מצד המסלול), והתוכנית מסמנת שלא הוחלה', () => {
+    const ctx = make();
+    const pid = project(ctx, { ...FULL_BRIEF, voiceoverNeeded: false });
+    const v = preflightView(ctx, pid);
+    expect(v.policy.route).toBe('unlimited');
+    expect(v.policy.capCredits).toBe(0);
+    expect(v.plan.capPreset).toMatchObject({ id: 'ad_kling', applied: false });
   });
 });

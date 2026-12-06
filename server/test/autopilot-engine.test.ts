@@ -9,6 +9,7 @@ import { answerQuestion, autopilotTick, pauseRun, resumeRun, startRun, stopRun }
 import { actionRows, activeRun, getRun, insertDecision, listDecisions, openDecision, updateRun } from '../src/services/autopilot/store.js';
 import type { Decision, QuestionDraft } from '../src/services/autopilot/types.js';
 import * as cmd from '../src/workflow/commands.js';
+import { savePreflight } from '../src/services/preflight.js';
 import { FULL_BRIEF, makeCtx } from './helpers.js';
 
 vi.mock('../src/services/autopilot/decide.js', async (orig) => {
@@ -231,12 +232,17 @@ describe('autopilot engine: answers', () => {
     const ctx = makeCtx();
     const pid = readyProject(ctx);
     startRun(ctx, pid, { by: 'owner' });
-    const runId = ask(ctx, pid, { bad: [{ do: 'policy.set', patch: { ownerOnlyModels: 'allow' } }], good: [{ do: 'script.client', versionId: 'v-none' }] });
+    const runId = ask(ctx, pid, {
+      bad: [{ do: 'policy.set', patch: { ownerOnlyModels: 'allow' } }],
+      caps: [{ do: 'policy.set', patch: { modelCaps: { seedance: 5000 } } }],
+      good: [{ do: 'script.client', versionId: 'v-none' }],
+    }, { options: [{ id: 'bad', label: 'bad' }, { id: 'caps', label: 'caps' }, { id: 'good', label: 'good' }] });
     expect(() => answerQuestion(ctx, pid, { key: 'test:q:1', chosen: 'bad', by: 'operator' })).toThrow(/רק הבעלים/);
+    expect(() => answerQuestion(ctx, pid, { key: 'test:q:1', chosen: 'caps', by: 'operator' })).toThrow(/רק הבעלים/);
     expect(() => answerQuestion(ctx, pid, { key: 'test:q:1', chosen: 'good', by: 'operator' })).toThrow(/רק הבעלים/);
-    expect(getRun(ctx, runId)!.policy.ownerOnlyModels).toBe('ask');
-    answerQuestion(ctx, pid, { key: 'test:q:1', chosen: 'bad', by: 'owner' });
-    expect(getRun(ctx, runId)!.policy.ownerOnlyModels).toBe('allow');
+    expect(getRun(ctx, runId)!.policy.modelCaps).toEqual({ seedance: 500, kling: 200, image: 150 });
+    answerQuestion(ctx, pid, { key: 'test:q:1', chosen: 'caps', by: 'owner' });
+    expect(getRun(ctx, runId)!.policy.modelCaps).toEqual({ seedance: 5000, kling: 200, image: 150 });
   });
 
   it('a timed-out question is answered only if the current decision is still that same question', () => {
@@ -263,6 +269,29 @@ describe('autopilot engine: answers', () => {
     r = getRun(ctx, runId)!;
     expect(r.policy.sfx).toBe(false);
     expect(listDecisions(ctx, runId).find((x) => x.key === 'test:q:2')).toMatchObject({ chosen: 'good', by: 'timeout' });
+  });
+
+  it('an images question opened as free (timed) and re-decided as not free: no auto-approve, the deadline is cleared, rechecks in 5 minutes', () => {
+    const ctx = makeCtx();
+    const pid = readyProject(ctx);
+    startRun(ctx, pid, { by: 'owner' });
+    const runId = ask(ctx, pid, { bad: [], good: [{ do: 'policy.set', patch: { sfx: false } }] }, { stop: 'images', type: 'gate', deadline: new Date(ctx.now().getTime() + 60_000).toISOString(), timed: true, why: 'בלי תשובה ממשיך להנפשה באנלימיטד' } as never);
+    const q = getRun(ctx, runId)!.question!;
+    // בינתיים ההמשך התחיל לעלות קרדיטים: אותה שאלה, בלי מועד
+    const paid = { ...(q as object), deadline: undefined, timed: false, why: 'מה שבא אחרי עולה קרדיטים, אז מחכים לך' } as never;
+    vi.mocked(decideMod.decide).mockImplementation(() => ({ decision: { type: 'ask', step: 'images', effects: { bad: [], good: [] }, question: paid }, trace: [] }));
+    ctx.advance(120);
+    autopilotTick(ctx);
+    const r = getRun(ctx, runId)!;
+    expect(r.policy.sfx).toBe(true);
+    expect(r.question).toMatchObject({ key: 'test:q:1', deadline: null, timed: false, why: expect.stringContaining('מחכים לך') });
+    expect(Date.parse(r.nextTickAt!) - ctx.now().getTime()).toBeGreaterThanOrEqual(299_000);
+    expect(listDecisions(ctx, runId).find((x) => x.key === 'test:q:1')?.answeredAt ?? null).toBeNull();
+    // ועוד שעה: עדיין מחכה לבעלים
+    ctx.advance(3600);
+    autopilotTick(ctx);
+    expect(getRun(ctx, runId)!.policy.sfx).toBe(true);
+    expect(getRun(ctx, runId)!.question?.key).toBe('test:q:1');
   });
 
   it('pause freezes the deadline of an open question; resume gives a fresh full window instead of answering at once', () => {
@@ -298,8 +327,50 @@ describe('autopilot engine: review fixes', () => {
     expect((err as GateError).statusCode).toBe(403);
     expect(activeRun(ctx, pid)).toBeNull();
     const v = startRun(ctx, pid, { by: 'operator', policy: { sfx: false } });
-    expect(v.run?.policy).toMatchObject({ capCredits: 0, ownerOnlyModels: 'ask', sfx: false });
+    expect(v.run?.policy).toMatchObject({ capCredits: 0, ownerOnlyModels: 'allow', modelCaps: { seedance: 500, kling: 200, image: 150 }, sfx: false });
+    // תקרות למשפחת מודלים — רק הבעלים
+    stopRun(ctx, pid, 'operator');
+    let err2: unknown = null;
+    try {
+      startRun(ctx, pid, { by: 'operator', policy: { modelCaps: { seedance: 5000 } } });
+    } catch (e) {
+      err2 = e;
+    }
+    expect((err2 as GateError).statusCode).toBe(403);
+    expect((err2 as GateError).data).toMatchObject({ fields: ['modelCaps'] });
     expect(getProject(ctx.db, pid)!.settings.generator).toBe('higgsfield');
+  });
+
+  it('an operator start is refused when the cap rose (video type preset) since the owner last saw it; the owner start is fine', () => {
+    const ctx = makeCtx();
+    const pid = readyProject(ctx);
+    savePreflight(ctx, pid, { answers: { budget_route_deadline: 'credits' } });
+    const seen = activeRun(ctx, pid);
+    expect(seen).toBeNull();
+    // אפיון שנערך מחוץ לשאלות (PUT brief): מודעה ← סרטון מוצר עם דמויות = 1500
+    cmd.updateBrief(ctx, pid, { videoType: 'סרטון מוצר' } as never);
+    let err: unknown = null;
+    try {
+      startRun(ctx, pid, { by: 'operator' });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(GateError);
+    expect((err as GateError).statusCode).toBe(403);
+    expect((err as GateError).data).toMatchObject({ code: 'owner_only', fields: ['capCredits'] });
+    expect(activeRun(ctx, pid)).toBeNull();
+    const v = startRun(ctx, pid, { by: 'owner' });
+    expect(v.run?.policy.capCredits).toBe(1500);
+    // אחרי שהבעלים הפעיל עם התקרה הזאת, סשן יכול להפעיל שוב עד אליה
+    stopRun(ctx, pid, 'owner');
+    expect(startRun(ctx, pid, { by: 'operator' }).run?.policy.capCredits).toBe(1500);
+  });
+
+  it('an operator start with credits route and no owner-seen cap is refused (cap above 0)', () => {
+    const ctx = makeCtx();
+    const pid = readyProject(ctx);
+    cmd.updateProject(ctx, pid, { settings: { hfRoute: 'credits' } as never });
+    expect(() => startRun(ctx, pid, { by: 'operator' })).toThrow(/רק הבעלים/);
   });
 
   it('a spend refusal (cap) becomes a payment question with the gate amount, not a stuck loop', () => {
@@ -325,6 +396,56 @@ describe('autopilot engine: review fixes', () => {
     answerQuestion(ctx, pid, { key: 'pay:spend:cap:1', chosen: 'pay', by: 'owner', ownerConfirmed: true });
     r = getRun(ctx, run.id)!;
     expect(r.policy.capCredits).toBe(55);
+  });
+
+  it('a model-family cap refusal becomes an owner payment question: raise that family cap / replace Seedance / pause', () => {
+    const ctx = makeCtx();
+    const pid = readyProject(ctx);
+    startRun(ctx, pid, { by: 'owner' });
+    const run = activeRun(ctx, pid)!;
+    vi.mocked(depsMod.requestHfRun).mockImplementation(() => {
+      throw new GateError('Seedance מעל התקרה', 409, { code: 'family', family: 'seedance', est: 120, spent: 450, cap: 500 });
+    });
+    const hfDo: Decision = { type: 'do', step: 'animation', key: 'animation.run:1', message: 'הנפשה בקרדיטים', action: { do: 'hf', stage: 'animation', scope: 'all', shotIds: ['s1'] } };
+    vi.mocked(decideMod.decide).mockImplementation(() => ({ decision: hfDo, trace: [] }));
+    autopilotTick(ctx);
+    const q = getRun(ctx, run.id)!.question!;
+    expect(q).toMatchObject({ key: 'pay:spend:family:1', type: 'payment', deadline: null, recommended: 'pay' });
+    expect(q.options.map((o) => o.id)).toEqual(['pay', 'replace', 'pause']);
+    // 1.1 × (450 + 120) = 627 קרדיטים, עם הדולרים
+    expect(q.options[0].label).toContain('627');
+    expect(q.options[0].label).toContain('$');
+    expect(() => answerQuestion(ctx, pid, { key: 'pay:spend:family:1', chosen: 'pay', by: 'operator', ownerConfirmed: true })).toThrow(/רק הבעלים/);
+    answerQuestion(ctx, pid, { key: 'pay:spend:family:1', chosen: 'pay', by: 'owner', ownerConfirmed: true });
+    const r = getRun(ctx, run.id)!;
+    expect(r.policy.modelCaps).toEqual({ seedance: 627, kling: 200, image: 150 });
+    // שאר הגבולות לא זזו
+    expect(r.policy.capCredits).toBe(run.policy.capCredits);
+  });
+
+  it('a Kling family refusal offers raise / pause only, and "replace" on Seedance sets the policy to replace', () => {
+    const ctx = makeCtx();
+    const pid = readyProject(ctx);
+    startRun(ctx, pid, { by: 'owner' });
+    const run = activeRun(ctx, pid)!;
+    let fam = 'kling';
+    vi.mocked(depsMod.requestHfRun).mockImplementation(() => {
+      throw new GateError('מעל התקרה', 409, { code: 'family', family: fam, est: 30, spent: 190, cap: 200 });
+    });
+    const hfDo: Decision = { type: 'do', step: 'animation', key: 'animation.run:1', message: 'הנפשה', action: { do: 'hf', stage: 'animation', scope: 'all', shotIds: ['s1'] } };
+    vi.mocked(decideMod.decide).mockImplementation(() => ({ decision: hfDo, trace: [] }));
+    autopilotTick(ctx);
+    expect(getRun(ctx, run.id)!.question!.options.map((o) => o.id)).toEqual(['pay', 'pause']);
+    answerQuestion(ctx, pid, { key: 'pay:spend:family:1', chosen: 'pause', by: 'owner', ownerConfirmed: true });
+    expect(getRun(ctx, run.id)!.status).toBe('paused');
+    resumeRun(ctx, pid, 'owner');
+    fam = 'seedance';
+    ctx.advance(200);
+    autopilotTick(ctx);
+    const q = getRun(ctx, run.id)!.question!;
+    expect(q.key).toBe('pay:spend:family:2');
+    answerQuestion(ctx, pid, { key: q.key, chosen: 'replace', by: 'owner', ownerConfirmed: true });
+    expect(getRun(ctx, run.id)!.policy.ownerOnlyModels).toBe('replace');
   });
 
   it('a tick that throws every time asks the owner after 3 rounds', () => {

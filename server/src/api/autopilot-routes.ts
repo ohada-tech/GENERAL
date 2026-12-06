@@ -6,6 +6,7 @@ import { actorOf } from '../services/action-log.js';
 import { answerQuestion, pauseRun, resumeRun, runView, startRun, stopRun } from '../services/autopilot/engine.js';
 import { autonomyMetrics, buildPlan, listQuality, preflightView, requestGaps, savePreflight, type PreflightInput } from '../services/autopilot/deps.js';
 import { autopilotEnabled, listRuns, setMetaValue } from '../services/autopilot/store.js';
+import { setStopOff, stopAgreement } from '../services/autopilot-stops.js';
 
 export function registerAutopilotRoutes(app: FastifyInstance, ctx: Ctx) {
   const pid = (req: FastifyRequest) => (req.params as { id: string }).id;
@@ -39,7 +40,7 @@ export function registerAutopilotRoutes(app: FastifyInstance, ctx: Ctx) {
 
   /* ---------- שאלות מקדימות ---------- */
   app.get('/api/projects/:id/preflight', async (req) => preflightView(ctx, pid(req)));
-  app.put('/api/projects/:id/preflight', async (req) => savePreflight(ctx, pid(req), body(req) as PreflightInput));
+  app.put('/api/projects/:id/preflight', async (req) => savePreflight(ctx, pid(req), body(req) as PreflightInput, by(req)));
   app.post('/api/projects/:id/preflight/gaps', async (req) => requestGaps(ctx, pid(req)));
   app.post('/api/projects/:id/preflight/plan', async (req) => {
     mustProject(pid(req));
@@ -59,6 +60,11 @@ export function registerAutopilotRoutes(app: FastifyInstance, ctx: Ctx) {
 
   /* ---------- כל ההרצות ומתג כללי ---------- */
   app.get('/api/autopilot', async () => ({ enabled: autopilotEnabled(ctx), runs: listRuns(ctx) }));
+  /* ---------- תחנות הסטודיו (מצב צל): הצעה בלבד, משנה רק הבעלים ---------- */
+  app.get('/api/autopilot/stops', async () => ({ stops: stopAgreement(ctx) }));
+  app.post('/api/autopilot/stops/:stop', async (req) => ({
+    stops: setStopOff(ctx, (req.params as { stop: string }).stop, body(req).off !== false, by(req)),
+  }));
   app.post('/api/autopilot/enabled', async (req) => {
     setMetaValue(ctx, 'autopilot_enabled', body(req).enabled === false ? '0' : '1');
     return { enabled: autopilotEnabled(ctx) };

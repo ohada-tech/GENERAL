@@ -4,7 +4,7 @@ import { buildApp } from '../src/app.js';
 import { autoCtx, GateError, type Ctx } from '../src/context.js';
 import { currentStoryboard, listMedia, listScripts, listShots } from '../src/db/repo.js';
 import { drain } from '../src/jobs/worker.js';
-import { guardSpend, israelDay, reportHfItem, runItems, spentCredits, unresolvedItems } from '../src/services/hf-ledger.js';
+import { guardSpend, israelDay, reportHfItem, rowFamilies, rowFamily, runItems, spentByFamily, spentCredits, unresolvedItems } from '../src/services/hf-ledger.js';
 import * as hf from '../src/services/hf-runs.js';
 import { workerBeats } from '../src/services/worker-beats.js';
 import * as cmd from '../src/workflow/commands.js';
@@ -191,6 +191,9 @@ describe('שומר ההוצאה', () => {
     expect(gate(() => go([{ est: 60.5 }]))).toMatchObject({ code: 'job', est: 60.5, spent: 0, cap: 60 });
     expect(gate(() => go([{ est: 60 }, { est: 40.5 }]))).toMatchObject({ code: 'cap', est: 100.5, spent: 0, cap: 100 });
     expect(gate(() => go([{ est: 60 }, { est: 21 }]))).toMatchObject({ code: 'daily', est: 81, spent: 0, cap: 80 });
+    // ברירת המחדל: מודל שרק אוהד מריץ מותר (בתוך התקרה של המשפחה); ב-"לשאול" — נעצר בקוד שלו
+    expect(() => go([{ est: 5, model: 'seedance-2' }])).not.toThrow();
+    ctx.db.prepare('UPDATE autopilot_runs SET policy = ? WHERE id = ?').run(JSON.stringify({ route: 'credits', capCredits: 100, maxJobCredits: 60, dailyCredits: 80, ownerOnlyModels: 'ask' }), ap.id);
     expect(gate(() => go([{ est: 5, model: 'seedance-2' }])).code).toBe('owner_model');
     expect(gate(() => go([{ est: NaN }])).code).toBe('job');
     expect(gate(() => go([{ est: -1 }])).code).toBe('job');
@@ -257,6 +260,9 @@ describe('בקשה של הטייס', () => {
     const { pid, shots } = await readyToAnimate(ctx, (n) => ({ animationModel: models[n] ?? (n === 3 ? 'ידני / אחר' : 'Kling 3.0') }));
     const ap = autopilot(ctx, pid);
     const policy = (p: Record<string, unknown>) => ctx.db.prepare('UPDATE autopilot_runs SET policy = ? WHERE id = ?').run(JSON.stringify({ route: 'credits', capCredits: 1000, ...p }), ap.id);
+    // ברירת המחדל "מותר": המודל הלא מוכר (Veo) עוצר את ההרצה בקוד שלו
+    expect(gate(() => hf.requestHfRun(ap.auto, pid, 'animation', 'all')).code).toBe('model');
+    policy({ ownerOnlyModels: 'ask' });
     expect(gate(() => hf.requestHfRun(ap.auto, pid, 'animation', 'all')).code).toBe('owner_model');
     policy({ ownerOnlyModels: 'replace' });
     const unknown = gate(() => hf.requestHfRun(ap.auto, pid, 'animation', 'all'));
@@ -537,7 +543,8 @@ describe('חכירה, מסירה מחדש וסיום', () => {
     expect(hf.nextHfRun(ctx, 'pc')).toBeNull();
     cmd.setPipelineState(ctx, pid, 'resume');
     const next = hf.nextHfRun(ctx, 'pc')!;
-    expect(next.run).toMatchObject({ id: r.id, maxJobCredits: 100, capLeft: 1000, balanceFloor: 1000 });
+    // הרצת תמונות: מה שנשאר מוגבל גם בתקרה של משפחת התמונות (150), לא רק בתקרה הכוללת (1000)
+    expect(next.run).toMatchObject({ id: r.id, maxJobCredits: 100, capLeft: 150, balanceFloor: 1000 });
     ctx.db.prepare("INSERT INTO meta (key, value) VALUES ('hf_balance_floor', '250')").run();
     ap.set('paused');
     // הושהה באמצע: ההרצה נשארת אצל העובד, אבל אסור ליצור עוד
@@ -556,7 +563,47 @@ describe('חכירה, מסירה מחדש וסיום', () => {
     expect(next.items.map((i) => i.shotId)).toEqual(shots.slice(2).map((s) => s.id));
     const items = hf.getHfRun(ctx, r.id).items;
     expect(items[0]).toMatchObject({ status: 'failed', error: 'השוט השתנה מאז שאושרה העלות' });
-    expect(items[1]).toMatchObject({ status: 'failed', error: expect.stringContaining('seedance-2') });
+    // ברירת המחדל "מותר": Seedance לא נעצר כמודל של הבעלים, אבל המשפחה השתנתה (Kling ← Seedance) מאז האישור
+    expect(items[1]).toMatchObject({ status: 'failed' });
+    expect(items[1].error).toMatch(/המודל של השוט השתנה/);
+  });
+
+  it('שוט שעבר ממשפחה למשפחה (Kling ↔ Seedance) לא נמסר, גם כשהוא זול יותר: התקרה של המשפחה החדשה לא נבדקה', async () => {
+    const ctx = makeCtx();
+    const { pid, shots } = await readyToAnimate(ctx);
+    const ap = autopilot(ctx, pid);
+    const r = hf.requestHfRun(ap.auto, pid, 'animation', 'all');
+    const set = (id: string, patch: Record<string, unknown>) => ctx.db.prepare('UPDATE shots SET fields = json_patch(fields, ?) WHERE id = ?').run(JSON.stringify(patch), id);
+    set(shots[0].id, { animationModel: 'Seedance 2.0 Mini' });
+    const next = hf.nextHfRun(ctx, 'pc')!;
+    expect(next.items.map((i) => i.shotId)).toEqual(shots.slice(1).map((s) => s.id));
+    expect(next.items.every((i) => !/seedance/i.test(i.job))).toBe(true);
+    expect(hf.getHfRun(ctx, r.id).items[0]).toMatchObject({ status: 'failed' });
+    expect(hf.getHfRun(ctx, r.id).items[0].error).toMatch(/המודל של השוט השתנה/);
+    expect(spentByFamily(ctx, pid).seedance).toBe(0);
+  });
+
+  it('ההפך: שוט Seedance שעבר ל-Kling לא נמסר בהרצה של הטייס', async () => {
+    const ctx = makeCtx();
+    const { pid, shots } = await readyToAnimate(ctx, () => ({ animationModel: 'Seedance 2.0' }));
+    const ap = autopilot(ctx, pid);
+    const r = hf.requestHfRun(ap.auto, pid, 'animation', 'all');
+    expect(spentByFamily(ctx, pid).kling).toBe(0);
+    ctx.db.prepare('UPDATE shots SET fields = json_patch(fields, ?) WHERE id = ?').run(JSON.stringify({ animationModel: 'Kling 3.0' }), shots[0].id);
+    const next = hf.nextHfRun(ctx, 'pc')!;
+    expect(next.items.map((i) => i.shotId)).toEqual(shots.slice(1).map((s) => s.id));
+    expect(hf.getHfRun(ctx, r.id).items[0].error).toMatch(/המודל של השוט השתנה/);
+    expect(spentByFamily(ctx, pid).kling).toBe(0);
+  });
+
+  it('הרצה שאוהד לחץ עליה: היומן נרשם לפי המודל שנמסר בפועל', async () => {
+    const ctx = makeCtx();
+    const { pid, shots } = await readyToAnimate(ctx);
+    hf.requestHfRun(ctx, pid, 'animation', 'all');
+    ctx.db.prepare('UPDATE shots SET fields = json_patch(fields, ?) WHERE id = ?').run(JSON.stringify({ animationModel: 'Seedance 2.0 Mini' }), shots[0].id);
+    const next = hf.nextHfRun(ctx, 'pc')!;
+    expect(next.items.find((i) => i.shotId === shots[0].id)!.job).toMatch(/seedance/i);
+    expect(spentByFamily(ctx, pid).seedance).toBeGreaterThan(0);
   });
 });
 
@@ -990,16 +1037,16 @@ describe('HTTP', () => {
     expect((await app.inject({ url: '/api/hf/next' })).statusCode).toBe(204);
     expect(workerBeats(ctx).find((b) => b.name === 'hf')).toMatchObject({ online: true, info: 'old-worker' });
     const next = (await app.inject({ url: '/api/hf/next?worker=pc1&balance=4321.5' })).json();
-    expect(next.run).toMatchObject({ id: r.id, capLeft: 1000, maxJobCredits: 100, balanceFloor: 1000, requeued: 0 });
+    expect(next.run).toMatchObject({ id: r.id, capLeft: 150, maxJobCredits: 100, balanceFloor: 1000, requeued: 0 });
     expect(workerBeats(ctx).find((b) => b.name === 'hf')!.info).toBe('balance:4321.5');
     const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload });
     const it0 = await post(`/api/hf/runs/${r.id}/items/${next.items[0].id}`, { status: 'submitted', providerJobId: 'X1' });
-    expect(it0.json()).toMatchObject({ item: { status: 'submitted', providerJobId: 'X1' }, run: { status: 'running', capLeft: 998 } });
+    expect(it0.json()).toMatchObject({ item: { status: 'submitted', providerJobId: 'X1' }, run: { status: 'running', capLeft: 148 } });
     const taken = await post(`/api/hf/runs/${r.id}/items/${next.items[1].id}`, { status: 'submitted', providerJobId: 'X1' });
     expect([taken.statusCode, taken.json().code]).toEqual([409, 'job_taken']);
     // היתרה נשמרת גם בדיווח בלי יתרה
     ctx.advance(60);
-    expect((await post(`/api/hf/runs/${r.id}`, {})).json()).toMatchObject({ status: 'running', capLeft: 998 });
+    expect((await post(`/api/hf/runs/${r.id}`, {})).json()).toMatchObject({ status: 'running', capLeft: 148 });
     expect(workerBeats(ctx).find((b) => b.name === 'hf')!.info).toBe('balance:4321.5');
     const got = (await app.inject({ url: `/api/hf/runs/${r.id}` })).json();
     expect(got.items).toHaveLength(shots.length);
@@ -1025,3 +1072,88 @@ describe('שוטי פנים בקרדיטים כשההפקה על אנלימיט�
     expect(next.run.capLeft).toBeGreaterThan(0);
   });
 });
+
+describe('תקרה לכל משפחת מודלים בפרויקט', () => {
+  it('Seedance 500, Kling 200, תמונות 150: חריגה = קוד family עם המשפחה, העלות, מה שיצא והתקרה; שוויון מותר; הבעלים מעלה תקרה', async () => {
+    const ctx = makeCtx();
+    const { pid } = await ready(ctx);
+    const ap = autopilot(ctx, pid, { capCredits: 10000 });
+    const go = (items: Array<{ est: number; model?: string; kind?: 'frame' | 'clip' }>) => guardSpend(ap.auto, pid, { items, what: 'הנפשה' });
+    expect(gate(() => go(Array(9).fill({ est: 60, model: 'Seedance 2.0' })))).toMatchObject({
+      code: 'family',
+      family: 'seedance',
+      est: 540,
+      spent: 0,
+      cap: 500,
+    });
+    expect(() => go(Array(5).fill({ est: 100, model: 'Seedance 2.0' }))).not.toThrow();
+    expect(gate(() => go([{ est: 70, model: 'Kling 3.0' }, { est: 70, model: 'kling3_0' }, { est: 60.5, model: 'Kling 3.0' }]))).toMatchObject({ code: 'family', family: 'kling', est: 200.5, cap: 200 });
+    expect(gate(() => go([{ est: 80, kind: 'frame' }, { est: 71, model: 'Nano Banana Pro' }]))).toMatchObject({ code: 'family', family: 'image', est: 151, cap: 150 });
+    // משפחה בלי תקרה (מודל אחר) — רק התקרה הכוללת
+    expect(() => go(Array(9).fill({ est: 100, model: 'Veo 3.1' }))).not.toThrow();
+    // הבעלים העלה את התקרה של Seedance
+    ctx.db.prepare('UPDATE autopilot_runs SET policy = ? WHERE id = ?').run(JSON.stringify({ route: 'credits', capCredits: 10000, modelCaps: { seedance: 900 } }), ap.id);
+    expect(() => go(Array(9).fill({ est: 100, model: 'Seedance 2.0' }))).not.toThrow();
+    expect(gate(() => go([{ est: 80, kind: 'frame' }, { est: 71, kind: 'frame' }])).family).toBe('image');
+  });
+
+  it('מה שכבר שמור על אותה משפחה נספר: הרצת תמונות שמורה ואז עוד תמונות מעבר לתקרה', async () => {
+    const ctx = makeCtx();
+    const { pid, shots } = await ready(ctx);
+    const ap = autopilot(ctx, pid, { capCredits: 10000 });
+    hf.requestHfRun(ap.auto, pid, 'images', 'all');
+    const reserved = spentByFamily(ctx, pid);
+    expect(reserved.image).toBe(shots.length * 2);
+    expect(reserved.kling + reserved.seedance).toBe(0);
+    const over = 150 - shots.length * 2 + 1;
+    const half = Math.floor(over / 2);
+    expect(gate(() => guardSpend(ap.auto, pid, { items: [{ est: half, kind: 'frame' }, { est: over - half, kind: 'frame' }], what: 'תמונות' }))).toMatchObject({ code: 'family', family: 'image', est: over, spent: shots.length * 2, cap: 150 });
+    // Kling לא מושפע מהתמונות
+    expect(() => guardSpend(ap.auto, pid, { items: [{ est: 100, model: 'Kling 3.0' }, { est: 100, model: 'Kling 3.0' }], what: 'הנפשה' })).not.toThrow();
+  });
+
+  it('שיוך שורה למשפחה: מודל הפריט קודם; בלי מודל — פריים = תמונות, קליפ לפי מודלי ההרצה רק כשכולם מאותה משפחה', () => {
+    const row = (p: Partial<Parameters<typeof rowFamily>[0]>) => rowFamily({ kind: 'clip', model: null, run_model: null, run_face_model: null, run_other_model: null, ...p } as never);
+    expect(row({ model: 'Seedance 2.0', run_model: 'Kling 3.0' })).toBe('seedance');
+    expect(row({ kind: 'frame' })).toBe('image');
+    expect(row({ run_model: 'Kling 3.0', run_face_model: 'kling3_0' })).toBe('kling');
+    expect(row({ run_model: 'Kling 3.0', run_face_model: 'Seedance 2.0' })).toBe('other');
+    expect(row({})).toBe('other');
+  });
+
+  it('קליפ ישן בלי מודל בהרצה "לפי השוט" נספר גם בתקרת Seedance וגם בתקרת Kling, ונחסם בתקרת Seedance', async () => {
+    const fams = (p: Partial<Parameters<typeof rowFamilies>[0]>) => rowFamilies({ kind: 'clip', model: null, run_model: null, run_face_model: null, run_other_model: null, ...p } as never);
+    expect(fams({})).toEqual(['seedance', 'kling']);
+    expect(fams({ run_model: 'Kling 3.0' })).toEqual(['kling']);
+    expect(fams({ model: 'Veo 3.1' })).toEqual(['other']);
+    expect(fams({ kind: 'frame' })).toEqual(['image']);
+    const ctx = makeCtx();
+    const { pid } = await readyToAnimate(ctx);
+    const ap = autopilot(ctx, pid, { capCredits: 10000 });
+    hf.requestHfRun(ap.auto, pid, 'animation', 'all');
+    // כמו שורה מלפני v31: בלי מודל, וההרצה לא קבעה מודל מפורש
+    ctx.db.prepare("UPDATE hf_run_items SET model = NULL WHERE kind = 'clip'").run();
+    const fam = spentByFamily(ctx, pid);
+    expect(fam.seedance).toBeGreaterThan(0);
+    expect(fam.seedance).toBe(fam.kling);
+    expect(fam.other).toBe(0);
+    // 480 קרדיטים חדשים על Seedance: בלי הספירה של השורות הישנות זה היה עובר (480 < 500)
+    expect(gate(() => guardSpend(ap.auto, pid, { items: Array(8).fill({ est: 60, model: 'Seedance 2.0' }), what: 'הנפשה' }))).toMatchObject({ code: 'family', family: 'seedance', spent: fam.seedance });
+  });
+
+  it('העובד מקבל capLeft שמוגבל גם בתקרה של המשפחה שמחכה בהרצה (Kling 200), לא רק בתקרה הכוללת', async () => {
+    const ctx = makeCtx();
+    const { pid } = await readyToAnimate(ctx);
+    const ap = autopilot(ctx, pid, { capCredits: 5000 });
+    hf.requestHfRun(ap.auto, pid, 'animation', 'all');
+    const next = hf.nextHfRun(ctx, 'pc')!;
+    const fam = spentByFamily(ctx, pid);
+    const thisRun = sum(next.items.map((i) => i.credits ?? 0));
+    expect(next.run.capLeft).toBe(Math.round((200 - (fam.kling - thisRun)) * 100) / 100);
+    expect(next.run.capLeft).toBeLessThanOrEqual(200);
+  });
+});
+
+function sum(xs: number[]) {
+  return xs.reduce((a, b) => a + b, 0);
+}

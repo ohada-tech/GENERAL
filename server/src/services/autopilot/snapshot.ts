@@ -16,6 +16,7 @@ import {
   type Shot,
 } from '@apos/shared';
 import { autoCtx, type Ctx } from '../../context.js';
+import { stopsOff } from '../autopilot-stops.js';
 import { keyHash } from './decide.js';
 import * as d from './deps.js';
 import { actionRows, listDecisions } from './store.js';
@@ -368,6 +369,7 @@ export function buildSnap(ctx0: Ctx, run: Run): Snap {
     ownerIdleSec: lastOwner ? Math.max(0, Math.round((now - Date.parse(lastOwner)) / 1000)) : null,
     budget: budgetOf(ctx, run),
     kieReady: d.kieConfigured(ctx),
+    stopsOff: stopsOff(ctx),
   };
   const s1 = lazy(base, 'briefMissing', () => validateBrief(project.brief).missingRequired.map((m) => ({ field: String(m.field), label: m.label })));
   const s2 = lazy(s1, 'concept', () => conceptSnap(ctx, pid));

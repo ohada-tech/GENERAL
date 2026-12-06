@@ -3,7 +3,22 @@
  * צעד = תמונת מצב ← החלטה טהורה ← פעולה אחת לכל היותר, בטרנזקציה אחת עם רישום המפתח שלה ביומן.
  * תשובות לשאלות מריצות את ההשלכות שלהן באותה טרנזקציה שסוגרת את השאלה.
  */
-import { AUTOPILOT_STEP_LABELS, CREDIT_USD, PROTECTED_STOPS, TRUST_LABELS, autopilotPolicySchema, type AutopilotPolicy, type AutopilotQuestion, type AutopilotStep } from '@apos/shared';
+import {
+  ALWAYS_WAIT_STOPS,
+  AUTOPILOT_STEP_LABELS,
+  CREDIT_USD,
+  MODEL_FAMILY_LABELS,
+  PROTECTED_STOPS,
+  TRUST_LABELS,
+  autopilotPolicySchema,
+  hfCostLabel,
+  isCappedFamily,
+  type AutopilotPolicy,
+  type AutopilotQuestion,
+  type AutopilotStep,
+  type ModelFamily,
+} from '@apos/shared';
+import { stopAgreement } from '../autopilot-stops.js';
 import { GateError, NotFoundError, autoCtx, type Ctx } from '../../context.js';
 import { tx } from '../../db/db.js';
 import { ALERT_BY, answerNote, execute, ownerOnlyEffects } from './actions.js';
@@ -80,9 +95,21 @@ function openQuestion(ctx: Ctx, run: Run, q: QuestionDraft, effects: Record<stri
   const now = ctx.now().getTime();
   const p = run.policy;
   if (run.question?.key === q.key) {
-    // אותה שאלה עדיין פתוחה: רק בדיקה חוזרת
-    const dl = run.question.deadline ? Date.parse(run.question.deadline) : Infinity;
-    updateRun(ctx, run.id, { nextTickAt: iso(Math.min(dl, now + QUESTION_RECHECK_SEC * 1000)), ...(Object.keys(extra).length ? { state: { ...run.state, ...extra } } : {}) });
+    // אותה שאלה עדיין פתוחה: רק בדיקה חוזרת. אם השתנה אם מותר להמשיך לבד (למשל ההמשך התחיל לעלות קרדיטים),
+    // השאלה נכתבת מחדש: מועד חדש או בלי מועד, וההסבר של עכשיו — כדי שלא תוצג ספירה לאחור שלא תקרה
+    const cur = run.question as OpenQuestion;
+    let question: OpenQuestion | null = null;
+    if (!!cur.timed !== !!q.timed) {
+      const deadline = q.timed && q.recommended && p.answerTimeoutMin > 0 && !run.state.frozen ? iso(deadlineAfter(now, p.answerTimeoutMin, p.quietHours)) : null;
+      question = { ...q, deadline };
+    }
+    const dlIso = (question ?? cur).deadline;
+    const dl = dlIso ? Date.parse(dlIso) : Infinity;
+    updateRun(ctx, run.id, {
+      nextTickAt: iso(Math.min(dl > now ? dl : Infinity, now + QUESTION_RECHECK_SEC * 1000)),
+      ...(question ? { question, reason: q.title } : {}),
+      ...(Object.keys(extra).length ? { state: { ...run.state, ...extra } } : {}),
+    });
     return;
   }
   const quiet = p.quietHours && isQuiet(now);
@@ -136,7 +163,7 @@ function askStuck(ctx: Ctx, run: Run, step: AutopilotStep, key: string, what: st
 
 /* ---------- השער לפני הוצאה ---------- */
 
-const SPEND_CODES = new Set(['cap', 'daily', 'job', 'owner_model', 'route']);
+const SPEND_CODES = new Set(['cap', 'daily', 'job', 'owner_model', 'route', 'family']);
 const ceilTo = (n: number, max: number) => Math.min(max, Math.ceil(n));
 
 /**
@@ -170,6 +197,20 @@ function askSpend(ctx: Ctx, run: Run, dec: Extract<Decision, { type: 'do' }>, e:
     title = 'שוט יקר במיוחד';
     options = [{ id: 'pay', label: `לאשר שוטים עד ${money(job)}`, primary: true }];
     effects = { pay: [{ do: 'policy.set', patch: { maxJobCredits: job } }] };
+  } else if (code === 'family' && isCappedFamily(String(data.family) as ModelFamily)) {
+    // תקרת משפחת מודלים (Seedance / Kling / תמונה) בהפקה הזאת: להעלות אותה, להחליף מודל (Seedance) או להשהות
+    const fam = String(data.family) as keyof AutopilotPolicy['modelCaps'];
+    const label = MODEL_FAMILY_LABELS[fam];
+    const next = Math.max(p.modelCaps[fam], ceilTo(((spent + est) * 11) / 10, 20_000));
+    title = `התקרה של ${label} לא מספיקה`;
+    options = [
+      { id: 'pay', label: `להעלות את התקרה של ${label} בהפקה הזאת ל-${money(next)}`, primary: true },
+      ...(fam === 'seedance' ? [{ id: 'replace', label: 'להחליף את שוטי Seedance למודל ברירת המחדל' }] : []),
+    ];
+    effects = {
+      pay: [{ do: 'policy.set', patch: { modelCaps: { ...p.modelCaps, [fam]: next } } }],
+      ...(fam === 'seedance' ? { replace: [{ do: 'policy.set', patch: { ownerOnlyModels: 'replace' } } as Action] } : {}),
+    };
   } else if (code === 'owner_model') {
     title = 'שוטים במודל שרק אתה מריץ';
     options = [
@@ -457,9 +498,13 @@ function tickRun(ctx0: Ctx, run0: Run) {
   const { decision, trace } = decide(snap);
   // עבר הזמן: ממשיכים עם ההמלצה (רק לשאלה עם מועד; אף פעם לא בשעות השקט ולא בתשלום/תחנה מוגנת),
   // ורק אם ההחלטה על המצב של עכשיו היא עדיין אותה שאלה. אחרת (הלוח נערך, הכיוונים התחלפו) היא נסגרת כלא רלוונטית
-  const protectedQ = !!q && (q.type === 'payment' || q.type === 'ops' || (q.stop !== null && PROTECTED_STOPS.includes(q.stop)));
+  // תחנה מוגנת (תמונות, לוק) ממשיכה לבד רק כשההחלטה סימנה אותה כחינם (timed); הסרטון הסופי אף פעם לא
+  const protectedQ =
+    !!q &&
+    (q.type === 'payment' || q.type === 'ops' || (q.stop !== null && ALWAYS_WAIT_STOPS.includes(q.stop)) || (q.stop !== null && PROTECTED_STOPS.includes(q.stop) && q.timed !== true));
   const expired = !!q?.deadline && !!q.recommended && !protectedQ && Date.parse(q.deadline) <= now && !quiet;
-  if (q && expired && decision.type === 'ask' && decision.question.key === q.key) {
+  // ההחלטה על המצב של עכשיו עדיין מסמנת את השאלה כמותרת להמשך לבד (למשל ההמשך עדיין לא עולה קרדיט)
+  if (q && expired && decision.type === 'ask' && decision.question.key === q.key && decision.question.timed) {
     try {
       applyAnswer(ctx0, run, { chosen: q.recommended, note: '', chips: [], shots: [], by: 'timeout' });
     } catch (e) {
@@ -524,7 +569,7 @@ export interface StartInput {
   by: Actor;
 }
 
-const OPERATOR_LOCKED = ['capCredits', 'dailyCredits', 'maxJobCredits', 'ownerOnlyModels', 'trust', 'route', 'clientApproval'] as const;
+export const OPERATOR_LOCKED = ['capCredits', 'dailyCredits', 'maxJobCredits', 'modelCaps', 'ownerOnlyModels', 'trust', 'route', 'clientApproval'] as const;
 
 export function startRun(ctx: Ctx, projectId: string, input: StartInput) {
   const p = d.getProject(ctx.db, projectId);
@@ -545,6 +590,14 @@ export function startRun(ctx: Ctx, projectId: string, input: StartInput) {
     const changed = OPERATOR_LOCKED.filter((k) => k in patch.data && JSON.stringify(patch.data[k]) !== JSON.stringify(base[k]));
     if (changed.length) throw new GateError(`את ההגדרות האלה קובע רק הבעלים: ${changed.join(', ')}`, 403, { code: 'owner_only', fields: changed });
     if (policy.trust === 3) throw new GateError('ברמה "עד הסוף" רק הבעלים מפעיל את הטייס', 403, { code: 'owner_only' });
+    // התקרה לפי סוג נגזרת מהאפיון ומהשוטים, שסשן יכול לשנות: סשן מפעיל רק עד התקרה שהבעלים ראה בפעם האחרונה
+    const seen = d.ownerCap(ctx, projectId) ?? 0;
+    if (policy.capCredits > seen)
+      throw new GateError(
+        `התקרה של ההפקה (${hfCostLabel(policy.capCredits)}) גבוהה ממה שהבעלים אישר (${hfCostLabel(seen)}). רק הבעלים מפעיל עם התקרה הזאת`,
+        403,
+        { code: 'owner_only', fields: ['capCredits'] },
+      );
   }
   const need = d.startAck(ctx, projectId, policy);
   const given = Array.isArray(input.ack) ? input.ack.map(String) : [];
@@ -558,6 +611,7 @@ export function startRun(ctx: Ctx, projectId: string, input: StartInput) {
       // תמיד היגספילד: על KIE יצירה מחדש משלמת ישר, מחוץ לתקרה ולשערים של הטייס
       generator: 'higgsfield' as const,
     });
+    if (input.by !== 'operator') d.setOwnerCap(ctx, projectId, policy.capCredits);
     const r = insertRun(ctx, projectId, policy, { ack: policy.trust === 3 ? need : [] });
     addLog(ctx, r.id, { step: 'brief', kind: 'info', message: `הטייס הופעל: ${TRUST_LABELS[policy.trust].label}${input.by === 'operator' ? ' (מסשן בשמך)' : ''}` });
   });
@@ -644,7 +698,8 @@ export function runView(ctx: Ctx, projectId: string) {
   const run = activeRun(ctx, projectId) ?? lastRun(ctx, projectId);
   const enabled = autopilotEnabled(ctx);
   const workers = d.workerBeats(ctx);
-  if (!run) return { enabled, run: null, steps: [], question: null, log: [], decisions: [], budget: null, plan: null, workers };
+  const stops = stopAgreement(ctx);
+  if (!run) return { enabled, run: null, steps: [], question: null, log: [], decisions: [], budget: null, plan: null, workers, stops };
   let budget: Budget | null = null;
   let trace = run.state.trace ?? [];
   if (run.status === 'running' || run.status === 'waiting' || run.status === 'paused') {
@@ -673,5 +728,6 @@ export function runView(ctx: Ctx, projectId: string) {
     budget,
     plan,
     workers,
+    stops,
   };
 }

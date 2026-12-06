@@ -8,7 +8,19 @@
  *   done       התוצר נמצא במערכת
  *   failed     ודאי שלא נוצר, או נכשל אצל הספק
  */
-import { autopilotPolicySchema, defaultPolicy, hfCostLabel, isOwnerOnlyModel, type AutopilotPolicy } from '@apos/shared';
+import {
+  CAPPED_FAMILIES,
+  MODEL_FAMILY_LABELS,
+  autopilotPolicySchema,
+  defaultPolicy,
+  hfCostLabel,
+  isCappedFamily,
+  isOwnerOnlyModel,
+  modelFamily,
+  type AutopilotPolicy,
+  type CappedFamily,
+  type ModelFamily,
+} from '@apos/shared';
 import type { Ctx } from '../context.js';
 import { GateError, NotFoundError } from '../context.js';
 import { parse, tx } from '../db/db.js';
@@ -53,6 +65,8 @@ export interface HfItemRow {
   error: string;
   submitted_at: string | null;
   updated_at: string;
+  /** המודל שנמסר לעובד (שורות ישנות: null, ואז לפי ההרצה) */
+  model?: string | null;
 }
 
 interface RunRow {
@@ -118,7 +132,34 @@ const DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', year:
 /** התאריך בישראל (YYYY-MM-DD) */
 export const israelDay = (d: Date) => DAY.format(d);
 
-type LedgerRow = HfItemRow & { run_status: string; autopilot_run: string | null };
+type LedgerRow = HfItemRow & {
+  run_status: string;
+  autopilot_run: string | null;
+  run_model?: string | null;
+  run_face_model?: string | null;
+  run_other_model?: string | null;
+};
+
+/**
+ * משפחת המודל של שורה ביומן: המודל שנרשם לפריט; שורה ישנה בלי מודל — תמונה היא תמיד מודל תמונה,
+ * וקליפ לפי המודלים של ההרצה, רק כשכולם מאותה משפחה. אחרת other (נספר רק בתקרה הכוללת).
+ */
+export function rowFamily(r: Pick<LedgerRow, 'kind' | 'model' | 'run_model' | 'run_face_model' | 'run_other_model'>): ModelFamily {
+  if (r.model) return modelFamily(r.model, r.kind);
+  if (r.kind === 'frame') return 'image';
+  const fams = [...new Set([r.run_model, r.run_face_model, r.run_other_model].filter((m): m is string => !!m).map((m) => modelFamily(m, r.kind)))];
+  return fams.length === 1 ? fams[0] : 'other';
+}
+
+/**
+ * המשפחות שהשורה נספרת בתקרה שלהן. קליפ ישן שהמשפחה שלו לא ידועה (בלי מודל, וההרצה לא קבעה משפחה אחת)
+ * נספר גם בתקרת Seedance וגם בתקרת Kling: משפחה לא מזוהה מקטינה את המרווח, לא מגדילה אותו.
+ */
+export function rowFamilies(r: Pick<LedgerRow, 'kind' | 'model' | 'run_model' | 'run_face_model' | 'run_other_model'>): ModelFamily[] {
+  const f = rowFamily(r);
+  if (f !== 'other' || r.model || r.kind !== 'clip') return [f];
+  return ['seedance', 'kling'];
+}
 
 /** כמה הפריט תופס מהתקציב עכשיו */
 function amountOf(r: Pick<LedgerRow, 'status' | 'credits' | 'est_credits' | 'attempts' | 'run_status'>): number {
@@ -135,7 +176,8 @@ function ledger(ctx: Ctx, f: { projectId?: string; runId?: string }): LedgerRow[
   const where = [...(f.projectId ? ['i.project_id = ?'] : []), ...(f.runId ? ['(i.run_id = ? OR r.autopilot_run = ?)'] : [])];
   return ctx.db
     .prepare(
-      `SELECT i.*, r.status AS run_status, r.autopilot_run AS autopilot_run FROM hf_run_items i JOIN hf_runs r ON r.id = i.run_id${where.length ? ` WHERE ${where.join(' AND ')}` : ''}`,
+      `SELECT i.*, r.status AS run_status, r.autopilot_run AS autopilot_run, r.model AS run_model, r.face_model AS run_face_model, r.other_model AS run_other_model
+       FROM hf_run_items i JOIN hf_runs r ON r.id = i.run_id${where.length ? ` WHERE ${where.join(' AND ')}` : ''}`,
     )
     .all(...(f.projectId ? [f.projectId] : []), ...(f.runId ? [f.runId, f.runId] : [])) as unknown as LedgerRow[];
 }
@@ -155,9 +197,17 @@ export function spentCredits(ctx: Ctx, f: { projectId?: string; runId?: string; 
   );
 }
 
+/** קרדיטים שיצאו או שמורים בפרויקט לכל משפחת מודלים (אותו חשבון כמו התקרה הכוללת) */
+export function spentByFamily(ctx: Ctx, projectId: string): Record<ModelFamily, number> {
+  const out: Record<ModelFamily, number> = { seedance: 0, kling: 0, image: 0, other: 0 };
+  for (const r of ledger(ctx, { projectId })) for (const f of rowFamilies(r)) out[f] += amountOf(r);
+  for (const k of Object.keys(out) as ModelFamily[]) out[k] = round2(out[k]);
+  return out;
+}
+
 /* ---------------- מה מותר להוציא ---------------- */
 
-export type SpendBlock = 'cap' | 'daily' | 'job' | 'owner_model' | 'route';
+export type SpendBlock = 'cap' | 'daily' | 'job' | 'owner_model' | 'route' | 'family';
 
 /**
  * המדיניות שלפיה נשפטת הוצאה היא של הרצת הטייס עצמה. אין הרצה, היא לא פעילה, או שהמדיניות פגומה —
@@ -177,6 +227,8 @@ export function livePolicy(ctx: Ctx, projectId: string, runId?: string | null): 
 export interface SpendItem {
   est: number;
   model?: string;
+  /** frame = תמונה (תמיד משפחת התמונה), clip = קליפ */
+  kind?: 'frame' | 'clip';
   /** כמה מזה כבר נספר ביומן (פריט שאולי כבר נוצר ועובר להרצה החדשה) */
   reserved?: number;
 }
@@ -189,8 +241,8 @@ export function guardSpend(ctx: Ctx, projectId: string, input: { items: SpendIte
   const known = input.items.every((i) => Number.isFinite(i.est) && i.est >= 0);
   const est = known ? round2(sum(input.items.map((i) => i.est))) : 0;
   const extra = known ? round2(sum(input.items.map((i) => Math.max(0, i.est - (i.reserved ?? 0))))) : 0;
-  const refuse = (code: SpendBlock, message: string, o: { est?: number; spent?: number; cap?: number } = {}): never => {
-    throw new GateError(message, 409, { code, est: o.est ?? est, spent: o.spent ?? spent, cap: o.cap ?? policy.capCredits });
+  const refuse = (code: SpendBlock, message: string, o: { est?: number; spent?: number; cap?: number; family?: CappedFamily } = {}): never => {
+    throw new GateError(message, 409, { code, est: o.est ?? est, spent: o.spent ?? spent, cap: o.cap ?? policy.capCredits, ...(o.family ? { family: o.family } : {}) });
   };
   // שוטי פנים מונפשים ב-1080p בקרדיטים גם כשההפקה על אנלימיטד (כמו בלחיצה ידנית), עדיין רק בתוך התקרה
   if (!live || (policy.route !== 'credits' && !input.faces)) refuse('route', `${input.what}: ההפקה הזאת לא במסלול קרדיטים, אז לא מוציאים`);
@@ -199,6 +251,27 @@ export function guardSpend(ctx: Ctx, projectId: string, input: { items: SpendIte
   if (!known) refuse('job', `${input.what}: לא ידוע כמה זה יעלה, אז לא מוציאים`, { cap: policy.maxJobCredits });
   const job = Math.max(0, ...input.items.map((i) => i.est));
   if (job > policy.maxJobCredits) refuse('job', `${input.what}: ג'וב אחד עולה ${hfCostLabel(job)}, מעל הגבול של ${policy.maxJobCredits} לג'וב`, { est: job, cap: policy.maxJobCredits });
+  // תקרה לכל משפחת מודלים (Seedance, Kling, תמונה): אותו חשבון נטו כמו התקרה הכוללת, רק לשורות של המשפחה
+  const extraBy = new Map<CappedFamily, number>();
+  for (const i of input.items) {
+    const f = modelFamily(i.model ?? '', i.kind);
+    if (isCappedFamily(f)) extraBy.set(f, round2((extraBy.get(f) ?? 0) + Math.max(0, i.est - (i.reserved ?? 0))));
+  }
+  if (extraBy.size) {
+    const famSpent = spentByFamily(ctx, projectId);
+    for (const f of CAPPED_FAMILIES) {
+      const add = extraBy.get(f);
+      if (add === undefined) continue;
+      const cap = policy.modelCaps[f];
+      if (round2(famSpent[f] + add) > cap)
+        refuse('family', `${input.what}: ${MODEL_FAMILY_LABELS[f]} יעלה ${hfCostLabel(add)}. על ${MODEL_FAMILY_LABELS[f]} יצאו או שמורים ${hfCostLabel(famSpent[f])} מתוך תקרה של ${hfCostLabel(cap)}`, {
+          est: add,
+          spent: famSpent[f],
+          cap,
+          family: f,
+        });
+    }
+  }
   if (round2(spent + extra) > policy.capCredits)
     refuse('cap', `${input.what}: יעלה ${hfCostLabel(extra)}. יצאו או שמורים ${round2(spent)} מתוך תקרה של ${policy.capCredits}`);
   if (policy.dailyCredits > 0) {
@@ -239,7 +312,10 @@ export function runLimits(ctx: Ctx, run: Pick<RunRow, 'id' | 'project_id' | 'sta
   const left = policy.capCredits - sum(taken.map(amountOf));
   const today = israelDay(ctx.now());
   const leftToday = policy.dailyCredits > 0 ? policy.dailyCredits - sum(taken.filter((r) => dayOf(ctx, r) === today).map(amountOf)) : Infinity;
-  return { ...limits, capLeft: Math.max(0, round2(Math.min(left, leftToday))) };
+  // תקרת המשפחה של כל מודל שעוד מחכה בהרצה הזו (הרצה מעורבת: הצרה מביניהן)
+  const families = new Set(rows.filter((r) => r.run_id === run.id && (r.status === 'queued' || r.status === 'unknown')).flatMap(rowFamilies).filter(isCappedFamily));
+  const leftFamily = Math.min(Infinity, ...[...families].map((f) => policy.modelCaps[f] - sum(taken.filter((r) => rowFamilies(r).includes(f)).map(amountOf))));
+  return { ...limits, capLeft: Math.max(0, round2(Math.min(left, leftToday, leftFamily))) };
 }
 
 /* ---------------- סגירה מול ראיה ---------------- */
