@@ -256,7 +256,50 @@ function persistScriptQa(ctx: Ctx, r: QaRun): Record<string, unknown> {
   // הטקסט השתנה בזמן השיפוט: הדוח לא אומר עליו כלום
   if (!v || scriptArtifact(v.content) !== r.artifact) return { skipped: true, reason: 'הטקסט השתנה בזמן הבדיקה' };
   const rep = store(ctx, v, r.artifact, r.qa, r.notes);
+  // הדוח המלא (ציון לכל קריטריון עם ראיות) נשמר גם בגרסה, כדי שכל גרסה תציג QA קריאייטיבי כמו הטיוטה הראשונה.
+  // דוח שכבר שמור לאותו טקסט (מסבבי הכתיבה) נשאר — הוא כולל את מספר הסבבים
+  if (validQa(r.qa) && !validQa(storedQa(ctx, v, r.artifact))) {
+    ctx.db.prepare("UPDATE script_versions SET content = json_set(content, '$.qa', json(?)) WHERE id = ?").run(json({ ...r.qa, rounds: 1, needsOwner: false, artifact: r.artifact }), v.id);
+  }
   return { scriptVersionId: v.id, verdict: rep.verdict, score: rep.score, reportId: rep.id };
+}
+
+export interface ScriptQaStatus {
+  /** done = יש דוח מלא בגרסה; running = ChatGPT בודק; failed = הבדיקה האחרונה נכשלה; none = לא נבדקה */
+  state: 'done' | 'running' | 'failed' | 'none';
+  jobId: string | null;
+  error: string | null;
+}
+
+/** מצב ה-QA הקריאייטיבי של גרסה, לתצוגה. בלי לכתוב כלום */
+export function scriptQaStatus(ctx: Ctx, scriptVersionId: string): ScriptQaStatus {
+  const v = version(ctx, scriptVersionId);
+  const artifact = scriptArtifact(v.content);
+  if (validQa(storedQa(ctx, v, artifact))) return { state: 'done', jobId: null, error: null };
+  const prefix = `script.qa:${v.id}:${artifact}:`;
+  const last = ctx.db
+    .prepare("SELECT id, status, last_error FROM jobs WHERE project_id = ? AND substr(idempotency_key, 1, ?) = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
+    .get(v.projectId, prefix.length, prefix) as { id: string; status: string; last_error: string | null } | undefined;
+  if (!last) return { state: 'none', jobId: null, error: null };
+  if (last.status === 'queued' || last.status === 'running') return { state: 'running', jobId: last.id, error: null };
+  if (last.status === 'failed' || last.status === 'cancelled') return { state: 'failed', jobId: last.id, error: last.last_error };
+  return { state: 'none', jobId: last.id, error: null };
+}
+
+/** מבקש QA קריאייטיבי לגרסה (אידמפוטנטי: בדיקה שרצה או שכבר נשמרה לא נפתחת שוב) ומחזיר את המצב */
+export function ensureScriptQa(ctx: Ctx, scriptVersionId: string, opts: { force?: boolean } = {}): ScriptQaStatus {
+  const v = version(ctx, scriptVersionId);
+  if (v.source === 'demo' || !v.content.scenes.some((s) => s.narration.trim() || s.onScreenText.trim())) return scriptQaStatus(ctx, v.id);
+  const now = scriptQaStatus(ctx, v.id);
+  if (now.state === 'done' || now.state === 'running') return now;
+  // לא דרך requestScriptQa: שם דוח איכות קיים (בלי ציון לכל קריטריון) מספיק, וכאן צריך את הניתוח המלא
+  const artifact = scriptArtifact(v.content);
+  const prefix = `script.qa:${v.id}:${artifact}:${judgePromptHash()}::`;
+  const past = ctx.db.prepare('SELECT finished_at FROM jobs WHERE project_id = ? AND substr(idempotency_key, 1, ?) = ? ORDER BY created_at DESC').all(v.projectId, prefix.length, prefix) as Array<{ finished_at: string | null }>;
+  const last = past[0]?.finished_at ? new Date(past[0].finished_at).getTime() : 0;
+  if (past.length >= MAX_JUDGE + (opts.force ? 4 : 0) || (!opts.force && ctx.now().getTime() - last < RETRY_GAP_MS)) return now;
+  enqueueJob(ctx, { projectId: v.projectId, type: QA_JOB(), payload: { scriptVersionId: v.id, artifact }, idempotencyKey: `${prefix}${past.length}`, actor: ctx.config.ownerName });
+  return scriptQaStatus(ctx, v.id);
 }
 
 export const scriptQaHandler: JobHandler<QaRun> = { run: runScriptQa, persist: (ctx, _job, r) => persistScriptQa(ctx, r) };

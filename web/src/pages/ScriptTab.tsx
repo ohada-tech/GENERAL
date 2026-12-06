@@ -1,4 +1,4 @@
-import { QaPanel } from '../components/QaPanel';
+import { VersionQa } from '../components/QaPanel';
 import {
   nextScriptNumbers,
   scriptChangeSize,
@@ -226,7 +226,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
               onChanged={refresh}
             />
             {fromClient && <ClientFeedbackChanges imp={fromClient} base={versions.find((v) => v.id === fromClient.baseVersionId)} result={selected} />}
-            {selected.content.qa && <QaPanel qa={selected.content.qa} />}
+            <VersionQa version={selected} onDone={reload} />
             <ImproveBar projectId={project.id} version={selected} isLatest={selected.id === latest?.id} running={running} onDone={refresh} />
             {selected.id === latest?.id && (
               <ApprovalPanel version={selected} approvals={data!.approvals} running={running} onDone={refresh} clientName={project.clientName} />

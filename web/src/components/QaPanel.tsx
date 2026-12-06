@@ -2,11 +2,12 @@
  * דוח ה-QA הקריאייטיבי של גרסת תסריט (ChatGPT): ציון מתוך 100 עם ראיות, מה זוהה, בדיקות קוד ולאן חזרנו.
  * תסריט שלא עבר מסומן בבירור — הוא לא מוצג כאילו אושר.
  */
-import { QA_DETECTORS, QA_PASS_EACH, QA_PASS_TOTAL, QA_RUBRIC, QA_STAGES, type QaCriterion, type QaDetector, type QaReport } from '@apos/shared';
+import { QA_DETECTORS, QA_PASS_EACH, QA_PASS_TOTAL, QA_RUBRIC, QA_STAGES, type QaCriterion, type QaDetector, type QaReport, type ScriptVersion } from '@apos/shared';
 import { Icon } from './Icon';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { api, isCloud } from '../lib/api';
 
-export function QaPanel({ qa }: { qa: QaReport }) {
+export function QaPanel({ qa, standalone }: { qa: QaReport; standalone?: boolean }) {
   const [open, setOpen] = useState(!qa.passed);
   const found = (Object.keys(QA_DETECTORS) as QaDetector[]).filter((k) => qa.detectors[k]?.found);
   return (
@@ -16,7 +17,7 @@ export function QaPanel({ qa }: { qa: QaReport }) {
           <Icon n={qa.passed ? 'checkCircle' : 'block'} /> QA קריאייטיבי: {qa.total}/100
         </strong>
         <span className="small muted">
-          {qa.passed ? `עבר (רף ${QA_PASS_TOTAL})` : `לא עבר — ${QA_STAGES[qa.failStage as keyof typeof QA_STAGES] ?? qa.failStage}`} · {qa.rounds} סבבים · {qa.judge} {open ? '▴' : '▾'}
+          {qa.passed ? `עבר (רף ${QA_PASS_TOTAL})` : `לא עבר — ${QA_STAGES[qa.failStage as keyof typeof QA_STAGES] ?? qa.failStage}`} · {standalone && qa.rounds <= 1 ? 'בדיקה של הגרסה' : `${qa.rounds} סבבים`} · {qa.judge} {open ? '▴' : '▾'}
         </span>
       </button>
       {qa.needsOwner && <div className="notice warn small">עברו {qa.rounds} סבבים והתסריט עדיין לא עומד ברף. זו לא גרסה מאושרת — צריך החלטה שלך: כיוון אחר, כתיבה מחדש עם הנחיה, או לעבוד ממנה.</div>}
@@ -67,5 +68,95 @@ function List({ title, items }: { title: string; items: string[] }) {
         ))}
       </ul>
     </div>
+  );
+}
+
+interface QaStatus {
+  state: 'done' | 'running' | 'failed' | 'none';
+  jobId: string | null;
+  error: string | null;
+}
+
+/**
+ * QA קריאייטיבי לכל גרסה: גרסה שלא נבדקה (שיפור, תיקון, הוספה ידנית) נשלחת אוטומטית לבדיקה של ChatGPT,
+ * והדוח המלא מוצג כמו בטיוטה הראשונה. הבדיקה לא משנה את התסריט.
+ */
+export function VersionQa({ version, onDone }: { version: ScriptVersion; onDone: () => void | Promise<void> }) {
+  const [st, setSt] = useState<QaStatus | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const reloaded = useRef('');
+  const qa = version.content.qa;
+
+  useEffect(() => {
+    if (isCloud()) return;
+    let off = false;
+    setSt(null);
+    setErr(null);
+    api
+      .post<QaStatus>(`/api/scripts/${version.id}/qa-request`)
+      .then((s) => !off && setSt(s))
+      .catch((e) => !off && setErr(String((e as Error).message)));
+    return () => {
+      off = true;
+    };
+  }, [version.id]);
+
+  // בזמן הבדיקה: מעקב עד שהדוח נשמר, ואז טעינה מחדש של הגרסאות
+  useEffect(() => {
+    if (st?.state !== 'running') return;
+    const t = setInterval(() => {
+      api
+        .get<QaStatus>(`/api/scripts/${version.id}/qa-status`)
+        .then(setSt)
+        .catch(() => {});
+    }, 4000);
+    return () => clearInterval(t);
+  }, [st?.state, version.id]);
+
+  useEffect(() => {
+    if (st?.state === 'done' && !qa && reloaded.current !== version.id) {
+      reloaded.current = version.id;
+      void onDone();
+    }
+  }, [st?.state, qa, version.id, onDone]);
+
+  const retry = async () => {
+    setErr(null);
+    try {
+      setSt(await api.post<QaStatus>(`/api/scripts/${version.id}/qa-request`, { force: true }));
+    } catch (e) {
+      setErr(String((e as Error).message));
+    }
+  };
+
+  if (isCloud()) return qa ? <QaPanel qa={qa} standalone /> : null;
+  // דוח שנשמר לטקסט הנוכחי (או עד שהמצב נטען)
+  if (qa && (!st || st.state === 'done')) return <QaPanel qa={qa} standalone />;
+  if (!st && !err) return null;
+  const busy = st?.state === 'running';
+  return (
+    <section className="card stack qa-panel">
+      <div className="row between gap-s">
+        <strong>
+          <Icon n={busy ? 'hourglass' : 'block'} /> QA קריאייטיבי: v{version.label}
+        </strong>
+        {!busy && (
+          <button className="btn btn-sm" onClick={retry}>
+            {st?.state === 'failed' ? 'בדוק שוב' : 'הרץ QA'}
+          </button>
+        )}
+      </div>
+      <div className="small muted">
+        {busy
+          ? 'ChatGPT מנתח את הגרסה הזו (מקוריות, הוק, סיפור, מוצר, שכנוע, קריינות וישימות). הדוח יופיע כאן כשיסתיים — התסריט לא משתנה.'
+          : st?.state === 'failed'
+            ? `הבדיקה האחרונה לא הצליחה${st.error ? `: ${st.error}` : ''}.`
+            : err
+              ? `אי אפשר לבקש בדיקה: ${err}`
+              : qa
+                ? 'הטקסט השתנה מאז הבדיקה האחרונה, והדוח הקודם כבר לא שייך אליו.'
+                : 'הגרסה הזו עוד לא נבדקה.'}
+      </div>
+    </section>
   );
 }

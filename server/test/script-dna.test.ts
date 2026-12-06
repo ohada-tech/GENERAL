@@ -12,7 +12,8 @@ import type { ScriptDraft } from '../src/providers/types.js';
 import { judgeScript } from '../src/services/creative.js';
 import { createRule } from '../src/services/dna.js';
 import { countQuality, latestQuality } from '../src/services/quality.js';
-import { calibrate, requestScriptCalibration, requestScriptQa, saveScriptQuality, scriptVerdict } from '../src/services/script-calibrate.js';
+import { calibrate, ensureScriptQa, requestScriptCalibration, requestScriptQa, saveScriptQuality, scriptQaStatus, scriptVerdict } from '../src/services/script-calibrate.js';
+import { getScript } from '../src/db/repo.js';
 import { fixCheck } from '../src/services/script-fixcheck.js';
 import { META_MIN_QA, metaGet, scriptThreshold } from '../src/services/script-gate.js';
 import * as cmd from '../src/workflow/commands.js';
@@ -338,5 +339,39 @@ describe('דוח מכויל אחרי כתיבה', () => {
     expect((ctx.db.prepare('SELECT type FROM jobs WHERE id = ?').get(jobId) as { type: string }).type).toBe('script.qa');
     await drain(ctx);
     expect(latestQuality(ctx, p.id, 'script', a)).toMatchObject({ verdict: 'pass' });
+  });
+
+  it('QA קריאייטיבי לכל גרסה: גרסה שלא נבדקה נשלחת פעם אחת, והדוח המלא נשמר בגרסה', async () => {
+    const ctx = makeCtx();
+    const p = project(ctx);
+    const calls = fake(ctx, () => answer(78));
+    const a = version(ctx, p.id, 'alpha');
+    expect(scriptQaStatus(ctx, a).state).toBe('none');
+    expect(ensureScriptQa(ctx, a).state).toBe('running');
+    // בקשה חוזרת בזמן ריצה לא פותחת בדיקה נוספת
+    expect(ensureScriptQa(ctx, a).state).toBe('running');
+    await drain(ctx);
+    expect(calls.filter((c) => c.name === 'script_qa').length).toBe(1);
+    expect(scriptQaStatus(ctx, a).state).toBe('done');
+    const qa = getScript(ctx.db, a)!.content.qa!;
+    expect(qa.total).toBe(78);
+    expect(Object.keys(qa.scores).length).toBe(Object.keys(QA_RUBRIC).length);
+    // כבר נבדקה: לא שולחים שוב
+    expect(ensureScriptQa(ctx, a).state).toBe('done');
+    await drain(ctx);
+    expect(calls.filter((c) => c.name === 'script_qa').length).toBe(1);
+  });
+
+  it('דוח מסבבי הכתיבה (עם מספר הסבבים) לא נדרס בבדיקה של הגרסה', async () => {
+    const ctx = makeCtx();
+    const p = project(ctx);
+    fake(ctx, () => answer(78));
+    const a = version(ctx, p.id, 'alpha');
+    ensureScriptQa(ctx, a);
+    await drain(ctx);
+    const row = ctx.db.prepare('SELECT content FROM script_versions WHERE id = ?').get(a) as { content: string };
+    ctx.db.prepare("UPDATE script_versions SET content = json_set(?, '$.qa.rounds', 3) WHERE id = ?").run(row.content, a);
+    expect(ensureScriptQa(ctx, a, { force: true }).state).toBe('done');
+    expect(getScript(ctx.db, a)!.content.qa!.rounds).toBe(3);
   });
 });

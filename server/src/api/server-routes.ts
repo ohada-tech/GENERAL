@@ -17,6 +17,7 @@ import { extractDocText } from '../services/doc-text.js';
 import { autofillBrief } from '../services/auto-brief.js';
 import { previewScript, proposeConcepts } from '../services/concepts.js';
 import { judgeScript } from '../services/creative.js';
+import { ensureScriptQa, scriptQaStatus } from '../services/script-calibrate.js';
 import { bridges, engineOf, setBridgeMode } from '../services/bridge.js';
 import { beat } from '../services/worker-beats.js';
 import { planUsage, setPlanUsage, syncUsage } from '../services/usage.js';
@@ -167,6 +168,9 @@ export function registerServerOnlyRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!v) throw new NotFoundError('גרסת תסריט');
     return judgeScript(ctx, v.projectId, v.content);
   });
+  // QA קריאייטיבי שנשמר בגרסה (כל גרסה, לא רק הטיוטה הראשונה): מצב, ובקשת בדיקה אם עוד לא נבדקה
+  app.get('/api/scripts/:vid/qa-status', async (req) => scriptQaStatus(ctx, (req.params as { vid: string }).vid));
+  app.post('/api/scripts/:vid/qa-request', async (req) => ensureScriptQa(ctx, (req.params as { vid: string }).vid, { force: ((req.body ?? {}) as { force?: boolean }).force === true }));
 
   // תסריט לבדיקה בלבד (לא נשמר) — להשוואה בין שיטות כתיבה
   app.post('/api/projects/:id/script/preview', async (req) => {
