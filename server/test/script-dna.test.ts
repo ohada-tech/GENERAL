@@ -362,6 +362,21 @@ describe('דוח מכויל אחרי כתיבה', () => {
     expect(calls.filter((c) => c.name === 'script_qa').length).toBe(1);
   });
 
+  it('שתי גרסאות: השנייה ממתינה בתור ונשלחת כשהראשונה מסתיימת', async () => {
+    const ctx = makeCtx();
+    const p = project(ctx);
+    fake(ctx, () => answer(78));
+    const a = version(ctx, p.id, 'alpha');
+    const b = version(ctx, p.id, 'beta', 'draft', [...SCENES].reverse());
+    expect(ensureScriptQa(ctx, a)).toMatchObject({ state: 'running' });
+    expect(ensureScriptQa(ctx, b)).toMatchObject({ state: 'running', waiting: true });
+    await drain(ctx);
+    expect(scriptQaStatus(ctx, a).state).toBe('done');
+    expect(ensureScriptQa(ctx, b)).toMatchObject({ state: 'running' });
+    await drain(ctx);
+    expect(scriptQaStatus(ctx, b).state).toBe('done');
+  });
+
   it('דוח מסבבי הכתיבה (עם מספר הסבבים) לא נדרס בבדיקה של הגרסה', async () => {
     const ctx = makeCtx();
     const p = project(ctx);

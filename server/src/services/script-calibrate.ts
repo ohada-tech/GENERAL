@@ -269,6 +269,8 @@ export interface ScriptQaStatus {
   state: 'done' | 'running' | 'failed' | 'none';
   jobId: string | null;
   error: string | null;
+  /** ממתינה לבדיקה של גרסה אחרת באותו פרויקט */
+  waiting?: boolean;
 }
 
 /** מצב ה-QA הקריאייטיבי של גרסה, לתצוגה. בלי לכתוב כלום */
@@ -298,7 +300,9 @@ export function ensureScriptQa(ctx: Ctx, scriptVersionId: string, opts: { force?
   const past = ctx.db.prepare('SELECT finished_at FROM jobs WHERE project_id = ? AND substr(idempotency_key, 1, ?) = ? ORDER BY created_at DESC').all(v.projectId, prefix.length, prefix) as Array<{ finished_at: string | null }>;
   const last = past[0]?.finished_at ? new Date(past[0].finished_at).getTime() : 0;
   if (past.length >= MAX_JUDGE + (opts.force ? 4 : 0) || (!opts.force && ctx.now().getTime() - last < RETRY_GAP_MS)) return now;
-  enqueueJob(ctx, { projectId: v.projectId, type: QA_JOB(), payload: { scriptVersionId: v.id, artifact }, idempotencyKey: `${prefix}${past.length}`, actor: ctx.config.ownerName });
+  const r = enqueueJob(ctx, { projectId: v.projectId, type: QA_JOB(), payload: { scriptVersionId: v.id, artifact }, idempotencyKey: `${prefix}${past.length}`, actor: ctx.config.ownerName });
+  // בדיקה אחת לפרויקט בכל פעם: הגרסה הזו ממתינה בתור, ובקשה חוזרת תשלח אותה כשהקודמת תסתיים
+  if (!r.created && r.reason === 'already_active') return { state: 'running', jobId: r.job.id, error: null, waiting: true };
   return scriptQaStatus(ctx, v.id);
 }
 

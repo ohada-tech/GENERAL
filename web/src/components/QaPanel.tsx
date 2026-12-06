@@ -75,6 +75,7 @@ interface QaStatus {
   state: 'done' | 'running' | 'failed' | 'none';
   jobId: string | null;
   error: string | null;
+  waiting?: boolean;
 }
 
 /**
@@ -101,17 +102,15 @@ export function VersionQa({ version, onDone }: { version: ScriptVersion; onDone:
     };
   }, [version.id]);
 
-  // בזמן הבדיקה: מעקב עד שהדוח נשמר, ואז טעינה מחדש של הגרסאות
+  // בזמן הבדיקה: מעקב עד שהדוח נשמר, ואז טעינה מחדש של הגרסאות.
+  // גרסה שממתינה לבדיקה של גרסה אחרת נשלחת מחדש (אידמפוטנטי) עד שהיא נכנסת לתור
   useEffect(() => {
     if (st?.state !== 'running') return;
     const t = setInterval(() => {
-      api
-        .get<QaStatus>(`/api/scripts/${version.id}/qa-status`)
-        .then(setSt)
-        .catch(() => {});
+      (st.waiting ? api.post<QaStatus>(`/api/scripts/${version.id}/qa-request`) : api.get<QaStatus>(`/api/scripts/${version.id}/qa-status`)).then(setSt).catch(() => {});
     }, 4000);
     return () => clearInterval(t);
-  }, [st?.state, version.id]);
+  }, [st?.state, st?.waiting, version.id]);
 
   useEffect(() => {
     if (st?.state === 'done' && !qa && reloaded.current !== version.id) {
@@ -147,7 +146,9 @@ export function VersionQa({ version, onDone }: { version: ScriptVersion; onDone:
         )}
       </div>
       <div className="small muted">
-        {busy
+        {busy && st?.waiting
+          ? 'ממתין בתור — ChatGPT בודק עכשיו גרסה אחרת של התסריט, והגרסה הזו תיבדק מיד אחריה.'
+          : busy
           ? 'ChatGPT מנתח את הגרסה הזו (מקוריות, הוק, סיפור, מוצר, שכנוע, קריינות וישימות). הדוח יופיע כאן כשיסתיים — התסריט לא משתנה.'
           : st?.state === 'failed'
             ? `הבדיקה האחרונה לא הצליחה${st.error ? `: ${st.error}` : ''}.`
