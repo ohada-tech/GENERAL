@@ -2,7 +2,7 @@
  * ביצוע פעולה אחת של הטייס בפקודות האמיתיות של המערכת. נקרא בתוך הטרנזקציה של המנוע,
  * כך ששגיאה מבטלת גם את רישום הפעולה ביומן. ChatGPT הוא הכותב היחיד של תסריט: כאן לא נכתב טקסט תסריט.
  */
-import { autopilotPolicySchema, isCodeMotionShot, isGenerativeShot, isOwnerOnlyModel, type QualityIssue } from '@apos/shared';
+import { autopilotPolicySchema, isCodeMotionShot, isGenerativeShot, isOwnerOnlyModel, isShotPick, type QualityIssue, type ShotPick } from '@apos/shared';
 import { AUTOPILOT_ACTOR, GateError, autoCtx, type Ctx } from '../../context.js';
 import { replacementVideoModel } from './decide.js';
 import * as d from './deps.js';
@@ -59,13 +59,24 @@ export function ownerOnlyPatch(patch: Record<string, unknown>): boolean {
     patch.trust !== undefined ||
     patch.route === 'credits' ||
     patch.ownerOnlyModels === 'allow' ||
-    patch.clientApproval === 'skip'
+    patch.clientApproval === 'skip' ||
+    patch.realismPass === true ||
+    patch.lipsyncCredits !== undefined
   );
 }
 
 /** השלכות של תשובה שרק הבעלים (לא סשן עם הטוקן) יכול לתת */
 export function ownerOnlyEffects(effects: Action[]): boolean {
-  return effects.some((e) => e.do === 'script.client' || (e.do === 'policy.set' && ownerOnlyPatch(e.patch)) || (e.do === 'stage.approve' && e.stage === 'editing'));
+  return effects.some(
+    (e) =>
+      e.do === 'script.client' ||
+      (e.do === 'policy.set' && ownerOnlyPatch(e.patch)) ||
+      (e.do === 'stage.approve' && e.stage === 'editing') ||
+      // מעבר ריאליזם: יצירה מחדש של תמונות שכבר אושרו — רק הבעלים בוחר
+      e.do === 'realism.apply' ||
+      // תיקון סטורי בורד לשוטים שהתמונה שלהם כבר אושרה — רק הבעלים
+      (e.do === 'storyboard.fix' && !!e.approved),
+  );
 }
 const defaultImageModel = (ctx: Ctx, projectId: string) => {
   const m = d.getProject(ctx.db, projectId)?.settings.defaultImageModel ?? '';
@@ -78,8 +89,15 @@ function answerFix(ctx: Ctx, run: Run, a: Extract<Action, { do: 'answer.fix' }>,
   const answer = o.answer;
   const general = answerNote(answer);
   const perShot = (answer?.shots ?? []).filter((s) => s.note?.trim() && a.shots.some((x) => x.shotId === s.shotId));
-  if (!general && !perShot.length && a.target !== 'images' && a.target !== 'animation') throw new GateError('צריך לכתוב מה לתקן', 400);
+  if (!general && !perShot.length && a.target !== 'images' && a.target !== 'animation' && a.target !== 'lipsync') throw new GateError('צריך לכתוב מה לתקן', 400);
   if (a.target === 'storyboard') {
+    // תיקון לוח משנה שוטים ופוסל תמונות: על שוט שהתמונה שלו כבר אושרה (או בנייה מחדש של כל הלוח כשיש תמונות מאושרות) — רק הבעלים
+    if (answer?.by !== 'owner') {
+      const { latest } = d.latestMedia(ctx, pid);
+      const approved = [...latest.entries()].filter(([k, m]) => k.startsWith('frame:') && m.status === 'approved').map(([k]) => k.slice('frame:'.length));
+      const hit = perShot.length ? perShot.filter((s) => approved.includes(s.shotId)).map((s) => s.shotId) : approved;
+      if (hit.length) throw new GateError('יש תמונה מאושרת לשוט: תיקון סטורי בורד רק באישור שלך', 403, { code: 'approved_frame', shotIds: hit });
+    }
     if (perShot.length) {
       for (const s of perShot) d.requestShotFix(ctx, s.shotId, s.note.trim());
       return { shotIds: perShot.map((s) => s.shotId) };
@@ -88,7 +106,7 @@ function answerFix(ctx: Ctx, run: Run, a: Extract<Action, { do: 'answer.fix' }>,
     if (!sb) throw new GateError('אין סטורי בורד', 409);
     return enqueue(ctx, run, `answer:${o.answer?.decisionKey ?? ''}:storyboard`, 'storyboard.generate', { scriptVersionId: sb.scriptVersionId, allowInternalApproved: true, notes: general });
   }
-  if (a.target === 'images' || a.target === 'animation') {
+  if (a.target === 'images' || a.target === 'animation' || a.target === 'lipsync') {
     mustExternal(ctx, pid);
     const targets = perShot.length
       ? perShot.map((s) => ({ ...a.shots.find((x) => x.shotId === s.shotId)!, note: s.note.trim() }))
@@ -216,6 +234,13 @@ export function execute(ctx0: Ctx, run: Run, action: Action, key: string, _logId
       return { jobId: r.jobId, reportId: r.report?.id ?? null };
     }
     case 'storyboard.fix': {
+      // תיקון סטורי בורד משנה את השוט ופוסל את התמונה שכבר אושרה: הטייס לא שולח את זה לבד.
+      // מותר רק מהערות שהבעלים עצמו כתב, או מתשובה שלו ("לתקן") על השוטים האלה
+      if (!action.fromOwner && !(action.approved && o.answer?.by === 'owner')) {
+        const { latest } = d.latestMedia(ctx, pid);
+        const locked = action.items.filter((i) => latest.get(`frame:${i.shotId}`)?.status === 'approved');
+        if (locked.length) throw new GateError('יש תמונה מאושרת לשוט: תיקון סטורי בורד רק באישור שלך', 409, { code: 'approved_frame', shotIds: locked.map((i) => i.shotId) });
+      }
       const jobs = action.items.map((i) => d.requestShotFix(ctx, i.shotId, i.note).jobId);
       // ההערות נשמרות ביומן: הערה שהטייס עצמו כתב היא לא "הערה של הבעלים" גם אם התיקון נכשל
       return { shotIds: action.items.map((i) => i.shotId), jobs, notes: action.items.map((i) => ({ shotId: i.shotId, note: i.note })) };
@@ -262,6 +287,39 @@ export function execute(ctx0: Ctx, run: Run, action: Action, key: string, _logId
       }
       return { shotIds: ids };
     }
+    case 'realism.apply': {
+      if (o.answer?.by !== 'owner') throw new GateError('את הבחירה במעבר הריאליזם עושה רק הבעלים', 403, { code: 'owner_only' });
+      // בחירה לא חוקית נזרקת (השוט נשאר עם ההמלצה), ההערה לשוט נשמרת
+      const picks = new Map((o.answer.shots ?? []).map((x) => [x.shotId, { pick: isShotPick(x.pick) ? (x.pick as ShotPick) : undefined, note: x.note?.trim() ?? '' }]));
+      const general = answerNote(o.answer);
+      const kept: string[] = [];
+      const redone: string[] = [];
+      const reanimate: string[] = [];
+      for (const it of action.items) {
+        const m = d.getMedia(ctx.db, it.mediaId);
+        if (!m || m.projectId !== pid || m.status === 'generating') continue;
+        const chosen = picks.get(it.shotId);
+        const pick: ShotPick = action.all ?? chosen?.pick ?? it.verdict;
+        if (pick === 'keep') {
+          d.setMediaRealism(ctx, it.mediaId, { decision: 'keep' });
+          kept.push(it.shotId);
+          continue;
+        }
+        mustExternal(ctx, pid);
+        d.setMediaRealism(ctx, it.mediaId, { decision: pick });
+        const extra = [chosen?.note, general].filter(Boolean).join(' · ');
+        const head = pick === 'upgrade' ? 'שדרוג ריאליזם (עריכה של התמונה הזו, אותה קומפוזיציה)' : 'תמונה חדשה לשוט (ריאליזם)';
+        d.regenerateItem(ctx, it.mediaId, `${head}: ${it.proposal}${extra ? ` · ${extra}` : ''}`.slice(0, 2000), AUTOPILOT_ACTOR);
+        // ההנפשה (וקליפ הליפסינק) נוצרו מהתמונה הישנה: נפסלים, ושלב ההנפשה ייצר אותם מחדש מהתמונה החדשה
+        const motion = d.invalidateShotMotion(ctx, pid, it.shotId, 'התמונה הוחלפה במעבר ריאליזם: ההנפשה תיווצר מחדש מהתמונה החדשה', AUTOPILOT_ACTOR);
+        if (motion.length) reanimate.push(it.shotId);
+        redone.push(it.shotId);
+      }
+      // realismShots ולא shotIds: בחירה של הבעלים לא נספרת בניסיונות התיקון של השוט
+      return { realismShots: redone, kept, ...(reanimate.length ? { reanimate } : {}) };
+    }
+    case 'lipsync.segments':
+      return enqueue(ctx, run, key, 'vo.segment', { voMediaId: action.voMediaId, shotIds: action.shotIds });
     case 'media.accept':
       for (const id of action.mediaIds) {
         if (owner) d.setMediaQa(ctx, id, { verdict: 'pass', note: 'accepted by owner' });

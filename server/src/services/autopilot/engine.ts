@@ -13,6 +13,9 @@ import {
   autopilotPolicySchema,
   hfCostLabel,
   isCappedFamily,
+  isLockedQuestion,
+  isShotPick,
+  policyLoosened,
   type AutopilotPolicy,
   type AutopilotQuestion,
   type AutopilotStep,
@@ -251,15 +254,17 @@ export interface AnswerArgs {
   chosen: string;
   note?: string;
   chips?: string[];
-  shots?: Array<{ shotId: string; note: string }>;
+  shots?: Array<{ shotId: string; note: string; pick?: string }>;
   by: Actor;
   ownerConfirmed?: boolean;
 }
 
 /** מפתח היומן של השלכה: תיקון שוטים נספר כסבב תיקון של השלב (decide סופר אותם לפי השוטים) */
 function effectKey(e: Action, base: string, i: number) {
-  if (e.do === 'answer.fix' && (e.target === 'images' || e.target === 'animation')) return `${e.target}.redo:ans:${base}:${i}`;
+  if (e.do === 'answer.fix' && (e.target === 'images' || e.target === 'animation' || e.target === 'lipsync')) return `${e.target}.redo:ans:${base}:${i}`;
   if (e.do === 'answer.fix' && e.target === 'final') return `final.fix:ans:${base}:${i}`;
+  // בחירה במעבר הריאליזם: נרשמת כסבב תיקון של התמונות (בלי shotIds, כך שלא נספרת בניסיונות של השוט)
+  if (e.do === 'realism.apply') return `images.redo:ans:${base}:${i}`;
   return `ans:${base}:${i}`;
 }
 
@@ -315,14 +320,16 @@ export function answerQuestion(ctx: Ctx, projectId: string, input: AnswerArgs) {
   const q = run.question;
   if (!q || q.key !== input.key) throw new GateError('השאלה הזאת כבר לא פתוחה', 409);
   if (!q.options.some((o) => o.id === input.chosen)) throw new GateError('אפשרות לא מוכרת', 400);
-  const locked = q.type === 'payment' || (q.stop !== null && PROTECTED_STOPS.includes(q.stop));
-  // כסף, התחנות המוגנות, אישור לקוח, מודל שרק הבעלים מריץ: רק הבעלים מהממשק. לטוקן של המפעיל יש כל משימה של הסוכן,
+  const locked = isLockedQuestion(q);
+  // כסף, התחנות המוגנות, הפיילוט של הליפסינק, אישור לקוח, מודל שרק הבעלים מריץ: רק הבעלים מהממשק. לטוקן של המפעיל יש כל משימה של הסוכן,
   // ולכן "ownerConfirmed" שהוא שולח על עצמו לא מוכיח כלום
   if (input.by === 'operator' && (locked || ownerOnlyEffects(run.state.effects?.[input.chosen] ?? [])))
     throw new GateError('על ההחלטה הזאת עונה רק הבעלים, מהמסך של הטייס', 403, { code: 'owner_only' });
   if (locked && input.ownerConfirmed !== true) throw new GateError('בהחלטה הזאת צריך אישור מפורש של הבעלים', 403, { code: 'owner_confirm' });
   const shots = Array.isArray(input.shots)
-    ? input.shots.filter((s) => s && typeof s.shotId === 'string').map((s) => ({ shotId: s.shotId, note: String(s.note ?? '').slice(0, 1200) }))
+    ? input.shots
+        .filter((s) => s && typeof s.shotId === 'string')
+        .map((s) => ({ shotId: s.shotId, note: String(s.note ?? '').slice(0, 1200), ...(isShotPick(s.pick) ? { pick: s.pick } : {}) }))
     : [];
   applyAnswer(ctx, run, {
     chosen: input.chosen,
@@ -569,7 +576,7 @@ export interface StartInput {
   by: Actor;
 }
 
-export const OPERATOR_LOCKED = ['capCredits', 'dailyCredits', 'maxJobCredits', 'modelCaps', 'ownerOnlyModels', 'trust', 'route', 'clientApproval'] as const;
+export const OPERATOR_LOCKED = ['capCredits', 'dailyCredits', 'maxJobCredits', 'modelCaps', 'ownerOnlyModels', 'trust', 'route', 'clientApproval', 'realismPass', 'lipsyncCredits'] as const;
 
 export function startRun(ctx: Ctx, projectId: string, input: StartInput) {
   const p = d.getProject(ctx.db, projectId);
@@ -587,7 +594,10 @@ export function startRun(ctx: Ctx, projectId: string, input: StartInput) {
   const policy: AutopilotPolicy = autopilotPolicySchema.parse({ ...base, ...patch.data });
   if (input.by === 'operator') {
     // סשן עם הטוקן מפעיל רק לפי מה שהבעלים קבע בשאלות המקדימות: לא כסף, לא רמת אמון, לא מסלול, לא מודל של הבעלים, לא ויתור על הלקוח
-    const changed = OPERATOR_LOCKED.filter((k) => k in patch.data && JSON.stringify(patch.data[k]) !== JSON.stringify(base[k]));
+    // וגם כל הרחבה שהבעלים בלבד מאשר (policyLoosened), כדי ששדה חדש של הבעלים לא ייפתח לסשן בטעות
+    const changed = [
+      ...new Set([...OPERATOR_LOCKED.filter((k) => k in patch.data && JSON.stringify(patch.data[k]) !== JSON.stringify(base[k])), ...policyLoosened(base, policy)]),
+    ];
     if (changed.length) throw new GateError(`את ההגדרות האלה קובע רק הבעלים: ${changed.join(', ')}`, 403, { code: 'owner_only', fields: changed });
     if (policy.trust === 3) throw new GateError('ברמה "עד הסוף" רק הבעלים מפעיל את הטייס', 403, { code: 'owner_only' });
     // התקרה לפי סוג נגזרת מהאפיון ומהשוטים, שסשן יכול לשנות: סשן מפעיל רק עד התקרה שהבעלים ראה בפעם האחרונה

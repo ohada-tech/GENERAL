@@ -17,6 +17,7 @@ import {
 } from '@apos/shared';
 import { autoCtx, type Ctx } from '../../context.js';
 import { stopsOff } from '../autopilot-stops.js';
+import { LIPSYNC_PRICE_MARK } from '../hf-ledger.js';
 import { keyHash } from './decide.js';
 import * as d from './deps.js';
 import { actionRows, listDecisions } from './store.js';
@@ -28,6 +29,8 @@ import type {
   EditSnap,
   FinalSnap,
   HfLite,
+  LipsyncItem,
+  LipsyncSnap,
   LookSnap,
   Run,
   ScriptCheck,
@@ -204,7 +207,9 @@ ${String(n.note ?? '').trim()}`),
     .filter((s) => s.approval === 'needs_revision' && s.revisionNote.trim() && !handled.has(s.id) && !fixing.includes(s.id) && !mine.has(`${s.id}
 ${s.revisionNote.trim()}`))
     .map((s) => ({ shotId: s.id, number: s.number, note: s.revisionNote.trim() }));
+  const approvedFrames = shots.filter((s) => latest.get(`frame:${s.id}`)?.status === 'approved').map((s) => s.id);
   return {
+    approvedFrames,
     board,
     shots,
     matchesScript,
@@ -249,7 +254,13 @@ function stageSnap(ctx: Ctx, projectId: string, stage: 'images' | 'animation'): 
   const gates = d.listGates(ctx.db, projectId);
   const gate = !!gates[stage]?.approvedAt;
   const kind = stage === 'images' ? 'frame' : 'clip';
-  const { latest } = d.latestMedia(ctx, projectId);
+  const { all, latest } = d.latestMedia(ctx, projectId);
+  // מעבר ריאליזם: שוט שבחרת לשדרג / לייצר מחדש — הטייק החדש שלו עובר QA ותחנת תמונות, לא עוד סבב ריאליזם
+  const followup = new Set(
+    stage === 'images'
+      ? all.filter((m) => m.kind === 'frame' && m.shotId && ['upgrade', 'redo'].includes(d.realismOf(m)?.decision ?? '')).map((m) => m.shotId!)
+      : [],
+  );
   const items: StageItem[] = productionShots(ctx, projectId).map((s) => {
     const m: Media | undefined = latest.get(`${kind}:${s.id}`);
     const itemKind: StageItem['kind'] = isCodeMotionShot(s) ? 'motion' : isGenerativeShot(s, kind) ? 'gen' : 'manual';
@@ -275,9 +286,57 @@ function stageSnap(ctx: Ctx, projectId: string, stage: 'images' | 'animation'): 
       qa: m?.status === 'ready' || m?.status === 'approved' ? verdict : null,
       qaNote: str(qa?.note) || m?.note || '',
       credits,
+      ...(stage === 'images' ? realismItem(m, followup.has(s.id) && !!m && !d.realismOf(m)) : {}),
     };
   });
   return { gate, items };
+}
+
+/** הריאליזם של התמונה הנוכחית. followup = הטייק נוצר מבחירה במעבר ריאליזם */
+function realismItem(m: Media | undefined, followup: boolean): Pick<StageItem, 'realism' | 'realismFollowup'> {
+  const r = m ? d.realismOf(m) : null;
+  return {
+    realism: r ? { verdict: r.verdict, severity: r.severity, issues: r.issues, proposal: r.proposal, decision: r.decision ?? null } : null,
+    realismFollowup: followup,
+  };
+}
+
+/** שוטי הליפסינק: התמונה, קטע הקריינות והטייק האחרון של כל אחד */
+function lipsyncSnap(ctx: Ctx, projectId: string): LipsyncSnap {
+  const { latest } = d.latestMedia(ctx, projectId);
+  const items: LipsyncItem[] = productionShots(ctx, projectId)
+    .filter((s) => s.lipsync)
+    .map((s) => {
+      const frame = latest.get(`frame:${s.id}`);
+      const seg = latest.get(`vo_segment:${s.id}`);
+      const m = latest.get(`lipsync:${s.id}`);
+      const qa = m ? (d.mediaParams(m).qa as { verdict?: string; note?: string } | undefined) : undefined;
+      const verdict = qa?.verdict === 'pass' || qa?.verdict === 'fail' || qa?.verdict === 'unsure' ? qa.verdict : null;
+      return {
+        shotId: s.id,
+        number: s.number,
+        face: isFaceShot(s),
+        frameOk: frame?.status === 'approved',
+        segment: seg && seg.status !== 'failed' && seg.status !== 'rejected' ? { mediaId: seg.id, status: seg.status, voTake: str(d.mediaParams(seg).voTake) } : null,
+        mediaId: m?.id ?? null,
+        status: (m?.status as LipsyncItem['status']) ?? null,
+        qa: m?.status === 'ready' || m?.status === 'approved' ? verdict : null,
+        qaNote: str(qa?.note) || m?.note || '',
+        manual: m?.provider === 'manual',
+      };
+    });
+  return { items, price: lipsyncRefusedPrice(ctx, projectId) };
+}
+
+/** ההרצה האחרונה של ליפסינק נגמרה, ופריט בה נחסם כי Intone עולה יותר ממה שאושר לשוט: המחיר הגבוה ביותר שנמדד */
+function lipsyncRefusedPrice(ctx: Ctx, projectId: string): number | null {
+  const run = ctx.db.prepare("SELECT id, status FROM hf_runs WHERE project_id = ? AND stage = 'lipsync' ORDER BY requested_at DESC, rowid DESC LIMIT 1").get(projectId) as
+    | { id: string; status: string }
+    | undefined;
+  if (!run || run.status === 'queued' || run.status === 'running') return null;
+  const rows = ctx.db.prepare("SELECT error FROM hf_run_items WHERE run_id = ? AND status != 'done'").all(run.id) as Array<{ error: string | null }>;
+  const prices = rows.map((r) => Number(LIPSYNC_PRICE_MARK.exec(r.error ?? '')?.[1])).filter((n) => Number.isFinite(n) && n > 0);
+  return prices.length ? Math.max(...prices) : null;
 }
 
 function soundSnap(ctx: Ctx, projectId: string): SoundSnap {
@@ -379,7 +438,8 @@ export function buildSnap(ctx0: Ctx, run: Run): Snap {
   const s6 = lazy(s5, 'look', () => lookSnap(ctx, pid));
   const s7 = lazy(s6, 'images', () => stageSnap(ctx, pid, 'images'));
   const s8 = lazy(s7, 'animation', () => stageSnap(ctx, pid, 'animation'));
-  const s9 = lazy(s8, 'sound', () => soundSnap(ctx, pid));
+  const s8b = lazy(s8, 'lipsync', () => lipsyncSnap(ctx, pid));
+  const s9 = lazy(s8b, 'sound', () => soundSnap(ctx, pid));
   const s10 = lazy(s9, 'edit', () => editSnap(ctx, pid));
   const s11 = lazy(s10, 'final', () => finalSnap(ctx, pid, s10.edit.final?.mediaId ?? null));
   const s12 = lazy(s11, 'tasks', () => d.listTasks(ctx, pid).map((t) => toLite(t as d.AgentTask, run.id)));

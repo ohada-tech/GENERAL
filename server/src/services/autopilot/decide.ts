@@ -27,9 +27,10 @@ import {
   type JobType,
   type ProjectSettings,
   type QualityIssue,
+  type ShotPick,
 } from '@apos/shared';
 import type { WorkerName } from '../worker-beats.js';
-import type { Action, Decision, MediaStage, QuestionDraft, Snap, StageItem, StepTrace, TaskLite } from './types.js';
+import type { Action, Decision, LipsyncItem, MediaStage, QuestionDraft, Snap, StageItem, StepTrace, TaskLite } from './types.js';
 
 /* ---------- עזרים ---------- */
 
@@ -128,7 +129,8 @@ function ask(s: Snap, step: AutopilotStep, q: AskInput, effects: Record<string, 
       link: q.link ?? `/projects/${s.project.id}`,
       timed: !locked && (q.timed ?? true) && !!q.recommended,
       critical: q.critical,
-      ...(fix?.shots.length ? { shots: fix.shots.map(({ shotId, number }) => ({ shotId, number })) } : {}),
+      ...(q.shots?.length ? { shots: q.shots } : fix?.shots.length ? { shots: fix.shots.map(({ shotId, number }) => ({ shotId, number })) } : {}),
+      ...(q.shotPicks?.length ? { shotPicks: q.shotPicks } : {}),
     },
   };
 }
@@ -640,7 +642,7 @@ function storyboard(s: Snap): StepOut {
     const prefix = `storyboard.owner:${keyHash(...b.ownerNotes.map((o) => `${o.shotId}:${o.note}`))}:`;
     const n = tries(s, prefix);
     if (n < 2 + granted(s, 'ops:storyboard.owner:'))
-      return go('storyboard', `${prefix}a${n + 1}`, `מתקן ${shots(b.ownerNotes.length)} לפי ההערות שלך`, { do: 'storyboard.fix', items: b.ownerNotes.map(({ shotId, note }) => ({ shotId, note })) }, 'fix');
+      return go('storyboard', `${prefix}a${n + 1}`, `מתקן ${shots(b.ownerNotes.length)} לפי ההערות שלך`, { do: 'storyboard.fix', items: b.ownerNotes.map(({ shotId, note }) => ({ shotId, note })), fromOwner: true }, 'fix');
     return ops(s, 'storyboard', 'storyboard.owner', 'תיקון שוטים לא הצליח', `ההערות על שוטים ${nums(b.ownerNotes)} לא טופלו אחרי שני ניסיונות.`, { link });
   }
   if (b.reopened) {
@@ -724,8 +726,47 @@ function storyboard(s: Snap): StepOut {
     const budget = s.policy.storyboardRounds + granted(s, 'storyboard:', 'more');
     if (global.length && !b.hasMedia && regens < 1)
       return go('storyboard', `storyboard.regen:${regens + 1}`, `ממצאים על הסרט כולו (${global.length}): בונה סטורי בורד מחדש לפיהם`, { do: 'storyboard.generate', versionId: b.scriptId, notes: issuesText(fails) }, 'fix');
-    const byShot = new Map<string, string[]>();
-    for (const i of fails) if (i.shotId) byShot.set(i.shotId, [...(byShot.get(i.shotId) ?? []), `${i.issue}${i.fix ? ` ← ${i.fix}` : ''}`]);
+    const all = new Map<string, string[]>();
+    for (const i of fails) if (i.shotId) all.set(i.shotId, [...(all.get(i.shotId) ?? []), `${i.issue}${i.fix ? ` ← ${i.fix}` : ''}`]);
+    // שוט שהתמונה שלו כבר אושרה: תיקון סטורי בורד יפסול אותה, ולכן הטייס לא שולח אותו לבד — שואל אותך (בלי המשך אוטומטי)
+    const locked = new Set(b.approvedFrames);
+    const held = [...all].filter(([id]) => locked.has(id));
+    const byShot = new Map([...all].filter(([id]) => !locked.has(id)));
+    if (held.length) {
+      const prefix = `storyboard:approvedfix:${keyHash(...held.map(([id, n]) => `${id}:${n.join('|')}`))}:`;
+      const kept = chose(s, prefix, 'keep');
+      if (!kept && !chose(s, prefix, 'fix')) {
+        const nOf = new Map(b.shots.map((x) => [x.id, x.number]));
+        const heldList = held.map(([id, n]) => ({ shotId: id, number: nOf.get(id) ?? 0, note: n.join('\n').slice(0, 1200) }));
+        return ask(
+          s,
+          'storyboard',
+          {
+            key: `${prefix}${answers(s, prefix).length + 1}`,
+            type: 'choice',
+            title: 'ממצא בסטורי בורד על שוט עם תמונה מאושרת',
+            text: `${heldList.map((x) => `שוט ${x.number}: ${x.note.split('\n')[0]}`).join('\n')}`.slice(0, 500),
+            options: [
+              { id: 'keep', label: 'להשאיר את השוט והתמונה', primary: true },
+              { id: 'fix', label: 'לתקן את השוט (התמונה תיווצר מחדש)' },
+              { id: 'pause', label: 'השהה את הטייס' },
+            ],
+            recommended: 'keep',
+            why: 'התמונה כבר אושרה. תיקון השוט פוסל אותה ומייצר חדשה',
+            timed: false,
+            items: heldList.map((x) => ({ label: `שוט ${x.number}`, link: page(s, 'storyboard') })),
+            link,
+          },
+          { keep: [], fix: [{ do: 'storyboard.fix', items: heldList.map(({ shotId, note }) => ({ shotId, note })), approved: true }], pause: PAUSE },
+        );
+      }
+      // כל הממצאים על שוטים שבחרת להשאיר: ממשיכים כמו אחרי בדיקה שעברה
+      if (kept && !byShot.size && !global.length) {
+        if (stopsOf(s).includes('storyboard'))
+          return gate({ title: 'הסטורי בורד מוכן', text: `${shots(b.shots.length)}. השארת את השוטים עם התמונות המאושרות כמו שהם.`, recommended: 'approve', why: 'הממצאים שנשארו על שוטים שבחרת להשאיר', timed: false, more: false });
+        return go('storyboard', `storyboard.approve:${b.board.id}:${b.artifact}`, 'הממצאים שנשארו על שוטים שבחרת להשאיר: מאשר וממשיך', { do: 'storyboard.approve' });
+      }
+    }
     if (byShot.size && rounds < budget)
       return go(
         'storyboard',
@@ -859,9 +900,12 @@ const extraTries = (s: Snap, stage: MediaStage) => granted(s, `${stage}:stuck:`)
 const redoCount = (s: Snap, stage: MediaStage, shotId: string) => s.actions.filter((a) => a.key.startsWith(`${stage}.redo:`) && list(a.data.shotIds).includes(shotId)).length;
 
 /** שאלה על כסף: לעולם לא ממשיכה לבד */
-function pay(s: Snap, stage: MediaStage, topic: string, o: { title: string; text: string; credits: number; unlimited: boolean; unlimitedLabel?: string; why: string }): Decision {
+function pay(s: Snap, stage: MediaStage | 'lipsync', topic: string, o: { title: string; text: string; credits: number; unlimited: boolean; unlimitedLabel?: string; why: string }): Decision {
   const prefix = `pay:${stage}:${topic}:`;
   const cap = Math.ceil((s.budget.spent + o.credits) * 1.1);
+  // שוטי ליפסינק מונפשים גם הם (גיבוי אם הליפסינק נכשל או מדולג), אבל בסרט קליפ הליפסינק מחליף אותם: אומרים את זה לפני התשלום
+  const lip = stage === 'animation' ? s.lipsync.items : [];
+  const lipNote = lip.length ? `\nשוטים ${nums(lip)} מסומנים לליפסינק: ההנפשה שלהם היא גיבוי, ובסרט קליפ הליפסינק (תשלום נפרד) יחליף אותה.` : '';
   return ask(
     s,
     stage,
@@ -869,7 +913,7 @@ function pay(s: Snap, stage: MediaStage, topic: string, o: { title: string; text
       key: `${prefix}${answers(s, prefix).length + 1}`,
       type: 'payment',
       title: o.title,
-      text: `${o.text}\nעלות משוערת: ${money(o.credits)}. נוצלו עד עכשיו ${money(s.budget.spent)} מתוך תקרה של ${s.budget.cap}.`,
+      text: `${o.text}\nעלות משוערת: ${money(o.credits)}. נוצלו עד עכשיו ${money(s.budget.spent)} מתוך תקרה של ${s.budget.cap}.${lipNote}`,
       options: [
         { id: 'pay', label: `לאשר עד ${money(cap)}`, primary: true },
         ...(o.unlimited ? [{ id: 'unlimited', label: o.unlimitedLabel ?? 'לנסות באנלימיטד' }] : []),
@@ -1066,12 +1110,90 @@ function dispatch(s: Snap, stage: MediaStage, missing: StageItem[], pilot: boole
 }
 const pilotOnly = (a: { data: Record<string, unknown> }) => a.data.scope === 'pilot';
 
+/* ---------- מעבר ריאליזם על תמונות שכבר אושרו ---------- */
+
+const PICK_HE: Record<ShotPick, string> = { keep: 'להשאיר', upgrade: 'לשדרג', redo: 'מחדש' };
+const REANIMATE_NOTE = 'יש לשוט הנפשה: בשדרוג או בתמונה חדשה היא תיווצר מחדש (עלות לפי המסלול)';
+
+/**
+ * מעבר ריאליזם (policy.realismPass, רק הבעלים מדליק): כל תמונה שעברה (מאושרת או מוכנה עם QA עובר) ועוד לא נבדקה —
+ * סוכן בודק אותה ב-100% מול רשימת הריאליזם וכותב keep / upgrade / redo. אחר כך שאלה אחת לבעלים, בלי המשך אוטומטי,
+ * עם בחירה לכל שוט. שוט שהוחלט עליו לא נשאל שוב, וטייק שנוצר מהבחירה עובר רק QA ותחנת התמונות.
+ * null = אין מה לעשות במעבר.
+ */
+function realismBlock(s: Snap, items: StageItem[], skip: (i: StageItem) => boolean): Decision | null {
+  if (!s.policy.realismPass) return null;
+  const cands = items.filter((i) => i.kind === 'gen' && !i.manual && !!i.mediaId && ok(i) && !i.realismFollowup && !skip(i));
+  if (!cands.length) return null;
+  const link = page(s, 'production');
+  const unchecked = cands.filter((i) => !i.realism);
+  if (unchecked.length) {
+    if (s.tasks.some((t) => t.active && t.kind === 'realism')) return wait('images', 'worker', `בודק ריאליזם ב-100% ל${shots(unchecked.length)}`, { worker: 'agent' });
+    const prefix = 'images.realism:';
+    const runs = s.actions.filter((a) => a.key.startsWith(prefix));
+    const ids = unchecked.map((i) => i.shotId);
+    if (runs.filter((a) => sameSet(list(a.data.missing), ids)).length >= 2 * (1 + granted(s, 'ops:images.realism:')))
+      return ops(s, 'images', 'images.realism', 'בדיקת הריאליזם לא הושלמה', (s.tasks.find((t) => t.kind === 'realism')?.result || `שוטים ${nums(unchecked)} נשארו בלי בדיקת ריאליזם.`).slice(0, 260), { link });
+    if (!s.workers.agent) return wait('images', 'worker', 'המחשב עם Claude לא מחובר, מחכה לו כדי לבדוק ריאליזם', { worker: 'agent' });
+    return go('images', `${prefix}${runs.length + 1}`, `מעבר ריאליזם: בודק ${shots(unchecked.length)} ב-100% מול רשימת הריאליזם`, { do: 'agent', kind: 'realism', stage: 'images', shotIds: ids, track: ids }, 'qa');
+  }
+  const open = cands.filter((i) => i.realism && !i.realism.decision);
+  if (!open.length) return null;
+  const prefix = `images:realism:${keyHash(...open.map((i) => i.mediaId))}:`;
+  // לשוט שכבר יש הנפשה: שדרוג או תמונה חדשה פוסלים אותה, והיא תיווצר מחדש מהתמונה החדשה
+  const animated = new Set(s.animation.items.filter((i) => !!i.mediaId && (i.status === 'ready' || i.status === 'approved')).map((i) => i.shotId));
+  const again = open.filter((i) => animated.has(i.shotId));
+  const line = (i: StageItem) => {
+    const r = i.realism!;
+    return `שוט ${i.number} · ${PICK_HE[r.verdict]} (${r.severity}/10)${r.issues.length ? `: ${r.issues.slice(0, 3).join(', ')}` : ''}`;
+  };
+  return ask(
+    s,
+    'images',
+    {
+      key: `${prefix}${answers(s, prefix).length + 1}`,
+      type: 'choice',
+      title: 'מעבר ריאליזם: מה לעשות בכל שוט',
+      text: `${open.map(line).join('\n')}${again.length ? `\nלשוטים ${nums(again)} כבר יש הנפשה: בשדרוג או בתמונה חדשה היא תיווצר מחדש (עלות לפי המסלול)` : ''}`.slice(0, 900),
+      options: [
+        { id: 'apply', label: 'לבצע לפי הבחירה בכל שוט', primary: true },
+        { id: 'keep', label: 'להשאיר את כולן' },
+        { id: 'pause', label: 'השהה את הטייס' },
+      ],
+      recommended: 'apply',
+      why: 'שדרוג או תמונה חדשה מחליפים תמונה שכבר אושרה, ולכן רק אתה בוחר',
+      allowNote: true,
+      timed: false,
+      shots: open.map((i) => ({
+        shotId: i.shotId,
+        number: i.number,
+        pick: i.realism!.verdict,
+        detail: `${line(i)}${i.realism!.proposal ? `\nהצעה: ${i.realism!.proposal}` : ''}${animated.has(i.shotId) ? `\n${REANIMATE_NOTE}` : ''}`.slice(0, 700),
+      })),
+      shotPicks: (['upgrade', 'redo', 'keep'] as const).map((id) => ({ id, label: PICK_HE[id] })),
+      items: open.slice(0, 12).map((i) => ({ label: `שוט ${i.number}`, link: `/api/media/${i.mediaId}/file` })),
+      link,
+    },
+    {
+      apply: [{ do: 'realism.apply', items: open.map((i) => ({ shotId: i.shotId, mediaId: i.mediaId!, number: i.number, verdict: i.realism!.verdict, proposal: i.realism!.proposal })) }],
+      keep: [{ do: 'realism.apply', items: open.map((i) => ({ shotId: i.shotId, mediaId: i.mediaId!, number: i.number, verdict: i.realism!.verdict, proposal: i.realism!.proposal })), all: 'keep' }],
+      pause: PAUSE,
+    },
+  );
+}
+
 function mediaStep(s: Snap, stage: MediaStage): StepOut {
   const st = s[stage];
   const he = STAGE_HE[stage];
   const link = page(s, 'production');
   const items = st.items;
   if (!items.length) return ops(s, stage, `${stage}.empty`, 'אין שוטים בסטורי בורד', 'הסטורי בורד המאושר ריק.', { link: page(s, 'storyboard') });
+  // מעבר ריאליזם גם על תמונות שהשלב שלהן כבר אושר
+  if (st.gate && stage === 'images') {
+    const ownerFixed = new Set(s.actions.filter((a) => a.data.ownerFix === stage).flatMap((a) => list(a.data.mediaIds)));
+    const r = realismBlock(s, items, (i) => !!i.mediaId && ownerFixed.has(i.mediaId));
+    if (r) return r;
+  }
   if (st.gate) return done(`${shots(items.length)}, מאושרות`.replace('מאושרות', stage === 'images' ? 'התמונות אושרו' : 'ההנפשות אושרו'));
 
   const selfRun = chose(s, 'animation:models:', 'self');
@@ -1238,11 +1360,15 @@ function mediaStep(s: Snap, stage: MediaStage): StepOut {
   // 6. הכל עבר
   const hash = keyHash(...items.map((i) => i.mediaId));
   if (stage === 'animation') return go('animation', `animation.approve:${hash}`, `כל ההנפשות (${items.length}) עברו בדיקה: ממשיך לסאונד`, { do: 'stage.approve', stage: 'animation' });
+  const realism = realismBlock(s, items, ownerFix);
+  if (realism) return realism;
   const take = provisionalTake(s);
-  if (!stopsOf(s).includes('images')) return go('images', `images.approve:${hash}`, `כל התמונות (${items.length}) עברו בדיקה: ממשיך להנפשה`, { do: 'stage.approve', stage: 'images' });
+  // מעבר ריאליזם דלוק: תחנת התמונות תמיד עוצרת ומחכה לך (גם כשהורדת אותה, וגם כשההמשך חינם)
+  const realismOn = s.policy.realismPass;
+  if (!realismOn && !stopsOf(s).includes('images')) return go('images', `images.approve:${hash}`, `כל התמונות (${items.length}) עברו בדיקה: ממשיך להנפשה`, { do: 'stage.approve', stage: 'images' });
   const credits = animationCost(s);
   // בלי תשובה אחרי שעה: ממשיכים להנפשה רק כשהיא לא עולה קרדיט. אם ההמשך עולה כסף — מחכים לך
-  const free = freeAhead(s);
+  const free = freeAhead(s) && !realismOn;
   const prefix = `images:${hash}:`;
   return ask(
     s,
@@ -1259,7 +1385,11 @@ function mediaStep(s: Snap, stage: MediaStage): StepOut {
         { id: 'pause', label: 'השהה את הטייס' },
       ],
       recommended: 'approve',
-      why: free ? 'כל התמונות עברו בדיקה ברזולוציה מלאה. בלי תשובה ממשיך להנפשה באנלימיטד, בלי קרדיטים' : 'כל התמונות עברו בדיקה ברזולוציה מלאה. ההנפשה עולה קרדיטים, אז מחכים לך',
+      why: free
+        ? 'כל התמונות עברו בדיקה ברזולוציה מלאה. בלי תשובה ממשיך להנפשה באנלימיטד, בלי קרדיטים'
+        : realismOn
+          ? 'כל התמונות עברו בדיקה ומעבר ריאליזם. במעבר ריאליזם התחנה מחכה לך'
+          : 'כל התמונות עברו בדיקה ברזולוציה מלאה. ההנפשה עולה קרדיטים, אז מחכים לך',
       cost: costOf(credits),
       allowNote: true,
       chips: [...REASON_CHIPS],
@@ -1305,6 +1435,276 @@ export function filmTake(s: Snap): { take: Snap['voice']['takes'][number]; byOwn
 export function animationCost(s: Snap) {
   const todo = s.animation.items.filter((i) => i.kind === 'gen' && !has(i));
   return sum(todo.filter((i) => channelOf(s, 'animation', i) === 'hf'));
+}
+
+/* ---------- 9א. ליפסינק (Intone) ---------- */
+
+/** תקרות לשוט ליפסינק שהבעלים יכול לבחור כשהמחיר לא ידוע */
+export const LIPSYNC_CEILINGS = [25, 50, 100] as const;
+
+/** טייק הקריינות שהליפסינק נחתך ממנו: המאושר, אחרת הטייק שמחכה לאישור בתחנת התמונות */
+function lipsyncTake(s: Snap) {
+  return s.voice.takes.find((t) => t.approved) ?? provisionalTake(s);
+}
+
+/**
+ * שוט שבו דמות אומרת את הקריינות למצלמה: קטע הקריינות של השוט (נחתך בשקט), ואז Intone בקרדיטים
+ * עם התמונה המאושרת. המחיר לא ידוע מראש — לא מנחשים: הבעלים קובע תקרה לשוט (שאלת תשלום בלי המשך אוטומטי).
+ * פיילוט של שוט אחד, בדיקה (שפתיים, צורת פה, זהות, בלי סחיפת פנים), עצירה אצל הבעלים, ורק אז השאר.
+ */
+function lipsync(s: Snap): StepOut {
+  const items = s.lipsync.items;
+  if (!items.length) return skipped('אין שוטי ליפסינק');
+  if (chose(s, 'ops:lipsync.', 'skip') || chose(s, 'lipsync:pilot:', 'skip') || chose(s, 'pay:lipsync:price:', 'skip') || chose(s, 'pay:lipsync:real:', 'skip')) return skipped('ממשיכים בלי ליפסינק');
+  const link = page(s, 'production');
+  if (!s.voice.needed) return skipped('אין קריינות לליפסינק');
+  const take = lipsyncTake(s);
+  if (!take) return wait('lipsync', 'owner', 'אין עדיין טייק קריינות לסרטון, הליפסינק מחכה לו');
+  const noFrame = items.filter((i) => !i.frameOk);
+  if (noFrame.length) return wait('lipsync', 'owner', `שוטי ליפסינק ${nums(noFrame)}: אין תמונה מאושרת`);
+
+  // 1. קטע קריינות לכל שוט, מהטייק שבסרטון
+  const stale = items.filter((i) => !i.segment || i.segment.voTake !== take.mediaId || i.segment.status !== 'ready');
+  const busyHf = s.hf.find((r) => r.active && r.stage === 'lipsync');
+  if (stale.length) {
+    // ליפסינק שרץ עכשיו נוצר מהקטע הקודם: מחכים שייגמר, ואז החיתוך החדש פוסל אותו
+    if (busyHf) return wait('lipsync', 'worker', `ליפסינק בקרדיטים: ${busyHf.done}/${busyHf.total}`, { worker: 'hf' });
+    const job = activeJob(s, 'vo.segment');
+    if (job) return waitJob('lipsync', job, `חותך קטעי קריינות ל${shots(stale.length)}`);
+    const prefix = `lipsync.seg:${take.mediaId}:`;
+    const n = tries(s, prefix);
+    if (n >= 2 + 2 * granted(s, 'ops:lipsync.seg:'))
+      return ops(s, 'lipsync', 'lipsync.seg', 'חיתוך קטעי הקריינות לליפסינק נכשל', (lastFailed(s, 'vo.segment')?.lastError || `שוטים ${nums(stale)} בלי קטע קריינות נקי.`).slice(0, 260), {
+        options: [{ id: 'skip', label: 'להמשיך בלי ליפסינק' }],
+        effects: { skip: [] },
+        link,
+      });
+    return go('lipsync', `${prefix}a${n + 1}`, `חותך את קטע הקריינות של ${shots(stale.length)} (רק בשקט)`, { do: 'lipsync.segments', voMediaId: take.mediaId, shotIds: stale.map((i) => i.shotId) });
+  }
+
+  const has2 = (i: LipsyncItem) => i.status === 'ready' || i.status === 'approved';
+  const ok2 = (i: LipsyncItem) => i.status === 'approved' || (i.status === 'ready' && i.qa === 'pass');
+  const busyQa = s.tasks.find((t) => t.active && t.kind === 'qa' && t.stage === 'lipsync');
+  const missing = items.filter((i) => !has2(i) && i.status !== 'generating');
+  const bad = items.filter((i) => i.status === 'ready' && i.qa === 'fail');
+  const unjudged = items.filter((i) => i.status === 'ready' && !i.qa);
+  const unsure = items.filter((i) => i.status === 'ready' && i.qa === 'unsure');
+  const redoCount2 = (shotId: string) => s.actions.filter((a) => a.key.startsWith('lipsync.redo:') && list(a.data.shotIds).includes(shotId)).length;
+  const limit = s.policy.shotRetries + granted(s, 'lipsync:stuck:') * s.policy.shotRetries;
+
+  // 2. נפסלו בבדיקה: טייק חדש עם הממצא (בתוך מספר הניסיונות)
+  const redo = bad.filter((i) => !i.manual && redoCount2(i.shotId) < limit);
+  const spent = bad.filter((i) => !redo.includes(i));
+  if (redo.length && !busyHf && !busyQa)
+    return go('lipsync', `lipsync.redo:r${tries(s, 'lipsync.redo:') + 1}`, `ליפסינק נפסל בבדיקה בשוטים ${nums(redo)}: טייק חדש עם הממצא`, { do: 'media.redo', items: redo.map((i) => ({ mediaId: i.mediaId!, shotId: i.shotId, note: i.qaNote })) }, 'fix');
+
+  // 3. מה שחסר: פיילוט של שוט אחד, עצירה אצלך, ואז השאר
+  const proven = items.some(ok2);
+  const pilotNeeded = !proven && items.length > 1;
+  // פיילוט שעוד בדרך (נוצר או מחכה לבדיקה): לא מתחילים שוט נוסף
+  const pilotPending = pilotNeeded && items.some((i) => i.status === 'ready' || i.status === 'generating');
+  const pilotItem = items.find(ok2);
+  const pilotOk = !pilotNeeded && (items.length <= 1 || chose(s, 'lipsync:pilot:', 'continue'));
+  if (missing.length && !spent.length && !busyHf && !pilotPending && (pilotNeeded || pilotOk)) {
+    const target = pilotNeeded ? missing.slice(0, 1) : missing;
+    const per = s.policy.lipsyncCredits;
+    // המחיר לא ידוע: הבעלים קובע תקרה לשוט, בלי המשך אוטומטי
+    if (per <= 0) {
+      const prefix = 'pay:lipsync:price:';
+      return ask(
+        s,
+        'lipsync',
+        {
+          key: `${prefix}${answers(s, prefix).length + 1}`,
+          type: 'payment',
+          title: 'ליפסינק: כמה מותר לשוט',
+          text: `${shots(items.length)} לליפסינק ב-Higgsfield Intone (${nums(items)}). המחיר לא ידוע מראש: לפני כל שוט נבדק המחיר בהיגספילד, ושוט שעולה יותר ממה שתאשר לא נוצר.`,
+          options: [...LIPSYNC_CEILINGS.map((c, k) => ({ id: `c${c}`, label: `עד ${money(c)} לשוט`, primary: k === 1 })), { id: 'skip', label: 'בלי ליפסינק' }, { id: 'pause', label: 'השהה את הטייס' }],
+          recommended: `c${LIPSYNC_CEILINGS[1]}`,
+          why: 'בלי מחיר ידוע לא מוציאים קרדיט בלי אישור שלך',
+          timed: false,
+          link,
+        },
+        {
+          ...Object.fromEntries(LIPSYNC_CEILINGS.map((c) => [`c${c}`, [{ do: 'policy.set', patch: { lipsyncCredits: c } } as Action]])),
+          skip: [],
+          pause: PAUSE,
+        },
+      );
+    }
+    // ההרצה האחרונה נחסמה כי Intone עולה יותר ממה שאושר לשוט: המחיר האמיתי ידוע עכשיו — שואלים עליו, לא מנסים שוב באותה תקרה
+    const real = s.lipsync.price ?? 0;
+    if (real > per + 0.01) {
+      const prefix = 'pay:lipsync:real:';
+      const up = Math.ceil(real);
+      return ask(
+        s,
+        'lipsync',
+        {
+          key: `${prefix}${up}:${answers(s, `${prefix}${up}:`).length + 1}`,
+          type: 'payment',
+          title: 'ליפסינק עולה יותר ממה שאישרת לשוט',
+          text: `Intone עולה ${money(real)} לשוט, ואישרת עד ${money(per)}. שוט שעולה יותר ממה שאישרת לא נוצר. נשארו ${shots(target.length)} (${nums(target)}).`,
+          options: [
+            { id: 'raise', label: `לאשר עד ${money(up)} לשוט`, primary: true },
+            { id: 'skip', label: 'בלי ליפסינק' },
+            { id: 'pause', label: 'השהה את הטייס' },
+          ],
+          recommended: 'raise',
+          why: 'המחיר האמיתי גבוה מהתקרה לשוט, ובלי אישור שלך לא מוציאים יותר',
+          cost: costOf(up * target.length),
+          timed: false,
+          link,
+        },
+        { raise: [{ do: 'policy.set', patch: { lipsyncCredits: up } }], skip: [], pause: PAUSE },
+      );
+    }
+    if (per > s.policy.maxJobCredits) {
+      const prefix = 'pay:lipsync:job:';
+      return ask(
+        s,
+        'lipsync',
+        {
+          key: `${prefix}${answers(s, prefix).length + 1}`,
+          type: 'payment',
+          title: 'שוט ליפסינק מעל התקרה לשוט בודד',
+          text: `אישרת עד ${money(per)} לשוט ליפסינק. התקרה לשוט בודד היא ${s.policy.maxJobCredits}.`,
+          options: [
+            { id: 'pay', label: `לאשר שוטים עד ${money(Math.ceil(per))}`, primary: true },
+            { id: 'pause', label: 'השהה את הטייס' },
+          ],
+          recommended: 'pay',
+          why: 'מעל התקרה לשוט בודד תמיד שואלים',
+          cost: costOf(per),
+          timed: false,
+          link,
+        },
+        { pay: [{ do: 'policy.set', patch: { maxJobCredits: Math.ceil(per) } }], pause: PAUSE },
+      );
+    }
+    const est = Math.round(per * target.length * 100) / 100;
+    if (est > s.budget.left + 1e-6)
+      return pay(s, 'lipsync', 'cap', {
+        title: s.budget.cap > 0 ? 'התקרה לא מספיקה לליפסינק' : 'נדרש אישור לקרדיטים לליפסינק',
+        text: `ליפסינק: ${shots(target.length)} (${nums(target)}), עד ${money(per)} לשוט.`,
+        credits: est,
+        unlimited: false,
+        why: 'בלי תקרה מספיקה אני לא מוציא קרדיטים',
+      });
+    if (s.budget.daily > 0 && s.budget.today + est > s.budget.daily + 1e-6) return wait('lipsync', 'owner', `התקציב היומי (${s.budget.daily} קרדיטים) נוצל. ממשיך מחר`, { retrySec: 1800 });
+    const runs = s.actions.filter((a) => a.key.startsWith('lipsync.run:'));
+    const ids = target.map((i) => i.shotId);
+    const lastTwo = runs.slice(-2);
+    if (lastTwo.length === 2 && lastTwo.every((a) => sameSet(list(a.data.missing), ids)) && runs.length >= 2 * (1 + granted(s, 'ops:lipsync.run:')))
+      return ops(s, 'lipsync', 'lipsync.run', 'ליפסינק: ההרצה לא ייצרה תוצרים', (s.hf.find((r) => r.stage === 'lipsync')?.error || `שתי הרצות הסתיימו ועוד חסרים שוטים ${nums(target)}.`).slice(0, 260), {
+        options: [{ id: 'skip', label: 'להמשיך בלי ליפסינק' }],
+        effects: { skip: [] },
+        link,
+      });
+    if (!s.workers.hf) return wait('lipsync', 'worker', 'העובד של היגספילד במחשב לא מחובר, מחכה לו', { worker: 'hf' });
+    return go('lipsync', `lipsync.run:${runs.length + 1}`, `ליפסינק ב-Intone: ${pilotNeeded ? 'פיילוט, שוט אחד' : shots(target.length)} (עד ${money(est)})`, {
+      do: 'hf',
+      stage: 'lipsync',
+      scope: pilotNeeded ? 'pilot' : 'all',
+      shotIds: ids,
+      track: ids,
+    });
+  }
+  if (busyHf || busyQa) return wait('lipsync', 'worker', busyQa ? 'בודק את הליפסינק: שפתיים, צורת פה, זהות' : `ליפסינק בקרדיטים: ${busyHf!.done}/${busyHf!.total}`, { worker: busyQa ? 'agent' : 'hf' });
+
+  // 4. בדיקה: השופט הוא לא מי שייצר
+  if (unjudged.length) {
+    const prefix = 'lipsync.qa:';
+    const runs = s.actions.filter((a) => a.key.startsWith(prefix));
+    const ids = unjudged.map((i) => i.shotId);
+    if (runs.filter((a) => sameSet(list(a.data.missing), ids)).length >= 2 * (1 + granted(s, 'ops:lipsync.qa:')))
+      return ops(s, 'lipsync', 'lipsync.qa', 'בדיקת הליפסינק לא הושלמה', `שוטים ${nums(unjudged)} נשארו בלי בדיקה.`, { link });
+    if (!s.workers.agent) return wait('lipsync', 'worker', 'המחשב עם Claude לא מחובר, מחכה לו כדי לבדוק את הליפסינק', { worker: 'agent' });
+    return go('lipsync', `${prefix}${runs.length + 1}`, `בודק ליפסינק ב${shots(unjudged.length)}: שפתיים, צורת פה, זהות, בלי סחיפת פנים`, { do: 'agent', kind: 'qa', stage: 'lipsync', shotIds: ids, track: ids }, 'qa');
+  }
+  if (unsure.length) {
+    const key = `lipsync.recheck:${keyHash(...unsure.map((i) => i.mediaId))}`;
+    if (!s.actions.some((a) => a.key === key)) {
+      if (!s.workers.agent) return wait('lipsync', 'worker', 'המחשב עם Claude לא מחובר, מחכה לו כדי לבדוק את הליפסינק', { worker: 'agent' });
+      return go('lipsync', key, `בדיקה חוזרת לליפסינק בשוטים ${nums(unsure)}`, { do: 'agent', kind: 'qa', stage: 'lipsync', shotIds: unsure.map((i) => i.shotId), track: unsure.map((i) => i.shotId) }, 'qa');
+    }
+  }
+
+  // 5. נגמרו הניסיונות, או לא ודאי פעמיים: הבעלים מחליט
+  const stuck = [...spent, ...unsure];
+  if (stuck.length) {
+    const prefix = `lipsync:stuck:${keyHash(...stuck.map((i) => i.mediaId))}:`;
+    return ask(
+      s,
+      'lipsync',
+      {
+        key: `${prefix}${answers(s, prefix).length + 1}`,
+        type: 'choice',
+        title: 'ליפסינק: שוטים שצריכים החלטה שלך',
+        text: stuck.map((i) => `שוט ${i.number}: ${i.qaNote || 'הבדיקה לא ודאית'}`).join('\n').slice(0, 500),
+        options: [
+          { id: 'retry', label: 'עוד ניסיונות', primary: spent.length > 0 },
+          { id: 'accept', label: 'לקבל כמו שהם' },
+          { id: 'pause', label: 'השהה את הטייס' },
+        ],
+        recommended: spent.length ? 'retry' : '',
+        why: spent.length ? `${s.policy.shotRetries} ניסיונות לא עברו בדיקה` : 'הבדיקה לא הייתה ודאית פעמיים',
+        allowNote: true,
+        chips: [...REASON_CHIPS],
+        timed: false,
+        items: stuck.slice(0, 8).map((i) => ({ label: `שוט ${i.number}`, link: `/api/media/${i.mediaId}/file` })),
+        link,
+      },
+      {
+        retry: [{ do: 'answer.fix', target: 'lipsync', shots: stuck.map((i) => ({ shotId: i.shotId, number: i.number, mediaId: i.mediaId })) }],
+        accept: [{ do: 'media.accept', mediaIds: stuck.map((i) => i.mediaId!).filter(Boolean) }],
+        pause: PAUSE,
+      },
+    );
+  }
+
+  // 6. הפיילוט עבר: עוצרים אצלך לפני שאר השוטים (בלי המשך אוטומטי)
+  if (missing.length && pilotItem && !pilotOk) {
+    const prefix = `lipsync:pilot:${pilotItem.mediaId}:`;
+    return ask(
+      s,
+      'lipsync',
+      {
+        key: `${prefix}${answers(s, prefix).length + 1}`,
+        type: 'choice',
+        title: 'פיילוט הליפסינק מוכן',
+        text: `שוט ${pilotItem.number} עבר בדיקה (שפתיים, צורת פה, זהות). נשארו ${shots(missing.length)} (${nums(missing)}), עד ${money(s.policy.lipsyncCredits)} לשוט.`,
+        options: [
+          { id: 'continue', label: 'מאושר, להמשיך לשאר', primary: true },
+          { id: 'fix', label: 'לתקן את הפיילוט' },
+          { id: 'skip', label: 'בלי ליפסינק לשאר' },
+          { id: 'pause', label: 'השהה את הטייס' },
+        ],
+        recommended: 'continue',
+        why: 'לא ממשיכים לכל השוטים לפני שראית שוט אחד',
+        allowNote: true,
+        chips: [...REASON_CHIPS],
+        timed: false,
+        items: [{ label: `שוט ${pilotItem.number}`, link: `/api/media/${pilotItem.mediaId}/file` }],
+        link,
+      },
+      {
+        continue: [],
+        fix: [{ do: 'answer.fix', target: 'lipsync', shots: [{ shotId: pilotItem.shotId, number: pilotItem.number, mediaId: pilotItem.mediaId }] }],
+        skip: [],
+        pause: PAUSE,
+      },
+    );
+  }
+  if (missing.length) return wait('lipsync', 'worker', `ליפסינק: ${shots(missing.length)} בדרך`, { worker: 'hf' });
+  if (items.some((i) => i.status === 'generating')) return wait('lipsync', 'job', 'ליפסינק בתהליך');
+  if (!items.every(ok2)) return wait('lipsync', 'owner', 'ליפסינק: מחכה להחלטה על השוטים שנשארו');
+
+  // 7. הכל עבר: מאשרים את הטייקים (הסרטון הסופי עדיין אצלך)
+  const pending = items.filter((i) => i.status !== 'approved');
+  if (pending.length)
+    return go('lipsync', `lipsync.approve:${keyHash(...pending.map((i) => i.mediaId))}`, `כל קליפי הליפסינק (${items.length}) עברו בדיקה: ממשיך`, { do: 'media.accept', mediaIds: pending.map((i) => i.mediaId!) });
+  return done(`${shots(items.length)} בליפסינק, מאושרים`);
 }
 
 /* ---------- 10. מוזיקה וסאונד ---------- */
@@ -1538,6 +1938,7 @@ const WALK: Array<[AutopilotStep, (s: Snap) => StepOut]> = [
   ['motion', motion],
   ['images', (s) => mediaStep(s, 'images')],
   ['animation', (s) => mediaStep(s, 'animation')],
+  ['lipsync', lipsync],
   ['sound', sound],
   ['edit', edit],
   ['qa', qa],

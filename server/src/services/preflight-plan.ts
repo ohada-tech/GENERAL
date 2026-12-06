@@ -137,6 +137,9 @@ export function planOf(ctx: Ctx, f: Loaded, policy: AutopilotPolicy): AutopilotP
               : `${est.clips.n} קליפים באנלימיטד. הנפשה באנלימיטד עוד לא הוכחה, וייתכן שהמערכת תעצור ותשאל אם לעבור לקרדיטים.${cap}`,
             { credits: credits ? est.clips.credits : 0, minutes: est.clips.n * clipTakes * (credits ? 2 : 8) + 25, needsPc: true },
           ),
+    lipsync: work.shots.some((x) => x.lipsyncLeft)
+      ? step('lipsync', `${work.shots.filter((x) => x.lipsyncLeft).length} שוטי ליפסינק (Intone): קטע קריינות לכל שוט, שוט ניסיון ובדיקה, ואז השאר. המחיר לא ידוע מראש — שאלת תשלום לפני ההרצה`, { minutes: 20, needsPc: true })
+      : step('lipsync', 'אין שוטי ליפסינק', { done: true }),
     motion: motion.length ? step('motion', `${motion.length} שוטי מושן גרפיק בקוד`, { minutes: 15 + motion.length * 6, needsPc: true }) : step('motion', 'אין שוטי מושן', { done: true }),
     sound:
       policy.music === 'none' && !policy.sfx

@@ -26,7 +26,8 @@ import { GateError, NotFoundError } from '../context.js';
 import { parse, tx } from '../db/db.js';
 import { emit } from '../workflow/events.js';
 
-export type HfItemKind = 'frame' | 'clip';
+/** lipsync = קליפ ליפסינק (Intone); המשפחה לפי המודל (intone = other, נספר בתקרה הכוללת) */
+export type HfItemKind = 'frame' | 'clip' | 'lipsync';
 export type HfItemStatus = 'queued' | 'submitted' | 'done' | 'failed' | 'unknown';
 
 export interface HfRunItem {
@@ -234,7 +235,7 @@ export interface SpendItem {
 }
 
 /** השער לפני כל הוצאה של הטייס. לחיצה של אוהד (בלי ctx.auto) היא עצמה האישור */
-export function guardSpend(ctx: Ctx, projectId: string, input: { items: SpendItem[]; what: string; faces?: boolean }) {
+export function guardSpend(ctx: Ctx, projectId: string, input: { items: SpendItem[]; what: string; faces?: boolean; lipsync?: boolean }) {
   if (!ctx.auto) return;
   const { policy, live } = livePolicy(ctx, projectId, ctx.autoRun);
   const spent = spentCredits(ctx, { projectId });
@@ -245,7 +246,9 @@ export function guardSpend(ctx: Ctx, projectId: string, input: { items: SpendIte
     throw new GateError(message, 409, { code, est: o.est ?? est, spent: o.spent ?? spent, cap: o.cap ?? policy.capCredits, ...(o.family ? { family: o.family } : {}) });
   };
   // שוטי פנים מונפשים ב-1080p בקרדיטים גם כשההפקה על אנלימיטד (כמו בלחיצה ידנית), עדיין רק בתוך התקרה
-  if (!live || (policy.route !== 'credits' && !input.faces)) refuse('route', `${input.what}: ההפקה הזאת לא במסלול קרדיטים, אז לא מוציאים`);
+  // ליפסינק (Intone) אין לו אנלימיטד: רץ בקרדיטים רק כשהבעלים קבע לו תקרה לשוט (lipsyncCredits, רק הבעלים מעלה), ועדיין בתוך כל התקרות
+  const lipsyncOk = !!input.lipsync && policy.lipsyncCredits > 0;
+  if (!live || (policy.route !== 'credits' && !input.faces && !lipsyncOk)) refuse('route', `${input.what}: ההפקה הזאת לא במסלול קרדיטים, אז לא מוציאים`);
   const owners = [...new Set(input.items.map((i) => i.model ?? '').filter(isOwnerOnlyModel))];
   if (owners.length && policy.ownerOnlyModels !== 'allow') refuse('owner_model', `${input.what}: ${owners.join(', ')} רץ רק ידנית, ואין אישור להפקה הזאת`);
   if (!known) refuse('job', `${input.what}: לא ידוע כמה זה יעלה, אז לא מוציאים`, { cap: policy.maxJobCredits });
@@ -305,7 +308,8 @@ export function runLimits(ctx: Ctx, run: Pick<RunRow, 'id' | 'project_id' | 'sta
   // הנפשת שוטי פנים ב-1080p יוצאת בקרדיטים גם כשההפקה על אנלימיטד — אותו חריג כמו ב-guardSpend (עדיין רק בתוך התקרה)
   const g = ctx.db.prepare('SELECT stage, faces, shot_group FROM hf_runs WHERE id = ?').get(run.id) as { stage: string; faces: number | null; shot_group: string | null } | undefined;
   const facesRun = !!g && g.stage === 'animation' && (!!g.faces || g.shot_group === 'faces');
-  if (!live || (policy.route !== 'credits' && !facesRun) || pipeline !== 'active' || !RUN_ACTIVE.has(run.status)) return { ...limits, capLeft: 0 };
+  const lipsyncRun = !!g && g.stage === 'lipsync' && policy.lipsyncCredits > 0;
+  if (!live || (policy.route !== 'credits' && !facesRun && !lipsyncRun) || pipeline !== 'active' || !RUN_ACTIVE.has(run.status)) return { ...limits, capLeft: 0 };
   const rows = ledger(ctx, { projectId: run.project_id });
   // מה ששמור לפריטים של ההרצה הזו עצמה הוא חלק ממה שנשאר לה
   const taken = rows.filter((r) => !(r.run_id === run.id && (r.status === 'queued' || r.status === 'unknown')));
@@ -379,7 +383,7 @@ export function closeItems(ctx: Ctx, runId: string, why: string) {
 }
 
 export function failItem(ctx: Ctx, r: HfItemRow, why: string) {
-  setStatus(ctx, r.id, 'failed', why.slice(0, 300));
+  setStatus(ctx, r.id, 'failed', [priceMark(r.error), why.slice(0, 300)].filter(Boolean).join(' '));
   dropSig(ctx, r.id);
 }
 
@@ -407,6 +411,9 @@ export const reservedOf = (r: HfItemRow) => amountOf({ ...r, run_status: 'done' 
 export const AMBIGUOUS = /time(d)? ?-?out|30 ?דקות|fetch failed|ECONN|ETIMEDOUT|EPIPE|socket|network|HTTP ?5\d\d|\b50[0234]\b|from-url|upload|העלא|אין מזהה|no (job )?id/i;
 /** ג'ובים נוספים שנוצרו בטעות לאותו פריט — נשארים רשומים */
 const extraJobs = (error: string) => (error.match(/\[\+ג'וב [^\]]+\]/g) ?? []).join(' ');
+/** ליפסינק שנחסם כי המחיר האמיתי גבוה ממה שאושר לשוט: המחיר נשמר בפריט, כדי שהטייס ישאל עליו (ולא ינסה שוב באותו מחיר) */
+export const LIPSYNC_PRICE_MARK = /\[lipsync_price:([\d.]+)\]/;
+const priceMark = (error: string) => LIPSYNC_PRICE_MARK.exec(error)?.[0] ?? '';
 
 /**
  * סימן חיים מהעובד. הרצה שחזרה לתור כי העובד שתק, ואף אחד לא לקח אותה בינתיים — ממשיכה אצלו.
@@ -481,7 +488,11 @@ function applyReport(ctx: Ctx, runId: string, itemId: string, body: HfItemReport
   if (body.intent === true) {
     if (status !== 'unknown') throw new GateError('כוונה ליצור נרשמת רק עם status=unknown', 400);
     const no = intentBlock(ctx, row, runId, claim, price);
-    if (no) return no;
+    if (no) {
+      if (no.data?.code === 'lipsync_price')
+        ctx.db.prepare('UPDATE hf_run_items SET error = ? WHERE id = ?').run(`${extraJobs(row.error)} [lipsync_price:${no.data.est}]`.trim(), itemId);
+      return no;
+    }
     ctx.db
       .prepare("UPDATE hf_run_items SET status = 'unknown', est_credits = ?, error = ?, submitted_at = COALESCE(submitted_at, ?), updated_at = ? WHERE id = ?")
       .run(Math.max(row.est_credits, price ?? 0), extraJobs(row.error), at, at, itemId);
@@ -509,7 +520,7 @@ function applyReport(ctx: Ctx, runId: string, itemId: string, body: HfItemReport
       const kept = extraJobs(row.error);
       ctx.db
         .prepare("UPDATE hf_run_items SET status = 'failed', provider_job_id = ?, credits = ?, error = ?, updated_at = ? WHERE id = ?")
-        .run(id, price || (kept ? row.credits : null), `${kept} ${error}`.trim(), at, itemId);
+        .run(id, price || (kept ? row.credits : null), [kept, priceMark(row.error), error].filter(Boolean).join(' ').trim(), at, itemId);
       dropSig(ctx, itemId);
     }
   } else {
@@ -528,7 +539,7 @@ function save(ctx: Ctx, row: HfItemRow, o: { status: HfItemStatus; id: string | 
     .prepare(
       'UPDATE hf_run_items SET status = ?, provider_job_id = ?, result_url = COALESCE(?, result_url), credits = COALESCE(?, credits), error = ?, submitted_at = COALESCE(submitted_at, ?), updated_at = ? WHERE id = ?',
     )
-    .run(o.status, o.id, o.url || null, o.price, `${extraJobs(row.error)} ${o.error}`.trim(), since, o.at, row.id);
+    .run(o.status, o.id, o.url || null, o.price, [extraJobs(row.error), priceMark(row.error), o.error].filter(Boolean).join(' ').trim(), since, o.at, row.id);
 }
 
 /** מותר ליצור את הפריט עכשיו? */
@@ -543,6 +554,9 @@ function intentBlock(ctx: Ctx, row: HfItemRow, runId: string, claim: number | un
   if (!run.autopilot_run) return null;
   const limits = runLimits(ctx, run);
   const cost = price ?? row.est_credits;
+  // ליפסינק: המחיר האמיתי (מ-generate cost) לא עובר את מה שאושר לשוט
+  if (run.stage === 'lipsync' && cost > row.est_credits + 0.01)
+    return no('lipsync_price', `הליפסינק עולה ${hfCostLabel(cost)}, מעל מה שאושר לשוט (${hfCostLabel(row.est_credits)})`, { est: cost, cap: row.est_credits });
   if (cost > limits.maxJobCredits!) return no('job', `הג'וב עולה ${hfCostLabel(cost)}, מעל הגבול של ${limits.maxJobCredits}`, { est: cost, cap: limits.maxJobCredits });
   // פריטים אחרים שאולי בדרך: התקציב שלהם תפוס עד שיתברר
   const flying = sum(

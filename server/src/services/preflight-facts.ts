@@ -344,6 +344,8 @@ export interface ShotWork {
   /** השוט מתוכנן ל-Seedance (גם אם כבר נוצר) / לליפסינק — לתקרה לפי סוג */
   seedance: boolean;
   lipsync: boolean;
+  /** שוט שסומן לליפסינק ועוד אין לו קליפ ליפסינק */
+  lipsyncLeft: boolean;
 }
 export interface Work {
   source: 'storyboard' | 'estimate';
@@ -376,6 +378,7 @@ export function workLeft(ctx: Ctx, project: Project): Work {
         unknownModel: '',
         seedance: !motion && isOwnerOnlyModel(fallback),
         lipsync: false,
+        lipsyncLeft: false,
       })),
     };
   }
@@ -404,7 +407,8 @@ export function workLeft(ctx: Ctx, project: Project): Work {
         ownerOnly: clip && isOwnerOnlyModel(text),
         unknownModel: clip && text && !knownVideoModel(text) ? text : '',
         seedance: genClip && isOwnerOnlyModel(text || project.settings.videoModel),
-        lipsync: genClip && LIPSYNC.test(`${text} ${s.animationPrompt} ${s.action}`),
+        lipsync: s.lipsync || (genClip && LIPSYNC.test(`${text} ${s.animationPrompt} ${s.action}`)),
+        lipsyncLeft: s.lipsync && !usable(latest.get(`lipsync:${s.id}`)),
       };
     }),
   };

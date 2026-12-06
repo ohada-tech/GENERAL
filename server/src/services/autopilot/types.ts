@@ -14,6 +14,7 @@ import type {
   QualityIssue,
   QualityVerdict,
   ScriptVersion,
+  ShotPick,
   Shot,
   Storyboard,
 } from '@apos/shared';
@@ -48,12 +49,16 @@ export type Action =
   | { do: 'voice.pick'; mediaId: string; provisional?: boolean }
   | { do: 'storyboard.generate'; versionId: string; notes?: string }
   | { do: 'storyboard.qa' }
-  | { do: 'storyboard.fix'; items: Array<{ shotId: string; note: string }> }
+  /**
+   * fromOwner = הערות שהבעלים עצמו כתב על השוטים; approved = הבעלים ענה "לתקן" על שוטים שהתמונה שלהם כבר אושרה.
+   * בלי אחד מהם הטייס לא שולח תיקון לשוט עם תמונה מאושרת (נבדק גם בביצוע)
+   */
+  | { do: 'storyboard.fix'; items: Array<{ shotId: string; note: string }>; fromOwner?: boolean; approved?: boolean }
   | { do: 'storyboard.approve' }
   | {
       do: 'agent';
-      kind: 'hf_unlimited' | 'qa' | 'look' | 'motion' | 'final_qa' | 'edit_fix' | 'flight';
-      stage: 'images' | 'animation' | 'look' | 'motion' | 'editing' | 'flight';
+      kind: 'hf_unlimited' | 'qa' | 'look' | 'motion' | 'final_qa' | 'edit_fix' | 'flight' | 'realism';
+      stage: 'images' | 'animation' | 'lipsync' | 'look' | 'motion' | 'editing' | 'flight';
       scope?: 'pilot' | 'all';
       note?: string;
       shotIds?: string[];
@@ -65,7 +70,7 @@ export type Action =
     }
   | {
       do: 'hf';
-      stage: MediaStage;
+      stage: MediaStage | 'lipsync';
       scope: 'pilot' | 'all';
       shotIds?: string[];
       group?: 'all' | 'faces' | 'others';
@@ -77,6 +82,13 @@ export type Action =
     }
   | { do: 'media.redo'; items: Array<{ mediaId: string; shotId: string; note: string }> }
   | { do: 'media.accept'; mediaIds: string[] }
+  /**
+   * מעבר ריאליזם: הבחירה של הבעלים לכל שוט (מהתשובה, אחרת ההמלצה של הבדיקה; all = לכולם).
+   * upgrade / redo = יצירה מחדש עם ההצעה כהערה (הטייק הקודם הוא הרפרנס הראשון); keep = מסמן שלא נשאל שוב
+   */
+  | { do: 'realism.apply'; items: Array<{ shotId: string; mediaId: string; number: number; verdict: ShotPick; proposal: string }>; all?: ShotPick }
+  /** ליפסינק: חיתוך קטע הקריינות של כל שוט מהטייק שבסרטון (רק בשקט) */
+  | { do: 'lipsync.segments'; voMediaId: string; shotIds: string[] }
   /** מודל ברירת המחדל לשוטים (מחליף מודל שרק הבעלים מריץ, או חומר ידני שהבעלים ביקש לייצר) */
   | { do: 'shots.model'; shotIds: string[] }
   /** התראה לבעלים בלי לעצור */
@@ -87,13 +99,14 @@ export type Action =
   | { do: 'edit.request'; sig: string; note?: string }
   | { do: 'edit.fix'; mediaId: string; round: number; issues: QualityIssue[] }
   /** תשובת "לתקן" של הבעלים: הערות לפי שוט (ואם אין — הערה כללית) */
-  | { do: 'answer.fix'; target: 'storyboard' | 'images' | 'animation' | 'final'; mediaId?: string; round?: number; shots: Array<{ shotId: string; number: number; mediaId: string | null }> };
+  | { do: 'answer.fix'; target: 'storyboard' | 'images' | 'animation' | 'lipsync' | 'final'; mediaId?: string; round?: number; shots: Array<{ shotId: string; number: number; mediaId: string | null }> };
 
 /** מה שהבעלים צירף לתשובה */
 export interface AnswerInput {
   note: string;
   chips: string[];
-  shots: Array<{ shotId: string; note: string }>;
+  /** pick = בחירה לשוט בשאלה עם בחירה לכל שוט (upgrade / redo / keep) */
+  shots: Array<{ shotId: string; note: string; pick?: ShotPick }>;
 }
 
 /* ---------- החלטות ---------- */
@@ -231,6 +244,8 @@ export interface BoardSnap {
   report: { verdict: QualityVerdict; issues: QualityIssue[]; summary: string } | null;
   /** הערות של הבעלים על שוטים שעוד לא טופלו */
   ownerNotes: Array<{ shotId: string; number: number; note: string }>;
+  /** שוטים שהתמונה שלהם כבר אושרה: הטייס לא שולח להם תיקון סטורי בורד לבד */
+  approvedFrames: string[];
 }
 
 export interface TaskLite {
@@ -281,6 +296,30 @@ export interface StageItem {
   qaNote: string;
   /** הערכת עלות בקרדיטים אם ייווצר בקרדיטים (פנים 1080p) */
   credits: number;
+  /** בדיקת הריאליזם של התמונה (רק בתמונות) */
+  realism?: { verdict: ShotPick; severity: number; issues: string[]; proposal: string; decision: ShotPick | null } | null;
+  /** הטייק הזה נוצר אחרי שהבעלים בחר לשדרג / לייצר מחדש במעבר ריאליזם: לא נבדק שוב בריאליזם (רק QA ותחנת התמונות) */
+  realismFollowup?: boolean;
+}
+
+export interface LipsyncItem {
+  shotId: string;
+  number: number;
+  face: boolean;
+  /** התמונה של השוט מאושרת */
+  frameOk: boolean;
+  /** קטע הקריינות האחרון של השוט, ומאיזה טייק קריינות נחתך */
+  segment: { mediaId: string; status: string; voTake: string } | null;
+  mediaId: string | null;
+  status: StageItem['status'];
+  qa: QualityVerdict | null;
+  qaNote: string;
+  manual: boolean;
+}
+export interface LipsyncSnap {
+  items: LipsyncItem[];
+  /** המחיר האמיתי לשוט שבגללו ההרצה האחרונה (שנגמרה) נחסמה — מעל מה שאושר לשוט. null = לא נחסמה במחיר */
+  price?: number | null;
 }
 export interface StageSnap {
   gate: boolean;
@@ -346,6 +385,7 @@ export interface Snap {
   readonly look: LookSnap;
   readonly images: StageSnap;
   readonly animation: StageSnap;
+  readonly lipsync: LipsyncSnap;
   readonly sound: SoundSnap;
   readonly edit: EditSnap;
   readonly final: FinalSnap;

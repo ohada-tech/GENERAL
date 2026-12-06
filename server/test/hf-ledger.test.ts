@@ -53,7 +53,7 @@ function autopilot(ctx: T, pid: string, policy: Record<string, unknown> = {}, st
   return { id, auto: autoCtx(ctx, id), set: (s: string) => ctx.db.prepare('UPDATE autopilot_runs SET status = ? WHERE id = ?').run(s, id) };
 }
 
-const upload = (ctx: Ctx, pid: string, it: { shotId: string; kind: 'frame' | 'clip'; variant?: boolean }, jobId: string | null) =>
+const upload = (ctx: Ctx, pid: string, it: { shotId: string; kind: 'frame' | 'clip' | 'lipsync'; variant?: boolean }, jobId: string | null) =>
   prod.addExternalMedia(ctx, pid, {
     kind: it.kind,
     shotId: it.shotId,

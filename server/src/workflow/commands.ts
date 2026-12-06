@@ -633,7 +633,8 @@ export function updateShot(ctx: Ctx, shotId: string, patch: unknown) {
   const { shot } = mustDraftStoryboardOfShot(ctx, shotId);
   const parsed = shotPatchSchema.parse(patch);
   const { previewAssetId, ...fieldPatch } = parsed;
-  const contentChanged = Object.entries(fieldPatch).some(([k, val]) => (shot as any)[k] !== val);
+  // ליפסינק הוא הוראת הפקה, לא תוכן השוט: לא מחזיר את השוט לבדיקה
+  const contentChanged = Object.entries(fieldPatch).some(([k, val]) => k !== 'lipsync' && (shot as any)[k] !== val);
   const fields = shotFieldsSchema.parse({ ...shot, ...fieldPatch });
   return tx(ctx.db, () => {
     // שינוי תוכן שוט מאושר מחזיר אותו לבדיקה — האישור תמיד משקף את התוכן הנוכחי
@@ -661,6 +662,31 @@ export function updateShot(ctx: Ctx, shotId: string, patch: unknown) {
           ...(previewAssetId !== undefined && previewAssetId !== shot.previewAssetId ? ['previewAssetId'] : []),
         ],
       },
+    });
+    return getShot(ctx.db, shotId)!;
+  });
+}
+
+/**
+ * סימון שוט לליפסינק (Intone). מותר גם בסטורי בורד מאושר: זו הוראת הפקה שלא משנה את התמונה, הקריינות או האישור.
+ * גרסה ישנה (superseded) — לקריאה בלבד.
+ */
+export function setShotLipsync(ctx: Ctx, shotId: string, on: unknown) {
+  if (typeof on !== 'boolean') throw new GateError('on חייב להיות true או false');
+  const shot = getShot(ctx.db, shotId);
+  if (!shot) throw new NotFoundError('שוט');
+  const sb = getStoryboard(ctx.db, shot.storyboardId)!;
+  if (sb.status === 'superseded') throw new GateError('זו גרסת סטורי בורד ישנה — לקריאה בלבד');
+  if (!!shot.lipsync === on) return shot;
+  const fields = shotFieldsSchema.parse({ ...shot, lipsync: on });
+  return tx(ctx.db, () => {
+    ctx.db.prepare('UPDATE shots SET fields = ?, updated_at = ? WHERE id = ?').run(json(fields), ts(ctx), shotId);
+    emit(ctx, {
+      projectId: shot.projectId,
+      type: 'shot.updated',
+      actor: owner(ctx),
+      message: `שוט ${shot.number}: ליפסינק ${on ? 'הופעל' : 'כובה'}`,
+      payload: { shotId, fields: ['lipsync'], changed: ['lipsync'] },
     });
     return getShot(ctx.db, shotId)!;
   });

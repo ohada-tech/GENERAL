@@ -341,6 +341,31 @@ describe('autopilot engine: review fixes', () => {
     expect(getProject(ctx.db, pid)!.settings.generator).toBe('higgsfield');
   });
 
+  it('an operator start cannot turn on the realism pass or set a lipsync ceiling; the owner can', () => {
+    const ctx = makeCtx();
+    const pid = readyProject(ctx);
+    const refused = (policy: Record<string, unknown>) => {
+      try {
+        startRun(ctx, pid, { by: 'operator', policy });
+      } catch (e) {
+        return e as GateError;
+      }
+      throw new Error('ציפינו לסירוב');
+    };
+    for (const [policy, field] of [
+      [{ realismPass: true }, 'realismPass'],
+      [{ lipsyncCredits: 50 }, 'lipsyncCredits'],
+    ] as const) {
+      const e = refused(policy);
+      expect(e.statusCode).toBe(403);
+      expect(e.data).toMatchObject({ code: 'owner_only' });
+      expect(e.data?.fields).toContain(field);
+      expect(activeRun(ctx, pid)).toBeNull();
+    }
+    const v = startRun(ctx, pid, { by: 'owner', policy: { realismPass: true, lipsyncCredits: 50 } });
+    expect(v.run?.policy).toMatchObject({ realismPass: true, lipsyncCredits: 50 });
+  });
+
   it('an operator start is refused when the cap rose (video type preset) since the owner last saw it; the owner start is fine', () => {
     const ctx = makeCtx();
     const pid = readyProject(ctx);

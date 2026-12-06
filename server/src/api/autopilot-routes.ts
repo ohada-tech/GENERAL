@@ -32,7 +32,7 @@ export function registerAutopilotRoutes(app: FastifyInstance, ctx: Ctx) {
       chosen: String(b.chosen ?? ''),
       note: typeof b.note === 'string' ? b.note : '',
       chips: Array.isArray(b.chips) ? b.chips.map(String) : [],
-      shots: Array.isArray(b.shots) ? (b.shots as Array<{ shotId: string; note: string }>) : [],
+      shots: Array.isArray(b.shots) ? (b.shots as Array<{ shotId: string; note: string; pick?: string }>) : [],
       by: by(req),
       ownerConfirmed: b.ownerConfirmed === true,
     });

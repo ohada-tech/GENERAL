@@ -16,6 +16,7 @@ import {
   isFaceShot,
   isGenerativeShot,
   isOwnerOnlyModel,
+  intoneAspect,
   isVideoRes,
   knownVideoModel,
   modelFamily,
@@ -52,6 +53,7 @@ import {
   settle,
   touchRun,
   unresolvedItems,
+  type HfItemKind,
   type HfItemReport,
   type HfItemRow,
   type HfRunItem,
@@ -66,13 +68,14 @@ function shotMap(ctx: Ctx, projectId: string) {
   return new Map(
     (sb ? listShots(ctx.db, sb.id) : []).map((x) => [
       x.id,
-      { m: x.animationModel, d: x.durationSec, face: isFaceShot(x), number: x.number, frame: isGenerativeShot(x, 'frame'), clip: isGenerativeShot(x, 'clip') },
+      { m: x.animationModel, d: x.durationSec, face: isFaceShot(x), number: x.number, frame: isGenerativeShot(x, 'frame'), clip: isGenerativeShot(x, 'clip'), lipsync: x.lipsync },
     ]),
   );
 }
 type ShotInfo = { m: string; d: number; face: boolean };
 
-export type HfStage = 'images' | 'animation';
+/** lipsync = Intone על שוטי ליפסינק (קטע הקריינות + התמונה המאושרת) */
+export type HfStage = 'images' | 'animation' | 'lipsync';
 export type HfScope = 'pilot' | 'all';
 /** אילו שוטים: הכל, רק שוטי פנים, או רק השוטים בלי פנים */
 export type HfGroup = 'all' | 'faces' | 'others';
@@ -176,15 +179,52 @@ export function lastHfRun(ctx: Ctx, projectId: string, stage: HfStage): HfRun | 
   return r ? map(r) : null;
 }
 
-/** מה ירוץ: הפריטים שמחכים בשלב, פיילוט = הראשון בלבד */
-function pendingItems(ctx: Ctx, projectId: string, stage: HfStage, shotIds?: string[]) {
-  const req = externalRequests(ctx, projectId, shotIds ? { shotIds } : {});
-  return (stage === 'images' ? req.images : req.animation) as Array<NonNullable<(typeof req.images)[number]> & { approvedFrame?: { fileUrl: string } | null; durationSec?: number }>;
+/** פריט שמחכה לייצור בשלב (מה ש-jobBuilder צריך) */
+type Pending = { shotId: string; shotNumber: number; prompt: string; feedback: string; approvedFrame?: { fileUrl: string } | null; durationSec?: number; segment?: string | null };
+
+/** הפרומפט של Intone: הדמות אומרת את הקטע למצלמה, וכל השאר נשאר כמו בתמונה */
+export const LIPSYNC_PROMPT =
+  'The character in the image speaks the line in the audio directly to the camera. Natural lip and jaw movement matched exactly to the audio, closed mouth in the pauses, subtle natural head motion and blinks. Keep the same face, identity, wardrobe, framing, set and light as the image. No other motion.';
+
+/**
+ * שוטי ליפסינק שמחכים: מסומנים lipsync, יש תמונה מאושרת וקטע קריינות מוכן, ואין עדיין טייק ליפסינק תקין
+ * (או שהשוט נבחר במפורש — תיקון).
+ */
+function lipsyncPending(ctx: Ctx, projectId: string, shotIds?: string[]): Pending[] {
+  const sb = currentStoryboard(ctx.db, projectId);
+  const { latest } = latestMedia(ctx, projectId);
+  return (sb ? listShots(ctx.db, sb.id) : [])
+    .filter((s) => s.lipsync && (!shotIds || shotIds.includes(s.id)))
+    .map((s) => {
+      const frame = latest.get(`frame:${s.id}`);
+      const seg = latest.get(`vo_segment:${s.id}`);
+      const cur = latest.get(`lipsync:${s.id}`);
+      if (!frame || frame.status !== 'approved' || !seg || seg.status !== 'ready') return null;
+      if (cur?.status === 'generating') return null;
+      if (!shotIds && cur && (cur.status === 'ready' || cur.status === 'approved')) return null;
+      return {
+        shotId: s.id,
+        shotNumber: s.number,
+        prompt: LIPSYNC_PROMPT,
+        feedback: cur?.status === 'rejected' || shotIds ? (cur?.note ?? '') : '',
+        approvedFrame: { fileUrl: `/api/media/${frame.id}/file` },
+        durationSec: s.durationSec,
+        segment: `/api/media/${seg.id}/file`,
+      };
+    })
+    .filter((x): x is NonNullable<typeof x> => !!x);
 }
-type Pending = ReturnType<typeof pendingItems>[number];
-/** הפריטים שאפשר להריץ עכשיו: בהנפשה — רק עם תמונה מאושרת */
+
+/** מה ירוץ: הפריטים שמחכים בשלב, פיילוט = הראשון בלבד */
+function pendingItems(ctx: Ctx, projectId: string, stage: HfStage, shotIds?: string[]): Pending[] {
+  if (stage === 'lipsync') return lipsyncPending(ctx, projectId, shotIds);
+  const req = externalRequests(ctx, projectId, shotIds ? { shotIds } : {});
+  return (stage === 'images' ? req.images : req.animation) as unknown as Pending[];
+}
+/** הפריטים שאפשר להריץ עכשיו: בהנפשה ובליפסינק — רק עם תמונה מאושרת */
 const runnable = (ctx: Ctx, projectId: string, stage: HfStage, shotIds?: string[]) =>
   pendingItems(ctx, projectId, stage, shotIds).filter((i) => stage === 'images' || i.approvedFrame);
+const kindOf = (stage: HfStage) => (stage === 'images' ? 'frame' : stage === 'animation' ? 'clip' : 'lipsync') as HfItemKind;
 
 /** רק הקבוצה שנבחרה: שוטי פנים / שוטים בלי פנים / הכל */
 function groupItems<T extends { shotId: string }>(ctx: Ctx, projectId: string, items: T[], group: HfGroup) {
@@ -248,6 +288,39 @@ function jobBuilder(ctx: Ctx, projectId: string, stage: HfStage, sel: Sel, auto:
     const m = latest.get(`frame:${shotId}`);
     return m && m.status === 'rejected' ? `/api/media/${m.id}/file` : null;
   };
+  if (stage === 'lipsync') {
+    // Intone: בלי מחיר ידוע מראש — ההערכה היא התקרה לשוט שהבעלים קבע (lipsyncCredits). 0 = לא ידוע, והשער מסרב
+    const ceiling = auto && auto.lipsyncCredits > 0 ? auto.lipsyncCredits : Number.NaN;
+    return (it: Pending) => {
+      const frame = it.approvedFrame?.fileUrl ?? null;
+      const item = {
+        shotId: it.shotId,
+        shotNumber: it.shotNumber,
+        kind: 'lipsync' as HfItemKind,
+        prompt: it.prompt,
+        feedback: it.feedback,
+        job: 'intone',
+        // פנים = 1080p; יחס התמונה של הפרויקט (הקרוב ביותר ש-Intone מקבל)
+        params: { resolution: '1080p', aspect_ratio: intoneAspect(aspect) } as Record<string, unknown>,
+        credits: ceiling,
+        resolution: '1080p' as string | undefined,
+        references: [] as string[],
+        startImage: null as string | null,
+        endImage: null as string | null,
+        audio: it.segment ? [it.segment] : [],
+        // image_references = [דמות, מיקום]: התמונה המאושרת משמשת גם כדמות וגם כמיקום (אין עדיין חיתוך פנים / פלייט)
+        characterImages: frame ? [frame] : [],
+        locationImage: frame,
+      };
+      return {
+        item,
+        est: ceiling,
+        model: 'intone',
+        known: !!frame && !!it.segment,
+        sig: artifactOf(item.job, JSON.stringify(item.params), item.prompt, item.feedback, item.audio.join('\n'), item.characterImages.join('\n'), item.locationImage),
+      };
+    };
+  }
   return (it: Pending) => {
     const s = shots.get(it.shotId);
     const picked = auto && stage === 'animation' ? autoVideoModel(sel, s, p.settings.videoModel, auto) : null;
@@ -259,12 +332,12 @@ function jobBuilder(ctx: Ctx, projectId: string, stage: HfStage, sel: Sel, auto:
     const item = {
       shotId: it.shotId,
       shotNumber: it.shotNumber,
-      kind: (stage === 'images' ? 'frame' : 'clip') as 'frame' | 'clip',
+      kind: (stage === 'images' ? 'frame' : 'clip') as HfItemKind,
       prompt: prev ? editPrompt(it.prompt) : it.prompt,
       feedback: it.feedback,
       job: stage === 'images' ? (HF_IMAGE_JOB[p.settings.imageModel] ?? 'nano_banana_pro') : (HF_VIDEO_JOB[vm.id] ?? 'kling3_0'),
       params:
-        stage === 'images'
+        (stage === 'images'
           ? { aspect_ratio: aspect, ...(/nano/.test(p.settings.imageModel) ? { resolution: '2k' } : {}) }
           : {
               aspect_ratio: aspect,
@@ -272,13 +345,16 @@ function jobBuilder(ctx: Ctx, projectId: string, stage: HfStage, sel: Sel, auto:
               // Kling 4 בלי mode/resolution היה רץ כ-text-to-video ב-1080p — שולחים תמיד; יחס שהוא לא מכיר הולך לפי התמונה
               ...(res || vm.id === 'kling-4.0' ? hfVideoParams(vm.id, res) : {}),
               ...(vm.id === 'kling-4.0' && !['21:9', '16:9', '9:16', '1:1'].includes(aspect) ? { aspect_ratio: 'auto' } : {}),
-            },
+            } as Record<string, unknown>),
       credits,
-      resolution: stage === 'animation' ? hfVideoRes(vm.id, res) : undefined,
+      resolution: (stage === 'animation' ? hfVideoRes(vm.id, res) : undefined) as string | undefined,
       references: stage === 'images' ? [...(prev ? [prev] : []), ...refs.filter((x) => x.shotId === it.shotId).slice(0, prev ? 5 : 6).map((x) => x.imageUrl)] : [],
       startImage: stage === 'animation' ? (it.approvedFrame?.fileUrl ?? null) : null,
       // אין היום שדה של תמונת סוף בשוט או ברפרנסים
       endImage: null as string | null,
+      audio: [] as string[],
+      characterImages: [] as string[],
+      locationImage: null as string | null,
     };
     return {
       item,
@@ -318,6 +394,8 @@ export function requestHfRun(
   const faces = group === 'faces';
   const custom = !!opts.custom || group !== 'all';
   if (custom && stage !== 'animation') throw new GateError('הנפשה מותאמת (פנים / שאר / מודל לבחירה) היא רק בשלב ההנפשה', 400);
+  // ליפסינק אין לו מחיר ידוע מראש: רץ רק מהטייס, בתוך התקרה לשוט שהבעלים קבע
+  if (stage === 'lipsync' && !ctx.auto) throw new GateError('ליפסינק רץ רק מהטייס, אחרי אישור המחיר לשוט', 409);
   // הנפשה מותאמת (כולל שוטי פנים): הלחיצה על הכפתור עם העלות היא האישור לקרדיטים, גם כשהפרויקט על אנלימיטד.
   // בטייס המסלול והתקרה נבדקים במדיניות ההפקה (guardSpend)
   if (!ctx.auto && !custom && p.settings.hfRoute !== 'credits') throw new GateError('הרצה בלחיצה עובדת במסלול קרדיטים. באנלימיטד — Claude מריץ בדפדפן', 409);
@@ -329,7 +407,7 @@ export function requestHfRun(
   const otherResolution = checkRes(opts.otherResolution);
   if ((resolution || faceResolution || otherResolution) && stage !== 'animation') throw new GateError('איכות הנפשה רלוונטית רק בשלב ההנפשה', 400);
   const actor = opts.by || (ctx.auto ? AUTOPILOT_ACTOR : 'אוהד');
-  const kind = stage === 'images' ? 'frame' : 'clip';
+  const kind = kindOf(stage);
   return tx(ctx.db, () => {
     const active = ctx.db.prepare("SELECT 1 FROM hf_runs WHERE project_id = ? AND stage = ? AND status IN ('queued','running')").get(projectId, stage);
     if (active) throw new GateError('כבר יש הרצה פעילה בשלב הזה', 409);
@@ -337,7 +415,7 @@ export function requestHfRun(
     if (ctx.auto) {
       // שוט שנבחר במפורש נכנס גם כשהוא לא נוצר במודל (צילום אמיתי, ידני) — על זה הטייס לא מוציא קרדיט
       const shots = shotMap(ctx, projectId);
-      items = items.filter((i) => shots.get(i.shotId)?.[kind]);
+      items = items.filter((i) => shots.get(i.shotId)?.[kind === 'lipsync' ? 'lipsync' : kind]);
     }
     if (!items.length)
       throw new GateError(
@@ -347,13 +425,15 @@ export function requestHfRun(
             ? 'אין שוטים בלי פנים עם תמונה מאושרת שמחכים להנפשה'
             : stage === 'images'
               ? 'אין שוטים שמחכים לתמונה'
-              : 'אין שוטים עם תמונה מאושרת שמחכים להנפשה',
+              : stage === 'lipsync'
+                ? 'אין שוטי ליפסינק עם תמונה מאושרת וקטע קריינות שמחכים'
+                : 'אין שוטים עם תמונה מאושרת שמחכים להנפשה',
         409,
       );
     if (scope === 'pilot') items = items.slice(0, 1);
     const variants = Math.max(1, Math.min(4, Math.round(opts.variants ?? 1)));
     const sel: Sel = { model: model?.id, faceModel: faceModel?.id, otherModel: otherModel?.id, resolution, faceResolution, otherResolution };
-    const what = faces ? 'הנפשת שוטי פנים' : group === 'others' ? 'הנפשת השוטים בלי פנים' : stage === 'images' ? 'תמונות' : 'הנפשה';
+    const what = faces ? 'הנפשת שוטי פנים' : group === 'others' ? 'הנפשת השוטים בלי פנים' : stage === 'images' ? 'תמונות' : stage === 'lipsync' ? 'ליפסינק' : 'הנפשה';
     const auto = ctx.auto ? livePolicy(ctx, projectId, ctx.autoRun) : null;
     const build = jobBuilder(ctx, projectId, stage, sel, auto?.policy ?? null);
     const jobs = items.map(build);
@@ -369,8 +449,9 @@ export function requestHfRun(
     );
     guardSpend(ctx, projectId, {
       faces: stage === 'animation' && faces,
+      lipsync: stage === 'lipsync',
       what: `${what} · ${items.length === 1 ? 'שוט אחד' : `${items.length} שוטים`}`,
-      items: plan.map((j) => ({ est: j.adopt ? Math.max(j.est, j.adopt.est_credits) : j.est, model: j.model, kind, reserved: j.adopt ? reservedOf(j.adopt) : 0 })),
+      items: plan.map((j) => ({ est: j.adopt ? Math.max(j.est, j.adopt.est_credits) : j.est, model: j.model, kind: kind === 'frame' ? 'frame' : 'clip', reserved: j.adopt ? reservedOf(j.adopt) : 0 })),
     });
     const odd = ctx.auto ? jobs.filter((j) => !j.known) : [];
     if (odd.length)
@@ -433,7 +514,7 @@ export function requestHfRun(
 }
 
 /** model = המודל שנמסר לעובד: לפיו נספרת ההוצאה בתקרת המשפחה (Seedance / Kling / תמונה) */
-function addItem(ctx: Ctx, o: { runId: string; projectId: string; shotId: string; kind: 'frame' | 'clip'; variant: number; est: number; sig: string; model?: string; status?: 'queued' | 'unknown' }) {
+function addItem(ctx: Ctx, o: { runId: string; projectId: string; shotId: string; kind: HfItemKind; variant: number; est: number; sig: string; model?: string; status?: 'queued' | 'unknown' }) {
   const id = uid();
   ctx.db
     .prepare('INSERT INTO hf_run_items (id, run_id, project_id, shot_id, kind, variant, status, est_credits, updated_at, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -480,7 +561,7 @@ export interface HfNextItem {
   id: string;
   shotId: string;
   shotNumber: number;
-  kind: 'frame' | 'clip';
+  kind: HfItemKind;
   status: 'queued' | 'submitted' | 'unknown';
   providerJobId: string | null;
   resultUrl: string | null;
@@ -496,6 +577,10 @@ export interface HfNextItem {
   references: string[];
   startImage: string | null;
   endImage: string | null;
+  /** Intone: קטעי קריינות (--audio), ותמונות הדמות והמיקום (image_references = [דמות, מיקום]) */
+  audio: string[];
+  characterImages: string[];
+  locationImage: string | null;
   /** להעלות כטייק נוסף, בלי להחליף את הקיים */
   variant: boolean;
   /** מספר הטייק */
@@ -603,7 +688,7 @@ function ensureItems(ctx: Ctx, r: Row, run: HfRun, variants: number, shotIds: st
 /** סוגר הרצה ומודיע. ההודעות של הרצה שאוהד לחץ עליה לא משתנות */
 function finishRun(ctx: Ctx, r: Row, status: 'done' | 'failed' | 'cancelled', done: number, error: string) {
   ctx.db.prepare('UPDATE hf_runs SET done = ?, status = ?, error = ?, finished_at = ? WHERE id = ?').run(done, status, error.slice(0, 500), ts(ctx), r.id);
-  const what = r.stage === 'images' ? 'תמונות' : 'קליפים';
+  const what = r.stage === 'images' ? 'תמונות' : r.stage === 'lipsync' ? 'קליפי ליפסינק' : 'קליפים';
   emit(ctx, {
     projectId: r.project_id,
     type: 'project.progress',

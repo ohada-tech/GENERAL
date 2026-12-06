@@ -16,6 +16,7 @@ import {
   type AutopilotPlan,
   type AutopilotPolicy,
   type AutopilotQuestion,
+  type ShotPick,
   type AutopilotStatus,
   type AutopilotStep,
   type AutopilotStepView,
@@ -149,7 +150,7 @@ function EnabledSwitch({ onDone }: { onDone: () => Promise<void> }) {
 
 /* ---------- לפני הרצה ---------- */
 
-type PolicyDraft = Pick<AutopilotPolicy, 'trust' | 'route' | 'capCredits' | 'dailyCredits' | 'maxJobCredits' | 'clientApproval' | 'ownerOnlyModels' | 'modelCaps'>;
+type PolicyDraft = Pick<AutopilotPolicy, 'trust' | 'route' | 'capCredits' | 'dailyCredits' | 'maxJobCredits' | 'clientApproval' | 'ownerOnlyModels' | 'modelCaps' | 'realismPass' | 'lipsyncCredits'>;
 const pickPolicy = (p: AutopilotPolicy): PolicyDraft => ({
   trust: p.trust,
   route: p.route,
@@ -159,6 +160,8 @@ const pickPolicy = (p: AutopilotPolicy): PolicyDraft => ({
   clientApproval: p.clientApproval,
   ownerOnlyModels: p.ownerOnlyModels,
   modelCaps: { ...p.modelCaps },
+  realismPass: p.realismPass,
+  lipsyncCredits: p.lipsyncCredits,
 });
 
 /** התחנות שעוצרות ברמת האמון, בלי מה שהבעלים הוריד מברירת המחדל של הסטודיו. הסרטון הסופי נשאר תמיד */
@@ -502,6 +505,27 @@ function PolicyCard({ policy: p, onChange, dirty, stopsOff }: { policy: PolicyDr
           </div>
         </div>
       </div>
+      <div className="ap-policy-grid">
+        <div className="field">
+          <span className="field-label">מעבר ריאליזם על הפריימים</span>
+          <div className="chips">
+            <button type="button" className={`chip ${!p.realismPass ? 'chip-on' : ''}`} onClick={() => onChange({ realismPass: false })}>
+              כבוי
+            </button>
+            <button type="button" className={`chip ${p.realismPass ? 'chip-on' : ''}`} onClick={() => onChange({ realismPass: true })}>
+              פעיל: סוכן בודק כל פריים ואתה בוחר לכל שוט
+            </button>
+          </div>
+          <span className="field-hint">כשפעיל, תחנת התמונות מחכה לך בלי מועד. רק אתה מפעיל.</span>
+        </div>
+        <label className="field">
+          <span className="field-label">מחיר מאושר לשוט ליפסינק</span>
+          <input type="number" min={0} max={2000} value={p.lipsyncCredits} onChange={(e) => onChange({ lipsyncCredits: Math.min(2000, num(e.target.value)) })} />
+          <span className="field-hint">
+            {p.lipsyncCredits ? `עד ${fmtCredits(p.lipsyncCredits)} לשוט (Intone), בתוך התקרות` : 'אפס: הטייס שואל אותך על המחיר לפני הליפסינק הראשון'}
+          </span>
+        </label>
+      </div>
     </section>
   );
 }
@@ -800,6 +824,11 @@ function QuestionCard({ projectId, q, reload }: { projectId: string; q: Autopilo
   const [note, setNote] = useState('');
   const [chips, setChips] = useState<string[]>([]);
   const [shotNotes, setShotNotes] = useState<Record<string, string>>({});
+  // בחירה לכל שוט (מעבר ריאליזם): מתחילה מההמלצה של הסוכן
+  const [shotPicks, setShotPicks] = useState<Record<string, ShotPick>>(() =>
+    Object.fromEntries((q.shots ?? []).filter((s) => s.pick).map((s) => [s.shotId, s.pick as ShotPick])),
+  );
+  const picking = !!q.shotPicks?.length;
   const [confirming, setConfirming] = useState<string | null>(null);
   const locked = isLockedQuestion(q);
   // שאלה נעולה (כסף, תחנה מוגנת) או תקלה לא ממשיכה לבד גם אם הגיע עם מועד
@@ -808,9 +837,11 @@ function QuestionCard({ projectId, q, reload }: { projectId: string; q: Autopilo
   const left = timed ? countdownText(q.deadline!, now) : null;
 
   const send = async (chosen: string, ownerConfirmed = false) => {
-    const shots = Object.entries(shotNotes)
-      .filter(([, n]) => n.trim())
-      .map(([shotId, n]) => ({ shotId, note: n.trim() }));
+    const shots = picking
+      ? (q.shots ?? []).map((s) => ({ shotId: s.shotId, note: (shotNotes[s.shotId] ?? '').trim(), ...(shotPicks[s.shotId] ? { pick: shotPicks[s.shotId] } : {}) }))
+      : Object.entries(shotNotes)
+          .filter(([, n]) => n.trim())
+          .map(([shotId, n]) => ({ shotId, note: n.trim() }));
     const ok = await act.run(() =>
       api.post(`/api/projects/${projectId}/autopilot/answer`, { key: q.key, chosen, note: note.trim(), chips, shots, ...(ownerConfirmed ? { ownerConfirmed: true } : {}) }),
     );
@@ -851,12 +882,35 @@ function QuestionCard({ projectId, q, reload }: { projectId: string; q: Autopilo
       )}
       {q.shots && q.shots.length > 0 && (
         <div className="stack gap-s">
-          <b className="small">הערה לכל שוט (לא חובה)</b>
+          <b className="small">{picking ? 'מה עושים בכל שוט (ההמלצה של הסוכן מסומנת), והערה לא חובה' : 'הערה לכל שוט (לא חובה)'}</b>
           {q.shots.map((s) => (
-            <label key={s.shotId} className="row gap-s">
-              <span className="small ap-shot-label">{`שוט ${s.number}`}</span>
-              <input className="grow" value={shotNotes[s.shotId] ?? ''} onChange={(e) => setShotNotes((m) => ({ ...m, [s.shotId]: e.target.value }))} />
-            </label>
+            <div key={s.shotId} className="stack gap-s" dir="rtl" style={{ textAlign: 'right' }}>
+              {/* div ולא label: label היה מעביר לחיצה על "שוט N" לכפתור הבחירה הראשון ("לשדרג") */}
+              <div className="row gap-s">
+                <span className="small ap-shot-label">{`שוט ${s.number}`}</span>
+                {picking && (
+                  <span className="chips">
+                    {q.shotPicks!.map((o) => (
+                      <button
+                        key={o.id}
+                        type="button"
+                        className={`chip ${shotPicks[s.shotId] === o.id ? 'chip-on' : ''}`}
+                        onClick={() => setShotPicks((m) => ({ ...m, [s.shotId]: o.id }))}
+                      >
+                        {o.label}
+                      </button>
+                    ))}
+                  </span>
+                )}
+                <input
+                  className="grow"
+                  aria-label={`הערה לשוט ${s.number}`}
+                  value={shotNotes[s.shotId] ?? ''}
+                  onChange={(e) => setShotNotes((m) => ({ ...m, [s.shotId]: e.target.value }))}
+                />
+              </div>
+              {s.detail && <span className="muted small">{s.detail}</span>}
+            </div>
           ))}
         </div>
       )}

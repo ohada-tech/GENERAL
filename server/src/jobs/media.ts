@@ -145,7 +145,7 @@ function persistMedia(ctx: Ctx, job: Job, r: MediaOut) {
   return { mediaId: m.id, assetId, credits: r.credits };
 }
 
-const KIND: Record<Media['kind'], string> = { frame: 'תמונה', clip: 'קליפ', voiceover: 'קריינות', music: 'מוזיקה', final: 'סרטון סופי' };
+const KIND: Record<Media['kind'], string> = { frame: 'תמונה', clip: 'קליפ', voiceover: 'קריינות', music: 'מוזיקה', final: 'סרטון סופי', vo_segment: 'קטע קריינות', lipsync: 'ליפסינק' };
 
 function failMedia(ctx: Ctx, job: Job, err: unknown) {
   const id = String(job.payload.mediaId ?? '');

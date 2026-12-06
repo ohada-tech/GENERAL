@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import type { Brief } from './brief.js';
 
-export const AUTOPILOT_STEPS = ['brief', 'concept', 'script', 'voice', 'storyboard', 'look', 'images', 'animation', 'motion', 'sound', 'edit', 'qa', 'review'] as const;
+export const AUTOPILOT_STEPS = ['brief', 'concept', 'script', 'voice', 'storyboard', 'look', 'images', 'animation', 'lipsync', 'motion', 'sound', 'edit', 'qa', 'review'] as const;
 export type AutopilotStep = (typeof AUTOPILOT_STEPS)[number];
 export const AUTOPILOT_STEP_LABELS: Record<AutopilotStep, string> = {
   brief: 'אפיון',
@@ -16,6 +16,7 @@ export const AUTOPILOT_STEP_LABELS: Record<AutopilotStep, string> = {
   look: 'דמויות ולוק',
   images: 'תמונות',
   animation: 'הנפשה',
+  lipsync: 'ליפסינק',
   motion: 'מושן גרפיק',
   sound: 'מוזיקה וסאונד',
   edit: 'עריכה',
@@ -151,6 +152,16 @@ export const autopilotPolicySchema = z.object({
   versions: z.array(z.string().max(8)).max(4).default([]),
   /** מי מאשר אצל הלקוח (לתצוגה בלבד; שום דבר לא נשלח) */
   approver: z.string().max(120).default(''),
+  /**
+   * מעבר ריאליזם על תמונות שכבר אושרו: סוכן בודק כל פריים ב-100% מול רשימת הריאליזם ומציע keep/upgrade/redo,
+   * ואוהד בוחר לכל שוט. רק הבעלים מדליק (שדרוג = ג'נרציה חדשה). כשדלוק — תחנת התמונות מחכה תמיד.
+   */
+  realismPass: z.boolean().default(false),
+  /**
+   * תקרה לשוט ליפסינק (Intone) בקרדיטים. אין מחיר ידוע מראש, ולכן 0 = שואלים את הבעלים לפני כל הרצה.
+   * רק הבעלים מעלה. המחיר בפועל נבדק ב-worker מול התקרה הזו לפני כל יצירה.
+   */
+  lipsyncCredits: z.number().min(0).max(2_000).default(0),
 });
 export type AutopilotPolicy = z.infer<typeof autopilotPolicySchema>;
 export const defaultPolicy = (): AutopilotPolicy => autopilotPolicySchema.parse({});
@@ -169,6 +180,8 @@ export function policyLoosened(before: AutopilotPolicy, after: AutopilotPolicy):
   if (after.route === 'credits' && before.route !== 'credits') out.push('route');
   if (after.ownerOnlyModels === 'allow' && before.ownerOnlyModels !== 'allow') out.push('ownerOnlyModels');
   if (after.clientApproval === 'skip' && before.clientApproval !== 'skip') out.push('clientApproval');
+  if (after.realismPass && !before.realismPass) out.push('realismPass');
+  if (after.lipsyncCredits > before.lipsyncCredits) out.push('lipsyncCredits');
   return out;
 }
 /** התחנות בפועל: לפי רמת האמון, בלי תחנות שהבעלים הוריד מברירת המחדל של הסטודיו (הסרטון הסופי תמיד נשאר) */
@@ -230,8 +243,25 @@ export interface AutopilotQuestion {
   items: Array<{ label: string; link: string }>;
   link: string;
   /** השוטים שאפשר לכתוב לכל אחד מהם הערה ("לתקן" שנוגע לשוטים מסוימים) */
-  shots?: Array<{ shotId: string; number: number }>;
+  shots?: Array<{ shotId: string; number: number; pick?: ShotPick; detail?: string }>;
+  /** בחירה לכל שוט (למשל במעבר ריאליזם): האפשרויות, וברירת המחדל לכל שוט ב-shots[].pick */
+  shotPicks?: Array<{ id: ShotPick; label: string }>;
 }
+
+/**
+ * שאלות שמשחררות ג'נרציות בתשלום בלי להיות שאלת תשלום: הפיילוט של הליפסינק ("להמשיך לשאר") והשוטים התקועים ("עוד ניסיונות").
+ * כמו כסף ותחנה מוגנת — עונה רק הבעלים, באישור מפורש.
+ */
+export const OWNER_ONLY_QUESTION_PREFIXES = ['lipsync:pilot:', 'lipsync:stuck:'] as const;
+/** החלטה נעולה: כסף, תחנה מוגנת או שחרור של ג'נרציות בתשלום — השרת דורש את הבעלים ואישור מפורש */
+export const isLockedQuestion = (q: Pick<AutopilotQuestion, 'type' | 'stop' | 'key'>) =>
+  q.type === 'payment' || (q.stop !== null && PROTECTED_STOPS.includes(q.stop)) || OWNER_ONLY_QUESTION_PREFIXES.some((p) => q.key.startsWith(p));
+
+/** בחירה לשוט בודד בשאלה עם בחירה לכל שוט */
+export const SHOT_PICKS = ['upgrade', 'redo', 'keep'] as const;
+export type ShotPick = (typeof SHOT_PICKS)[number];
+export const SHOT_PICK_LABELS: Record<ShotPick, string> = { upgrade: 'לשדרג', redo: 'מחדש', keep: 'להשאיר' };
+export const isShotPick = (v: unknown): v is ShotPick => typeof v === 'string' && (SHOT_PICKS as readonly string[]).includes(v);
 
 /** כל החלטה שנשאלה: מה המליצה המערכת, מה נבחר — מצב צל לכיול התחנות */
 export interface AutopilotDecision {

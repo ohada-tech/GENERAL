@@ -26,12 +26,15 @@ import { emit } from '../../workflow/events.js';
 import {
   approveStage,
   handledRevisionShots,
+  invalidateShotMotion,
   latestMedia,
   pickVersion,
   productionScript,
   regenerateItem,
   setItemApproval,
+  realismOf,
   setMediaQa,
+  setMediaRealism,
   storyboardEditingAfterApproval,
   type ProductionStage,
 } from '../../workflow/production.js';
@@ -53,6 +56,7 @@ import { pickVoiceTake, requestVoiceQa, voiceQaOf } from '../voice-qa.js';
 import { workerBeats } from '../worker-beats.js';
 
 export { AUTOPILOT_ACTOR };
+export { invalidateShotMotion, realismOf, setMediaRealism };
 export {
   activeShotFixes,
   approveScriptInternal,

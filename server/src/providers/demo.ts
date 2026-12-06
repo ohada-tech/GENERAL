@@ -76,6 +76,7 @@ export class DemoTextProvider implements TextProvider {
       imageModel: defaults.imageModel,
       animationModel: defaults.animationModel,
       animationModelReason: 'ברירת מחדל של הפרויקט (DEMO)',
+      lipsync: false,
     }));
     return { data: shots, provider: this.id, model: 'demo-template' };
   }

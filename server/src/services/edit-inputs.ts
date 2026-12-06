@@ -94,7 +94,12 @@ export function editInputs(ctx: Ctx, projectId: string): EditInputs {
   const srcs: Record<string, string> = {};
   const list: EdlShotInput[] = [];
   shots.forEach((s, k) => {
-    const clip = latest.get(`clip:${s.id}`);
+    // שוט ליפסינק: הקליפ אחרי Intone (מאושר / עבר בדיקה) מחליף את קליפ ההנפשה, והקריינות יורדת מתחתיו (דיאלוג)
+    const lip = s.lipsync ? latest.get(`lipsync:${s.id}`) : undefined;
+    const seg = s.lipsync ? latest.get(`vo_segment:${s.id}`) : undefined;
+    // קליפ שנוצר לפני קטע הקריינות הנוכחי נוצר מקול אחר: לא נכנס לסרט
+    const lipOk = usable(lip) && (!seg || lip!.createdAt >= seg.createdAt);
+    const clip = lipOk ? lip : latest.get(`clip:${s.id}`);
     const frame = latest.get(`frame:${s.id}`);
     const scene = scenes[s.sceneIndex];
     const card = isEndCardShot(s) && k === shots.length - 1;
@@ -128,8 +133,8 @@ export function editInputs(ctx: Ctx, projectId: string): EditInputs {
       sourceSec: kind === 'still' ? null : mediaSec(m),
       fps: num(m?.params.fps),
       window: pair(m?.params.window),
-      dialogue: isDialogueShot(s),
-      speech: pair(m?.params.speech),
+      dialogue: isDialogueShot(s) || lipOk,
+      speech: pair(m?.params.speech) ?? (lipOk ? pair(seg?.params.speech) : null),
       ambience: m?.params.ambience === true,
       hero: isHeroShot(s),
       endCard: card,

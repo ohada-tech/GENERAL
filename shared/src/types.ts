@@ -84,7 +84,8 @@ export type JobType =
   | 'storyboard.qa'
   | 'sfx.generate'
   | 'script.calibrate'
-  | 'script.qa';
+  | 'script.qa'
+  | 'vo.segment';
 
 export const JOB_LABELS: Record<JobType, string> = {
   'script.generate': 'יצירת טיוטת תסריט',
@@ -106,6 +107,7 @@ export const JOB_LABELS: Record<JobType, string> = {
   'sfx.generate': 'יצירת אפקטים',
   'script.calibrate': 'כיול בדיקת התסריטים',
   'script.qa': 'בדיקת תסריט',
+  'vo.segment': 'חיתוך קטעי קריינות לליפסינק',
 };
 
 export const JOB_STAGE: Record<JobType, StageKey> = {
@@ -130,6 +132,7 @@ export const JOB_STAGE: Record<JobType, StageKey> = {
   'sfx.generate': 'brief',
   'script.calibrate': 'brief',
   'script.qa': 'brief',
+  'vo.segment': 'brief',
 };
 
 export interface Job {

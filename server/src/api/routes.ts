@@ -257,6 +257,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     cmd.moveShot(ctx, (req.params as any).sid, ((req.body ?? {}) as Body).direction === 'up' ? 'up' : 'down'),
   );
   app.post('/api/projects/:id/shots/approve-all', async (req) => cmd.approveAllShots(ctx, (req.params as any).id));
+  app.post('/api/shots/:sid/lipsync', async (req) => cmd.setShotLipsync(ctx, (req.params as any).sid, (req.body as any)?.on));
   app.post('/api/shots/:sid/approve', async (req) => cmd.setShotApproval(ctx, (req.params as any).sid, 'approved'));
   // הערת תיקון על שוט: נשמרת, ו-Claude מתקן את השוט מיד ברקע (apply: false = רק לשמור)
   app.post('/api/shots/:sid/request-revision', async (req) => {
@@ -578,6 +579,11 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/api/media/:mid/variants', async (req) => act.variants(ctx, (req.params as any).mid, Number(((req.body ?? {}) as Body).count ?? 3)));
   app.post('/api/projects/:id/production/:stage/fix-qa', async (req) => act.fixQaFailures(ctx, (req.params as any).id, (req.params as any).stage === 'animation' ? 'animation' : 'images'));
   app.post('/api/media/:mid/qa', async (req) => prod.setMediaQa(ctx, (req.params as any).mid, (req.body ?? {}) as { verdict?: string; note?: string; rules?: unknown }));
+  // בדיקת ריאליזם של סוכן (מעבר ריאליזם): keep/upgrade/redo + ליקויים והצעה. ההחלטה (decision) נכתבת רק מהתשובה של הבעלים בטייס
+  app.post('/api/media/:mid/realism', async (req) => {
+    const b = (req.body ?? {}) as Body;
+    return prod.setMediaRealism(ctx, (req.params as any).mid, { verdict: b.verdict, severity: b.severity, issues: b.issues, proposal: b.proposal });
+  });
   // משימות ל-Claude מכפתור: הרצה באנלימיטד, בדיקת איכות
   app.get('/api/projects/:id/agent', async (req) => agent.listTasks(ctx, (req.params as any).id));
   app.post('/api/projects/:id/agent', async (req, reply) => {

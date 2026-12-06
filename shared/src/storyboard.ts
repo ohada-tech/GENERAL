@@ -20,6 +20,8 @@ export const shotFieldsSchema = z.object({
   imageModel: z.string().default(''),
   animationModel: z.string().default(''),
   animationModelReason: z.string().default(''),
+  /** שוט שבו דמות על המסך אומרת את הקריינות למצלמה: אחרי ההנפשה עובר ליפסינק (Intone) עם קטע הקריינות שלו */
+  lipsync: z.boolean().default(false),
 });
 
 export type ShotFields = z.infer<typeof shotFieldsSchema>;

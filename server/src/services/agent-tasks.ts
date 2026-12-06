@@ -123,6 +123,7 @@ function blocksOf(kind: AgentKind, data: Record<string, unknown>): AgentBlock[] 
 
 /** מה Claude אמר שעשה — יכול רק להוריד את הספירה של השרת */
 function said(kind: AgentKind, d: Record<string, unknown>): number | null {
+  if (kind === 'realism') return Array.isArray(d.judged) ? d.judged.length : null;
   if (kind === 'qa') {
     const parts = [d.passed, d.failed, d.unsure].map(num).filter((n): n is number => n !== null);
     if (parts.length) return parts.reduce((a, b) => a + b, 0);
@@ -141,9 +142,10 @@ function serverCount(ctx: Ctx, r: Row, input: Record<string, unknown>): { produc
   // מה שהגיע אחרי שהמשימה נסגרה הוא לא שלה
   const since = r.started_at;
   const until = r.finished_at ?? '9999';
-  if (r.kind === 'qa') {
+  if (r.kind === 'qa' || r.kind === 'realism') {
+    const path = r.kind === 'qa' ? '$.qa.at' : '$.realism.at';
     const judged = targets.filter((id) => {
-      const m = ctx.db.prepare("SELECT json_extract(params, '$.qa.at') AS at FROM media WHERE id = ?").get(id) as { at: string | null } | undefined;
+      const m = ctx.db.prepare('SELECT json_extract(params, ?) AS at FROM media WHERE id = ?').get(path, id) as { at: string | null } | undefined;
       return !!m?.at && m.at >= since && m.at <= until;
     });
     return { produced: judged.length, expected };
@@ -215,6 +217,7 @@ function map(ctx: Ctx, r: Row): AgentTask {
 
 function title(kind: AgentKind, stage: AgentStage, scope: 'pilot' | 'all', input: Record<string, unknown>, count: number) {
   if (kind === 'qa') return `בדיקת איכות · ${STAGE_HE[stage]}`;
+  if (kind === 'realism') return `מעבר ריאליזם · ${count === 1 ? 'תמונה אחת' : `${count} תמונות`}`;
   if (kind === 'look') return 'דמויות ולוק · רפרנסים מאושרים לשוטים';
   if (kind === 'motion') return `מושן גרפיק בקוד · ${count === 1 ? 'שוט אחד' : `${count} שוטים`}${Array.isArray(input.redo) && input.redo.length ? ' · תיקון' : ''}`;
   if (kind === 'final_qa') return `בדיקה סופית של הסרטון · סבב ${Number(input.round) || 1}`;
@@ -283,12 +286,16 @@ function targetsOf(
     return { _targets: ids, _expected: ids.length * variants, _variants: variants };
   }
   if (kind === 'motion') return t.shotIds ? { _targets: t.shotIds, _expected: t.shotIds.length, _variants: 1 } : null;
+  if (kind === 'realism') {
+    const ids = realismMedia(ctx, projectId, t.shotIds).map((m) => m.id);
+    return { _targets: ids, _expected: ids.length, _variants: 1 };
+  }
   if (kind === 'qa') {
     const { latest } = latestMedia(ctx, projectId);
     const sb = currentStoryboard(ctx.db, projectId);
     const shots = (sb ? listShots(ctx.db, sb.id) : []).filter((s) => !t.shotIds?.length || t.shotIds.includes(s.id));
     const ids = shots
-      .map((s) => latest.get(`${stage === 'animation' ? 'clip' : 'frame'}:${s.id}`))
+      .map((s) => latest.get(`${stage === 'animation' ? 'clip' : stage === 'lipsync' ? 'lipsync' : 'frame'}:${s.id}`))
       .filter((m) => m && (m.status === 'ready' || (!!t.shotIds?.length && m.status === 'approved')))
       .map((m) => m!.id);
     return { _targets: ids, _expected: ids.length, _variants: 1 };
@@ -305,8 +312,23 @@ function cleanInput(v: unknown): Record<string, unknown> {
   return Object.fromEntries(Object.entries(JSON.parse(text) as Record<string, unknown>).filter(([k]) => !k.startsWith('_')));
 }
 
+/** התמונות שמעבר הריאליזם בודק: התמונה הנוכחית (מאושרת או מוכנה) של כל שוט שנבחר, או של כל השוטים */
+function realismMedia(ctx: Ctx, projectId: string, shotIds: string[] | undefined) {
+  const { latest } = latestMedia(ctx, projectId);
+  const sb = currentStoryboard(ctx.db, projectId);
+  return (sb ? listShots(ctx.db, sb.id) : [])
+    .filter((s) => !shotIds?.length || shotIds.includes(s.id))
+    .map((s) => latest.get(`frame:${s.id}`))
+    .filter((m): m is NonNullable<typeof m> => !!m && (m.status === 'approved' || m.status === 'ready'));
+}
+
 /** בדיקות לפי סוג: יש על מה לעבוד */
 function checkKind(ctx: Ctx, projectId: string, kind: AgentKind, input: Record<string, unknown>, shotIds: string[] | undefined) {
+  if (kind === 'realism') {
+    const media = realismMedia(ctx, projectId, shotIds);
+    if (!media.length) throw new GateError('אין תמונות מאושרות או מוכנות לבדיקת ריאליזם', 409);
+    return media.map((m) => m.shotId!).filter(Boolean);
+  }
   if (kind === 'look' && !currentStoryboard(ctx.db, projectId)) throw new GateError('אין עדיין סטורי בורד שאפשר לצרף אליו רפרנסים', 409);
   if (kind === 'motion') {
     const motion = externalRequests(ctx, projectId).motion.map((s) => s.shotId);
@@ -351,7 +373,7 @@ export function requestAgentTask(
   if (!p) throw new NotFoundError('פרויקט');
   const kind = AGENT_KINDS.find((k) => k === input.kind);
   if (!kind) throw new GateError('סוג משימה לא מוכר', 400);
-  const stage: AgentStage = KIND_STAGE[kind] ?? (input.stage === 'animation' ? 'animation' : 'images');
+  const stage: AgentStage = KIND_STAGE[kind] ?? (input.stage === 'animation' ? 'animation' : input.stage === 'lipsync' && kind === 'qa' ? 'lipsync' : 'images');
   const scope = input.scope === 'pilot' ? 'pilot' : 'all';
   const actor = input.by || (ctx.auto ? AUTOPILOT_ACTOR : 'אוהד');
   const extra = cleanInput(input.input);

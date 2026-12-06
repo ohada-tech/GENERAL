@@ -447,7 +447,7 @@ function StageCard(props: {
   );
 }
 
-const ACCEPT: Record<MediaKind, string> = { frame: 'image/*', clip: 'video/*', final: 'video/*', voiceover: 'audio/*', music: 'audio/*' };
+const ACCEPT: Record<MediaKind, string> = { frame: 'image/*', clip: 'video/*', final: 'video/*', voiceover: 'audio/*', music: 'audio/*', vo_segment: 'audio/*', lipsync: 'video/*' };
 
 function UploadButton({ kind, onFile }: { kind: MediaKind; onFile: (f: File) => void }) {
   return (

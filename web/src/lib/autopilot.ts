@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CREDIT_USD, PROTECTED_STOPS, type AutopilotQuestion } from '@apos/shared';
+import { CREDIT_USD } from '@apos/shared';
 import { api, ApiError, isCloud } from './api';
 
 /* עזרים טהורים למסכי הטייס וה-DNA (בלי JSX), ו-hook לנתיבים שקיימים רק בשרת */
@@ -23,8 +23,8 @@ export function countdownText(deadline: string, now = Date.now()): string | null
   return m ? `${hours} ו-${m} דקות` : hours;
 }
 
-/** החלטה נעולה: כסף או תחנה מוגנת — השרת דורש אישור מפורש של הבעלים */
-export const isLockedQuestion = (q: Pick<AutopilotQuestion, 'type' | 'stop'>) => q.type === 'payment' || (q.stop !== null && PROTECTED_STOPS.includes(q.stop));
+/** החלטה נעולה: אותו כלל כמו בשרת (כסף, תחנה מוגנת, שחרור ג'נרציות בתשלום) */
+export { isLockedQuestion } from '@apos/shared';
 
 /** האפשרויות בסדר תצוגה: ההמלצה ראשונה */
 export function orderedOptions<T extends { id: string }>(options: T[], recommended: string): T[] {

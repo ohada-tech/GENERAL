@@ -6,6 +6,7 @@ import {
   IMAGE_MODEL_OPTIONS,
   REFERENCE_CATEGORIES,
   SHOT_APPROVAL_LABELS,
+  suggestLipsync,
   VERIFICATION_LABELS,
   type Asset,
   type Reference,
@@ -746,6 +747,26 @@ function ShotEditor({
             <Field label="נימוק לבחירת מודל ההנפשה">
               <input value={f.animationModelReason} disabled={readOnly} onChange={(e) => set('animationModelReason', e.target.value)} />
             </Field>
+          </div>
+          {/* ליפסינק: הוראת הפקה, ניתן לשנות גם בסטורי בורד מאושר (לא מחזיר את השוט לבדיקה) */}
+          <div dir="rtl" style={{ textAlign: 'right', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+              <input
+                type="checkbox"
+                checked={!!f.lipsync}
+                disabled={act.busy || refsLocked}
+                onChange={async (e) => {
+                  const on = e.target.checked;
+                  const r = await act.run(() => api.post(`/api/shots/${shot.id}/lipsync`, { on }));
+                  if (r) {
+                    setF((x) => ({ ...x, lipsync: on }));
+                    await onChanged();
+                  }
+                }}
+              />
+              ליפסינק (הדמות אומרת את הקריינות למצלמה, Intone בהיגספילד)
+            </label>
+            {suggestLipsync(f) && !f.lipsync && <Tag>מומלץ: שוט דיבור</Tag>}
           </div>
         </div>
 

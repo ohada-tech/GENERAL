@@ -14,3 +14,4 @@ export * from './dna.js';
 export * from './autopilot.js';
 export * from './edl.js';
 export * from './edl-build.js';
+export * from './lipsync.js';

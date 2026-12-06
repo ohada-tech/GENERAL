@@ -96,7 +96,7 @@ describe('preflight: אפיון מלא', () => {
     expect(v.plan.blockers).toEqual([]);
     expect(v.ready).toBe(true);
     expect(v.plan.warnings.join(' ')).toContain('לא מחוברים עכשיו במחשב');
-    expect(v.plan.steps.map((s) => s.key)).toEqual(['brief', 'concept', 'script', 'voice', 'storyboard', 'look', 'images', 'animation', 'motion', 'sound', 'edit', 'qa', 'review']);
+    expect(v.plan.steps.map((s) => s.key)).toEqual(['brief', 'concept', 'script', 'voice', 'storyboard', 'look', 'images', 'animation', 'lipsync', 'motion', 'sound', 'edit', 'qa', 'review']);
     expect(v.plan.credits).toBe(0);
     expect(projectPolicy(ctx, pid).voiceId).toBe('voiceAbc123');
   });

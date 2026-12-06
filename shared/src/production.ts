@@ -5,7 +5,8 @@
  */
 export const KIE_USD_PER_CREDIT = 0.005;
 
-export type MediaKind = 'frame' | 'clip' | 'voiceover' | 'music' | 'final';
+/** vo_segment = קטע הקריינות של שוט ליפסינק (נחתך בשקט); lipsync = הקליפ אחרי ליפסינק (Intone) */
+export type MediaKind = 'frame' | 'clip' | 'voiceover' | 'music' | 'final' | 'vo_segment' | 'lipsync';
 export type MediaStatus = 'generating' | 'ready' | 'approved' | 'rejected' | 'failed';
 
 export interface Media {

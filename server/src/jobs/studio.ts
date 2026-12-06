@@ -7,6 +7,7 @@ import { scriptCalibrateHandler, scriptQaHandler } from '../services/script-cali
 import { sfxHandler } from '../services/sfx.js';
 import { storyboardQaHandler } from '../services/storyboard-qa.js';
 import { voiceQaHandler } from '../services/voice-qa.js';
+import { voSegmentHandler } from '../services/lipsync.js';
 import { getProject } from '../db/repo.js';
 
 /** בחירת רעיון כשלב נפרד, לפני התסריט: הבנת המוצר (אם חסרה), 3 כיוונים, ניקוד ובחירה */
@@ -29,4 +30,5 @@ export const STUDIO_HANDLERS = {
   'script.qa': scriptQaHandler,
   'storyboard.qa': storyboardQaHandler,
   'sfx.generate': sfxHandler,
+  'vo.segment': voSegmentHandler,
 };

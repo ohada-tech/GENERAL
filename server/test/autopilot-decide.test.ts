@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultPolicy, type AutopilotDecision, type AutopilotPolicy, type QualityIssue } from '@apos/shared';
 import { decide } from '../src/services/autopilot/decide.js';
-import type { Action, ActionRow, Decision, ScriptCheck, Snap, StageItem, TaskLite, VoiceTake } from '../src/services/autopilot/types.js';
+import type { Action, ActionRow, Decision, LipsyncItem, ScriptCheck, Snap, StageItem, TaskLite, VoiceTake } from '../src/services/autopilot/types.js';
 
 const NOW = Date.parse('2026-01-01T10:00:00Z');
 const T0 = '2026-01-01T09:00:00.000Z';
@@ -81,6 +81,7 @@ function snap(o: Over = {}): Snap {
     look: { needed: false, why: 'אין דמויות' },
     images: { gate: true, items: [item(1), item(2), item(3)] },
     animation: { gate: true, items: [item(1), item(2), item(3)] },
+    lipsync: { items: [] },
     sound: { musicOn: false, music: null, musicFailed: '', sfx: [], gate: true },
     edit: { sig: 'sig1', missing: [], fails: [], last: null, gate: true, final: { mediaId: 'f1', editId: 'e1', status: 'approved', requestedAt: at(30) } },
     final: { report: null },
@@ -675,5 +676,250 @@ describe('decide: bridge-offline job wait names the worker', () => {
     const plain = D(snap({ script: sc, jobs: [{ ...job, status: 'running', lastError: null }] }));
     expect(plain.type).toBe('wait');
     expect((plain as { worker?: string }).worker).toBeUndefined();
+  });
+});
+
+describe('decide B: storyboard fix never auto-sent for a shot whose frame is approved', () => {
+  const issue = (o: Partial<QualityIssue>): QualityIssue => ({ severity: 'fail', issue: 'בעיה', fix: 'תיקון', ...o }) as QualityIssue;
+  const board = (issues: QualityIssue[], approvedFrames: string[]) => ({
+    board: { id: 'b1', status: 'draft' },
+    shots: [1, 2, 3].map((n) => ({ id: `s${n}`, number: n })),
+    matchesScript: true,
+    scriptId: 'v1',
+    reopened: false,
+    fixing: [],
+    hasMedia: true,
+    artifact: 'a1',
+    report: { verdict: 'fail', summary: '', issues },
+    ownerNotes: [],
+    approvedFrames,
+  });
+  const notDone = { images: { gate: false, items: [] }, animation: { gate: false, items: [] } };
+
+  it('fail on a shot with an approved frame → untimed question, keep recommended; fix carries approved', () => {
+    const d = asAsk(run(snap({ ...notDone, policyPatch: { trust: 3 }, storyboard: board([issue({ shotId: 's1', shotNumber: 1, issue: 'הידיים של הקמע' })], ['s1']) })));
+    expect(d.question.key.startsWith('storyboard:approvedfix:')).toBe(true);
+    expect(d.question.timed).toBe(false);
+    expect(d.question.recommended).toBe('keep');
+    expect((d.question as { deadline?: unknown }).deadline ?? null).toBeNull();
+    expect(d.effects.fix).toEqual([{ do: 'storyboard.fix', items: [{ shotId: 's1', note: 'הידיים של הקמע ← תיקון' }], approved: true }]);
+    expect(d.effects.keep).toEqual([]);
+  });
+  it('mixed: other shots are fixed automatically only after the owner answered about the held one', () => {
+    const issues = [issue({ shotId: 's1', shotNumber: 1 }), issue({ shotId: 's2', shotNumber: 2 })];
+    const q = asAsk(run(snap({ ...notDone, policyPatch: { trust: 3 }, storyboard: board(issues, ['s1']) })));
+    const d = asDo(run(snap({ ...notDone, policyPatch: { trust: 3 }, storyboard: board(issues, ['s1']), decisions: [answered(q.question.key, 'keep')] })));
+    expect(d.key).toBe('storyboard.fix:r1');
+    expect(d.action).toMatchObject({ do: 'storyboard.fix', items: [{ shotId: 's2' }] });
+    expect((d.action as { items: Array<{ shotId: string }> }).items.map((i) => i.shotId)).not.toContain('s1');
+  });
+  it('kept and nothing else left → approves like a pass (trust 3)', () => {
+    const issues = [issue({ shotId: 's1', shotNumber: 1 })];
+    const q = asAsk(run(snap({ ...notDone, policyPatch: { trust: 3 }, storyboard: board(issues, ['s1']) })));
+    const d = asDo(run(snap({ ...notDone, policyPatch: { trust: 3 }, storyboard: board(issues, ['s1']), decisions: [answered(q.question.key, 'keep')] })));
+    expect(d.action).toEqual({ do: 'storyboard.approve' });
+  });
+  it('no decision ever contains an automatic storyboard.fix for an approved-frame shot', () => {
+    for (const trust of [1, 2, 3] as const) {
+      const d = run(snap({ ...notDone, policyPatch: { trust }, storyboard: board([issue({ shotId: 's3', shotNumber: 3 })], ['s3']) }));
+      if (d.type === 'do') expect(d.action.do).not.toBe('storyboard.fix');
+    }
+  });
+});
+
+describe('decide A: realism pass', () => {
+  const rr = (verdict: 'keep' | 'upgrade' | 'redo', decision: 'keep' | 'upgrade' | 'redo' | null = null) => ({ verdict, severity: verdict === 'keep' ? 2 : 7, issues: verdict === 'keep' ? [] : ['עור שעווה'], proposal: verdict === 'keep' ? '' : 'אור רך מהחלון', decision });
+  const images = (items: StageItem[], gate = true) => ({ images: { gate, items } });
+  const on = { realismPass: true, trust: 3 as const };
+
+  it('off by default: approved images stay done, no realism task', () => {
+    expect(defaultPolicy().realismPass).toBe(false);
+    expect(run(snap())).toMatchObject({ type: 'done' });
+  });
+  it('on: approved frames without a check → one agent task of kind realism (not an approval)', () => {
+    const d = asDo(run(snap({ policyPatch: on })));
+    expect(d.key).toBe('images.realism:1');
+    expect(d.action).toMatchObject({ do: 'agent', kind: 'realism', stage: 'images', shotIds: ['s1', 's2', 's3'] });
+  });
+  it('waits while the realism task runs', () => {
+    const tasks = [{ id: 't1', kind: 'realism', stage: 'images', active: true, mine: true, status: 'running', result: '' }] as unknown as TaskLite[];
+    expect(run(snap({ policyPatch: on, tasks }))).toMatchObject({ type: 'wait', for: 'worker' });
+  });
+  it('all checked → one untimed owner question with per-shot picks and pause', () => {
+    const its = [item(1, { realism: rr('keep') }), item(2, { realism: rr('upgrade') }), item(3, { realism: rr('redo') })];
+    const d = asAsk(run(snap({ policyPatch: on, ...images(its) })));
+    expect(d.question.key.startsWith('images:realism:')).toBe(true);
+    expect(d.question.timed).toBe(false);
+    expect(d.question.options.map((o) => o.id)).toEqual(['apply', 'keep', 'pause']);
+    expect(d.question.shots?.map((x) => [x.shotId, x.pick])).toEqual([
+      ['s1', 'keep'],
+      ['s2', 'upgrade'],
+      ['s3', 'redo'],
+    ]);
+    expect(d.question.shotPicks?.map((p) => p.id)).toEqual(['upgrade', 'redo', 'keep']);
+    expect(d.effects.apply?.[0]).toMatchObject({ do: 'realism.apply', items: [{ shotId: 's1', verdict: 'keep' }, { shotId: 's2', verdict: 'upgrade' }, { shotId: 's3', verdict: 'redo' }] });
+    expect(d.effects.keep?.[0]).toMatchObject({ do: 'realism.apply', all: 'keep' });
+  });
+  it('decided shots are not asked again', () => {
+    const its = [item(1, { realism: rr('keep', 'keep') }), item(2, { realism: rr('upgrade', 'keep') }), item(3, { realism: rr('keep', 'keep') })];
+    expect(run(snap({ policyPatch: on, ...images(its) }))).toMatchObject({ type: 'done' });
+  });
+  it('a new take made from the pick gets normal QA (no second realism check)', () => {
+    const its = [item(1, { realism: rr('keep', 'keep') }), item(2, { mediaId: 'm2b', status: 'ready', qa: null, realism: null, realismFollowup: true }), item(3, { realism: rr('keep', 'keep') })];
+    const d = asDo(run(snap({ policyPatch: on, ...images(its, false), animation: { gate: false, items: [] } })));
+    expect(d.action).toMatchObject({ do: 'agent', kind: 'qa', stage: 'images' });
+  });
+  it('then the images stop is untimed while realismPass is on, even when the stop was dropped and animation is free', () => {
+    const its = [item(1, { status: 'ready', realism: rr('keep', 'keep') }), item(2, { status: 'ready', realismFollowup: true }), item(3, { status: 'ready', realism: rr('keep', 'keep') })];
+    const d = asAsk(run(snap({ policyPatch: { ...on, route: 'unlimited' }, ...images(its, false), animation: { gate: false, items: [] } })));
+    expect(d.question.stop).toBe('images');
+    expect(d.question.timed).toBe(false);
+    expect((d.question as { deadline?: unknown }).deadline ?? null).toBeNull();
+  });
+});
+
+describe('decide C: lipsync step', () => {
+  const li = (n: number, o: Partial<LipsyncItem> = {}): LipsyncItem => ({
+    shotId: `s${n}`,
+    number: n,
+    face: true,
+    frameOk: true,
+    segment: { mediaId: `seg${n}`, status: 'ready', voTake: 'vo1' },
+    mediaId: null,
+    status: null,
+    qa: null,
+    qaNote: '',
+    manual: false,
+    ...o,
+  });
+  const voice = { needed: true, configured: true, hasVoice: true, textKey: 'tk', hasScript: true, takes: [take('vo1', { approved: true })], best: null };
+  const base = (items: LipsyncItem[], o: Over = {}, policyPatch: Partial<AutopilotPolicy> = {}) =>
+    snap({ voice, lipsync: { items }, budget: { cap: 1000, spent: 0, left: 1000, daily: 0, today: 0 }, policyPatch: { trust: 3, capCredits: 1000, ...policyPatch }, ...o });
+  const step = (s: Snap) => stepOf(s, 'lipsync');
+
+  it('no lipsync shots → skipped, film is done', () => {
+    expect(run(snap())).toMatchObject({ type: 'done' });
+  });
+  it('WALK order: lipsync comes right after animation', () => {
+    const keys = decide(snap()).trace.map((t) => t.key);
+    expect(keys.indexOf('lipsync')).toBe(keys.indexOf('animation') + 1);
+  });
+  it('missing segments → cuts them from the film take', () => {
+    const d = asDo(run(base([li(1, { segment: null }), li(2, { segment: { mediaId: 'x', status: 'ready', voTake: 'old' } })])));
+    expect(d.action).toEqual({ do: 'lipsync.segments', voMediaId: 'vo1', shotIds: ['s1', 's2'] });
+  });
+  it('unknown price (lipsyncCredits 0) → untimed payment question with ceilings shown, never a run', () => {
+    const d = asAsk(run(base([li(1), li(2)])));
+    expect(d.question.type).toBe('payment');
+    expect(d.question.key.startsWith('pay:lipsync:price:')).toBe(true);
+    expect(d.question.timed).toBe(false);
+    expect(d.effects.c50).toEqual([{ do: 'policy.set', patch: { lipsyncCredits: 50 } }]);
+    expect(d.question.options.find((o) => o.id === 'c50')?.label).toContain('$');
+  });
+  it('price above maxJobCredits → pay question', () => {
+    const d = asAsk(run(base([li(1)], {}, { lipsyncCredits: 150, maxJobCredits: 100 })));
+    expect(d.question.key.startsWith('pay:lipsync:job:')).toBe(true);
+    expect(d.question.type).toBe('payment');
+  });
+  it('cap too small → pay question, no run', () => {
+    const d = asAsk(run(base([li(1), li(2)], { budget: { cap: 20, spent: 0, left: 20, daily: 0, today: 0 } }, { lipsyncCredits: 50, capCredits: 20 })));
+    expect(d.question.type).toBe('payment');
+  });
+  it('pilot first: one shot only', () => {
+    const d = asDo(run(base([li(1), li(2), li(3)], {}, { lipsyncCredits: 50 })));
+    expect(d.key).toBe('lipsync.run:1');
+    expect(d.action).toEqual({ do: 'hf', stage: 'lipsync', scope: 'pilot', shotIds: ['s1'], track: ['s1'] });
+  });
+  it('pilot still generating → does not start a second shot', () => {
+    const d = run(base([li(1, { mediaId: 'l1', status: 'generating' }), li(2), li(3)], {}, { lipsyncCredits: 50 }));
+    expect(d.type).not.toBe('do');
+  });
+  it('pilot ready → agent QA at stage lipsync', () => {
+    const d = asDo(run(base([li(1, { mediaId: 'l1', status: 'ready' }), li(2), li(3)], {}, { lipsyncCredits: 50 })));
+    expect(d.action).toMatchObject({ do: 'agent', kind: 'qa', stage: 'lipsync', shotIds: ['s1'] });
+  });
+  it('pilot passed → untimed owner stop before the rest', () => {
+    const its = [li(1, { mediaId: 'l1', status: 'ready', qa: 'pass' }), li(2), li(3)];
+    const d = asAsk(run(base(its, {}, { lipsyncCredits: 50 })));
+    expect(d.question.key.startsWith('lipsync:pilot:l1:')).toBe(true);
+    expect(d.question.timed).toBe(false);
+    const after = asDo(run(base(its, { decisions: [answered(d.question.key, 'continue')] }, { lipsyncCredits: 50 })));
+    expect(after.action).toMatchObject({ do: 'hf', stage: 'lipsync', scope: 'all', shotIds: ['s2', 's3'] });
+  });
+  it('QA fail → redo with the finding', () => {
+    const d = asDo(run(base([li(1, { mediaId: 'l1', status: 'ready', qa: 'fail', qaNote: 'הפה לא זז עם המילים' })], {}, { lipsyncCredits: 50 })));
+    expect(d.key).toBe('lipsync.redo:r1');
+    expect(d.action).toMatchObject({ do: 'media.redo', items: [{ mediaId: 'l1', shotId: 's1', note: 'הפה לא זז עם המילים' }] });
+  });
+  it('all passed → media.accept, then done', () => {
+    const d = asDo(run(base([li(1, { mediaId: 'l1', status: 'ready', qa: 'pass' })], {}, { lipsyncCredits: 50 })));
+    expect(d.action).toEqual({ do: 'media.accept', mediaIds: ['l1'] });
+    expect(step(base([li(1, { mediaId: 'l1', status: 'approved', qa: 'pass' })], {}, { lipsyncCredits: 50 })).status).toBe('done');
+  });
+  it('owner chose skip on the price question → the step is skipped', () => {
+    const its = [li(1)];
+    const q = asAsk(run(base(its)));
+    expect(step(base(its, { decisions: [answered(q.question.key, 'skip')] })).status).toBe('skipped');
+  });
+});
+
+describe('decide: review fixes for A and C', () => {
+  const rr = (verdict: 'keep' | 'upgrade' | 'redo') => ({ verdict, severity: 7, issues: ['עור שעווה'], proposal: 'אור רך מהחלון', decision: null });
+  const on = { realismPass: true, trust: 3 as const };
+  const li = (n: number, o: Partial<LipsyncItem> = {}): LipsyncItem => ({
+    shotId: `s${n}`,
+    number: n,
+    face: true,
+    frameOk: true,
+    segment: { mediaId: `seg${n}`, status: 'ready', voTake: 'vo1' },
+    mediaId: null,
+    status: null,
+    qa: null,
+    qaNote: '',
+    manual: false,
+    ...o,
+  });
+  const voice = { needed: true, configured: true, hasVoice: true, textKey: 'tk', hasScript: true, takes: [take('vo1', { approved: true })], best: null };
+  const lip = (items: LipsyncItem[], o: Over = {}, policyPatch: Partial<AutopilotPolicy> = {}) =>
+    snap({ voice, lipsync: { items }, budget: { cap: 1000, spent: 0, left: 1000, daily: 0, today: 0 }, policyPatch: { trust: 3, capCredits: 1000, ...policyPatch }, ...o });
+
+  it('realism question says a shot that already has animation will be re-animated', () => {
+    const its = [item(1, { realism: rr('upgrade') }), item(2, { realism: rr('redo') }), item(3, { realism: rr('keep') })];
+    const anim = { gate: true, items: [item(1, { mediaId: 'c1', status: 'approved' }), missingItem(2), missingItem(3)] };
+    const d = asAsk(run(snap({ policyPatch: on, images: { gate: true, items: its }, animation: anim })));
+    expect(d.question.text).toContain('לשוטים 1 כבר יש הנפשה');
+    expect(d.question.shots?.find((x) => x.shotId === 's1')?.detail).toContain('תיווצר מחדש');
+    expect(d.question.shots?.find((x) => x.shotId === 's2')?.detail ?? '').not.toContain('תיווצר מחדש');
+  });
+
+  it('lipsync: the real price above the per-shot ceiling → untimed payment question with that price, not another run', () => {
+    const its = [li(1), li(2)];
+    const d = asAsk(run(lip(its, { lipsync: { items: its, price: 61.5 } }, { lipsyncCredits: 50 })));
+    expect(d.question.type).toBe('payment');
+    expect(d.question.timed).toBe(false);
+    expect(d.question.key.startsWith('pay:lipsync:real:62:')).toBe(true);
+    expect(d.question.options.map((o) => o.id)).toEqual(['raise', 'skip', 'pause']);
+    expect(d.question.options[0]!.label).toContain('$');
+    expect(d.effects.raise).toEqual([{ do: 'policy.set', patch: { lipsyncCredits: 62 } }]);
+    // הבעלים אישר: התקרה לשוט מכסה את המחיר, ויוצאים לפיילוט
+    const after = asDo(run(lip(its, { lipsync: { items: its, price: 61.5 } }, { lipsyncCredits: 62 })));
+    expect(after.action).toMatchObject({ do: 'hf', stage: 'lipsync', scope: 'pilot' });
+    // "בלי ליפסינק" מדלג על השלב
+    expect(stepOf(lip(its, { lipsync: { items: its, price: 61.5 }, decisions: [answered(d.question.key, 'skip')] }, { lipsyncCredits: 50 }), 'lipsync').status).toBe('skipped');
+  });
+
+  it('lipsync: a new VO take is not re-cut while a lipsync run is still going', () => {
+    const its = [li(1, { segment: { mediaId: 'x', status: 'ready', voTake: 'old' } })];
+    const hf = [{ id: 'h1', stage: 'lipsync', scope: 'all', status: 'running', active: true, total: 1, done: 0, credits: 50, error: '', requestedAt: at(10), mine: true }];
+    expect(run(lip(its, { hf }, { lipsyncCredits: 50 }))).toMatchObject({ type: 'wait', for: 'worker' });
+    expect(asDo(run(lip(its, {}, { lipsyncCredits: 50 }))).action).toMatchObject({ do: 'lipsync.segments' });
+  });
+
+  it('animation payment question names the lipsync shots whose clip will be replaced', () => {
+    const anim = { gate: false, items: [missingItem(1, { face: true }), missingItem(2)] };
+    const sound = { musicOn: true, music: { mediaId: 'mu', status: 'ready' }, musicFailed: '', sfx: [], gate: false };
+    const d = asAsk(run(snap({ policyPatch: { trust: 3 }, animation: anim, sound, actions: [act('sound.sfx:1')], lipsync: { items: [li(1)] } })));
+    expect(d.question.type).toBe('payment');
+    expect(d.question.text).toContain('שוטים 1 מסומנים לליפסינק');
   });
 });

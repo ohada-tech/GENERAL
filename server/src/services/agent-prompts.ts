@@ -10,12 +10,12 @@ import { externalRequests, latestMedia, productionScript } from '../workflow/pro
 import { dnaChecklist } from './dna.js';
 import { decisionsText } from './preflight.js';
 
-export const AGENT_KINDS = ['hf_unlimited', 'qa', 'look', 'motion', 'final_qa', 'edit_fix', 'flight'] as const;
+export const AGENT_KINDS = ['hf_unlimited', 'qa', 'look', 'motion', 'final_qa', 'edit_fix', 'flight', 'realism'] as const;
 export type AgentKind = (typeof AGENT_KINDS)[number];
-export type AgentStage = 'images' | 'animation' | 'look' | 'motion' | 'editing' | 'flight';
+export type AgentStage = 'images' | 'animation' | 'lipsync' | 'look' | 'motion' | 'editing' | 'flight';
 /** סוגים שהשלב שלהם קבוע (בשאר: תמונות או הנפשה, לפי הבקשה) */
-export const KIND_STAGE: Partial<Record<AgentKind, AgentStage>> = { look: 'look', motion: 'motion', final_qa: 'editing', edit_fix: 'editing', flight: 'flight' };
-export const STAGE_HE: Record<AgentStage, string> = { images: 'תמונות', animation: 'הנפשה', look: 'דמויות ולוק', motion: 'מושן גרפיק', editing: 'עריכה', flight: 'מוכנות' };
+export const KIND_STAGE: Partial<Record<AgentKind, AgentStage>> = { look: 'look', motion: 'motion', final_qa: 'editing', edit_fix: 'editing', flight: 'flight', realism: 'images' };
+export const STAGE_HE: Record<AgentStage, string> = { images: 'תמונות', animation: 'הנפשה', lipsync: 'ליפסינק', look: 'דמויות ולוק', motion: 'מושן גרפיק', editing: 'עריכה', flight: 'מוכנות' };
 /** למה משימה נעצרה (blockedBy.code) */
 export const BLOCK_CODES = ['upgrade_required', 'not_logged_in', 'no_unlimited', 'credits_button', 'captcha', 'chrome_offline', 'disk', 'other'] as const;
 
@@ -59,7 +59,8 @@ function currentTakes(ctx: Ctx, projectId: string, shotIds: string[]) {
 /** אילו כללי DNA בודקים בכל סוג משימה */
 function dnaStages(kind: AgentKind, stage: AgentStage): DnaStage[] {
   if (kind === 'hf_unlimited') return stage === 'animation' ? ['motion'] : ['image'];
-  if (kind === 'qa') return stage === 'animation' ? ['image', 'motion'] : ['image'];
+  if (kind === 'qa') return stage === 'animation' || stage === 'lipsync' ? ['image', 'motion'] : ['image'];
+  if (kind === 'realism') return ['image'];
   if (kind === 'look') return ['storyboard', 'image'];
   if (kind === 'motion') return ['motion', 'edit'];
   if (kind === 'final_qa') return ['script', 'voice', 'audio', 'edit', 'delivery'];
@@ -102,6 +103,7 @@ export function resultContract(kind: AgentKind): string {
     motion: `{"shots":[{"shotId":"…","ok":true|false,"frameMediaId":"…","clipMediaId":"…","issue":"<Hebrew, when not ok>"}],"produced":[{"shotId":"…","mediaId":"<clip media id>"}],"expected":n,"issues":["…"],${blockedKey()}}`,
     final_qa: `{"passed":true|false,"score":0-100,"summary":"<Hebrew, 2 lines>","rulesChecked":["<every DNA rule id you actually checked>"],"issues":[{"shotNumber":n|null,"atSec":x|null,"ruleId":"","severity":"fail|warn","level":"edit|shot|voice|music","issue":"<Hebrew>","fix":"<Hebrew, concrete>"}],${blockedKey()}}`,
     edit_fix: `{"editRunId":"<id from POST /edit, empty if nothing was submitted>","changes":[{"issue":"…","change":"<what you changed in the EDL>"}],"unfixable":[{"issue":"…","why":"<Hebrew>"}],${blockedKey()}}`,
+    realism: `{"judged":[{"mediaId":"…","shotNumber":n,"verdict":"keep|upgrade|redo","severity":0-10,"issues":n}],${blockedKey()},"notes":"…"}`,
     flight: `{"checks":[{"id":"chrome|higgsfield|unlimited|chatgpt|disk|ram|elevenlabs","ok":true|false,"detail":"<what you saw>"}],${blockedKey()}}`,
   };
   return `${head}\nRESULT_JSON: ${keys[kind]}`;
@@ -110,6 +112,36 @@ export function resultContract(kind: AgentKind): string {
 /** משימה שחזרה לתור כי העובד נעלם: מה שכבר נעשה לא נעשה שוב */
 export function restartNote(startedAt: string | null) {
   return `RESTARTED TASK: an earlier run of this exact task stopped without reporting${startedAt ? ` (it started at ${startedAt} UTC)` : ''}. Before you make anything, check what is already in the system (GET /api/projects/:id/production and the requests endpoint): every shot or item that already got a new upload since then is DONE — do not make it again; count it in your result.`;
+}
+
+/** רשימת הריאליזם (photoreal): מה בודקים ב-100% בכל תמונה שכבר אושרה */
+export const REALISM_CHECKLIST = [
+  'characters or mascots look plastic / CG against the scene light (they must take the same light, colour and grain as the plate)',
+  'waxy skin or waxy fur (no pores, no fine hairs, no micro-contrast)',
+  'painterly foliage (leaves and grass smeared like a painting instead of photographed)',
+  'fake portrait bokeh (cut-out blur, halo around the subject, blur that ignores depth)',
+  'HDR halos (bright rims along edges, crushed local contrast)',
+  'render-like architecture (too clean, perfect lines, no wear, CG materials)',
+  'finger count and hand shape against the character reference',
+  'small text — read it letter by letter (gibberish or melted letters)',
+  'contact shadows (feet, hands, objects must sit on surfaces with a real shadow)',
+  'scale (people, mascots, products and furniture in believable size to each other)',
+];
+
+/** הטייקים האחרונים של ליפסינק לשוטים (לבדיקת האיכות) */
+function lipsyncTakes(ctx: Ctx, projectId: string, shotIds?: string[]) {
+  const { latest } = latestMedia(ctx, projectId);
+  const sb = currentStoryboard(ctx.db, projectId);
+  const shots = sb ? listShots(ctx.db, sb.id) : [];
+  return shots
+    .filter((x) => !shotIds?.length || shotIds.includes(x.id))
+    .map((x) => {
+      const m = latest.get(`lipsync:${x.id}`);
+      const f = latest.get(`frame:${x.id}`);
+      return m && m.status === 'ready' ? `shot ${x.number} (id ${x.id}) → lipsync take /api/media/${m.id}/file (media ${m.id})${f ? `, approved frame /api/media/${f.id}/file` : ''}` : '';
+    })
+    .filter(Boolean)
+    .join('; ');
 }
 
 /** הקריינות של התסריט של ההפקה, שורה לכל סצנה */
@@ -203,6 +235,40 @@ export function buildAgentPrompt(ctx: Ctx, projectId: string, kind: AgentKind, s
       'Your own look is not the quality check: do NOT write a verdict on your own takes (no POST /api/media/:mid/qa) — a separate check judges them.',
       'Close the Chrome tabs you opened when done.',
       'FINAL ANSWER (it is shown to Ohad in the system): Hebrew, short — how many shots were generated and uploaded, QA problems per shot, and anything that blocked you. If Higgsfield shows "Upgrade Required", no Unlimited option, a captcha or a login page, stop and say so (blockedBy) — do not count it as done.',
+      resultContract(kind),
+    ]);
+  }
+
+  if (kind === 'qa' && stage === 'lipsync') {
+    const takes = lipsyncTakes(ctx, projectId, target.shotIds);
+    return join([
+      ...common,
+      'TASK: quality check of LIPSYNC takes (Higgsfield Intone) that wait for Ohad. These are paid takes — judge them strictly.',
+      takes ? `Takes to judge: ${takes}` : 'GET /api/projects/:id/production/media and judge every lipsync media with status "ready".',
+      'For every take: download it (GET /api/media/:mid/file with the auth header). Extract frames with ffmpeg every 1/8 second and the audio track. Check: (1) LIPS IN SYNC — mouth opens on the syllables and closes on silence, no lag; (2) MOUTH SHAPE — believable vowels and consonants, teeth and tongue not smeared, no rubber lips; (3) IDENTITY against the approved frame and the character reference — same face, eyes, hair, wardrobe; (4) NO FACE DRIFT — the face does not morph, slide or change age across the take; eyes per the 1/8-second rule (smeared, half or double blink fails).',
+      STRANGER,
+      ...rules,
+      'Write your verdict on each lipsync media: POST /api/media/:mid/qa {"verdict": "pass" | "fail" | "unsure", "note": "<Hebrew, one line: what is wrong, where (second) and how to fix>", "rules": ["<DNA rule ids you checked>"]}. Do NOT approve or reject anything yourself — Ohad decides.',
+      'FINAL ANSWER (shown to Ohad): Hebrew, short — which takes passed, which failed and why.',
+      resultContract(kind),
+    ]);
+  }
+
+  if (kind === 'realism') {
+    const ids = target.shotIds ?? [];
+    const takes = ids.length ? currentTakes(ctx, projectId, ids) : '';
+    return join([
+      ...common,
+      'TASK: REALISM PASS on stills that were already approved or are ready. They passed the normal QA; now judge only whether each one reads as a REAL PHOTOGRAPH (photoreal-ai skill), and propose how to fix it. You do NOT generate anything and you do NOT approve, reject or redo anything — Ohad picks per shot.',
+      takes ? `Stills to judge: ${takes}` : 'GET /api/projects/:id/production → stages[stage="images"].items: judge each item.media that is "approved" or "ready".',
+      "CHARACTER REFERENCES: GET /api/projects/:id/storyboard → \"references\" per shot (approved character / product / location images) and GET /api/projects/:id (brief.characters). Download them with the auth header — finger count, face and proportions are judged against them.",
+      `For every still: download it at full size and inspect it at 100% in crops (faces, hands, every character or mascot, foliage, background architecture, every piece of text, the ground under feet and objects). CHECKLIST — check each one and name the ones that fail:\n${REALISM_CHECKLIST.map((x, i) => `${i + 1}. ${x}`).join('\n')}`,
+      'VERDICT per still: "keep" = reads as a real photo, nothing worth a new take; "upgrade" = the composition is right but realism fails — an EDIT of this exact image fixes it (the current still becomes the first reference); "redo" = the problem is structural (anatomy, scale, wrong layout) and needs a new still. severity 0–10 = how much it would hurt a viewer who looks for AI.',
+      'PROPOSAL: one English paragraph that is ready to use as the edit note for the image model — concrete and visual (what to change and what to keep exactly as is), not a list of the defects.',
+      'Write it on each media: POST /api/media/:mid/realism {"verdict": "keep" | "upgrade" | "redo", "severity": 0-10, "issues": ["<Hebrew, short: what and where>"], "proposal": "<English edit note>"}. Nothing else — never call /qa, /approve, /fix or any generation.',
+      STRANGER,
+      ...rules,
+      'FINAL ANSWER (shown to Ohad): Hebrew, short — per shot: verdict, the main issue, and what you propose.',
       resultContract(kind),
     ]);
   }

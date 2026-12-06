@@ -35,7 +35,7 @@ import { enqueueJob } from './queue.js';
 export const PRODUCTION_STAGES = ['images', 'animation', 'audio', 'editing', 'delivery'] as const;
 export type ProductionStage = (typeof PRODUCTION_STAGES)[number];
 
-const JOB_FOR: Record<Exclude<MediaKind, 'final'> | 'final', 'frame.generate' | 'clip.generate' | 'voiceover.generate' | 'music.generate' | 'edit.render'> = {
+const JOB_FOR: Record<'frame' | 'clip' | 'voiceover' | 'music' | 'final', 'frame.generate' | 'clip.generate' | 'voiceover.generate' | 'music.generate' | 'edit.render'> = {
   frame: 'frame.generate',
   clip: 'clip.generate',
   voiceover: 'voiceover.generate',
@@ -50,6 +50,9 @@ const STAGE_KINDS: Record<ProductionStage, MediaKind[]> = {
   editing: ['final'],
   delivery: [],
 };
+
+/** השלב שהתוצר שייך אליו. ליפסינק וקטע קריינות לא שייכים לשלב הפקה (הטייס מנהל אותם בשלב "ליפסינק" משלו) */
+export const stageOfKind = (kind: MediaKind): ProductionStage | null => (Object.keys(STAGE_KINDS) as ProductionStage[]).find((s) => STAGE_KINDS[s].includes(kind)) ?? null;
 
 const ts = (ctx: Ctx) => ctx.now().toISOString();
 
@@ -286,7 +289,8 @@ function checkBudget(ctx: Ctx, project: Project, newCredits: number) {
   }
 }
 
-const isExternal = (project: Project, kind: MediaKind) => project.settings.generator === 'higgsfield' && (kind === 'frame' || kind === 'clip');
+const isExternal = (project: Project, kind: MediaKind) =>
+  kind === 'lipsync' || (project.settings.generator === 'higgsfield' && (kind === 'frame' || kind === 'clip'));
 
 function requireKie(ctx: Ctx, stage: ProductionStage, project?: Project) {
   if (project?.settings.generator === 'higgsfield' && (stage === 'images' || stage === 'animation')) return;
@@ -367,9 +371,9 @@ function createItem(
     );
   enqueueJob(ctx, {
     projectId: project.id,
-    type: JOB_FOR[it.kind],
+    type: JOB_FOR[it.kind as keyof typeof JOB_FOR],
     payload: { mediaId: id, shotId: it.shotId },
-    idempotencyKey: `${JOB_FOR[it.kind]}:media:${id}`,
+    idempotencyKey: `${JOB_FOR[it.kind as keyof typeof JOB_FOR]}:media:${id}`,
     actor: extra.actor,
   });
   return id;
@@ -446,12 +450,12 @@ export function regenerateItem(ctx: Ctx, mediaId: string, feedback = '', actor =
   if (!m) throw new NotFoundError('פריט');
   const project = mustProject(ctx, m.projectId);
   if (m.status === 'generating') throw new GateError('הפריט עדיין בתהליך יצירה');
-  const stage = (Object.keys(STAGE_KINDS) as ProductionStage[]).find((s) => STAGE_KINDS[s].includes(m.kind))!;
+  const stage = stageOfKind(m.kind);
   if (isExternal(project, m.kind)) {
     // Higgsfield: לא יוצרים כאן — מסמנים לתיקון עם ההערה, ו-Claude/אתה מעלים גרסה חדשה
     return tx(ctx.db, () => {
       ctx.db.prepare("UPDATE media SET status = 'rejected', note = ?, updated_at = ? WHERE id = ?").run(feedback || m.note, ts(ctx), m.id);
-      ctx.db.prepare('UPDATE stage_gates SET approved_at = NULL, approved_by = NULL WHERE project_id = ? AND stage = ?').run(m.projectId, stage);
+      if (stage) ctx.db.prepare('UPDATE stage_gates SET approved_at = NULL, approved_by = NULL WHERE project_id = ? AND stage = ?').run(m.projectId, stage);
       emit(ctx, {
         projectId: m.projectId,
         type: 'media.redo_requested',
@@ -463,6 +467,7 @@ export function regenerateItem(ctx: Ctx, mediaId: string, feedback = '', actor =
       return getMedia(ctx.db, m.id)!;
     });
   }
+  if (!stage) throw new GateError('אי אפשר ליצור מחדש את התוצר הזה כאן');
   requireKie(ctx, stage, project);
   const { latest } = latestMedia(ctx, m.projectId);
   if (latest.get(`${m.kind}:${m.shotId ?? ''}`)?.id !== m.id) throw new GateError('יש גרסה חדשה יותר לפריט הזה');
@@ -497,7 +502,7 @@ export function regenerateItem(ctx: Ctx, mediaId: string, feedback = '', actor =
   });
 }
 
-const KIND_AREA: Record<MediaKind, LessonArea> = { frame: 'image', clip: 'motion', voiceover: 'audio', music: 'audio', final: 'editing' };
+const KIND_AREA: Record<MediaKind, LessonArea> = { frame: 'image', clip: 'motion', voiceover: 'audio', music: 'audio', final: 'editing', vo_segment: 'audio', lipsync: 'motion' };
 const STAGE_AREA: Record<ProductionStage, LessonArea> = { images: 'image', animation: 'motion', audio: 'audio', editing: 'editing', delivery: 'general' };
 
 export const KIND_HE: Record<MediaKind, string> = {
@@ -506,6 +511,8 @@ export const KIND_HE: Record<MediaKind, string> = {
   voiceover: 'קריינות',
   music: 'מוזיקה',
   final: 'סרטון סופי',
+  vo_segment: 'קטע קריינות',
+  lipsync: 'ליפסינק',
 };
 
 /** בדיקת איכות של Claude על פריט (עובר / נפסל / לא ודאי + הערה). לא מאשר ולא דוחה — אוהד מחליט. לא ודאי לעולם לא נחשב עובר */
@@ -699,6 +706,79 @@ export function stageProgress(ctx: Ctx, projectId: string) {
   return productionOverview(ctx, projectId);
 }
 
+export const REALISM_VERDICTS = ['keep', 'upgrade', 'redo'] as const;
+export type RealismVerdict = (typeof REALISM_VERDICTS)[number];
+export interface MediaRealism {
+  verdict: RealismVerdict;
+  severity: number;
+  issues: string[];
+  proposal: string;
+  at: string;
+  /** מה הבעלים בחר (keep / upgrade / redo) — שוט שהוחלט עליו לא נשאל שוב */
+  decision?: RealismVerdict;
+  decidedAt?: string;
+}
+export const realismOf = (m: { params: Record<string, unknown> } | null | undefined): MediaRealism | null => {
+  const r = (m?.params as { realism?: MediaRealism } | undefined)?.realism;
+  return r && (REALISM_VERDICTS as readonly string[]).includes(r.verdict) ? r : null;
+};
+
+/**
+ * בדיקת ריאליזם של סוכן על תמונה (מעבר ריאליזם): keep / upgrade / redo, חומרה 0–10, ליקויים והצעה.
+ * לא מאשר ולא דוחה — הבעלים בוחר לכל שוט. decision נכתב רק מהתשובה של הבעלים (דרך הטייס).
+ */
+export function setMediaRealism(ctx: Ctx, mediaId: string, input: { verdict?: unknown; severity?: unknown; issues?: unknown; proposal?: unknown; decision?: unknown }) {
+  const m = getMedia(ctx.db, mediaId);
+  if (!m) throw new NotFoundError('פריט');
+  if (m.kind !== 'frame') throw new GateError('בדיקת ריאליזם רק לתמונה', 400);
+  const prev = realismOf(m);
+  const isV = (v: unknown): v is RealismVerdict => typeof v === 'string' && (REALISM_VERDICTS as readonly string[]).includes(v);
+  let realism: MediaRealism;
+  if (input.decision !== undefined) {
+    if (!prev) throw new GateError('אין בדיקת ריאליזם לפריט הזה', 400);
+    if (!isV(input.decision)) throw new GateError('החלטה לא מוכרת', 400);
+    realism = { ...prev, decision: input.decision, decidedAt: ts(ctx) };
+  } else {
+    // הבעלים כבר החליט על התמונה הזו: דיווח חוזר לא מוחק את ההחלטה (והשוט לא נשאל שוב)
+    if (prev?.decision) throw new GateError('כבר הוחלט על התמונה הזו במעבר הריאליזם', 409, { code: 'decided', decision: prev.decision });
+    if (!isV(input.verdict)) throw new GateError('verdict חייב להיות keep / upgrade / redo', 400);
+    const sev = Math.max(0, Math.min(10, Math.round(Number(input.severity) || 0)));
+    const issues = Array.isArray(input.issues) ? input.issues.map((x) => String(x).slice(0, 200)).filter(Boolean).slice(0, 20) : [];
+    realism = { verdict: input.verdict, severity: sev, issues, proposal: String(input.proposal ?? '').slice(0, 600), at: ts(ctx) };
+  }
+  const params = { ...m.params, realism };
+  ctx.db.prepare('UPDATE media SET params = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(params), ts(ctx), m.id);
+  return realism;
+}
+
+/**
+ * התמונה של שוט הוחלפה (מעבר ריאליזם): הקליפ וקליפ הליפסינק שנוצרו מהתמונה הישנה נפסלים ושלב ההנפשה נפתח מחדש,
+ * כדי שההנפשה תיווצר מהתמונה החדשה (דרך שאלות התשלום הרגילות). מחזיר את סוגי התוצרים שנפסלו.
+ */
+export function invalidateShotMotion(ctx: Ctx, projectId: string, shotId: string, why: string, actor = ctx.config.ownerName): MediaKind[] {
+  return tx(ctx.db, () => {
+    const { latest } = latestMedia(ctx, projectId);
+    const out: MediaKind[] = [];
+    for (const kind of ['clip', 'lipsync'] as const) {
+      const m = latest.get(`${kind}:${shotId}`);
+      if (!m || (m.status !== 'ready' && m.status !== 'approved')) continue;
+      // בלי הערה: ההערה הופכת להוראה למודל בטייק הבא, והסיבה כאן לא נוגעת לתנועה
+      ctx.db.prepare("UPDATE media SET status = 'rejected', note = '', updated_at = ? WHERE id = ?").run(ts(ctx), m.id);
+      out.push(kind);
+    }
+    if (out.includes('clip')) ctx.db.prepare("UPDATE stage_gates SET approved_at = NULL, approved_by = NULL WHERE project_id = ? AND stage = 'animation'").run(projectId);
+    if (out.length)
+      emit(ctx, {
+        projectId,
+        type: 'media.redo_requested',
+        actor,
+        message: `שוט ${getShot(ctx.db, shotId)?.number ?? '?'}: ${why}`,
+        payload: { shotId, kinds: out, feedback: why },
+      });
+    return out;
+  });
+}
+
 export function nextStage(stage: ProductionStage): ProductionStage | null {
   return PRODUCTION_STAGES[PRODUCTION_STAGES.indexOf(stage) + 1] ?? null;
 }
@@ -747,18 +827,19 @@ export function addExternalMedia(ctx: Ctx, projectId: string, input: ExternalMed
       return getMedia(ctx.db, dup.id)!;
     }
   }
-  if (!['frame', 'clip', 'voiceover', 'music', 'final'].includes(kind)) throw new GateError('סוג תוצר לא מוכר', 400);
-  const shotId = kind === 'frame' || kind === 'clip' ? (input.shotId ?? null) : null;
-  if ((kind === 'frame' || kind === 'clip') && !shotId) throw new GateError('חסר שוט לתמונה/קליפ', 400);
+  if (!['frame', 'clip', 'voiceover', 'music', 'final', 'lipsync', 'vo_segment'].includes(kind)) throw new GateError('סוג תוצר לא מוכר', 400);
+  const perShot = kind === 'frame' || kind === 'clip' || kind === 'lipsync' || kind === 'vo_segment';
+  const shotId = perShot ? (input.shotId ?? null) : null;
+  if (perShot && !shotId) throw new GateError('חסר שוט לתמונה/קליפ', 400);
   const targetShot = shotId ? approvedShots(ctx, projectId).find((s) => s.id === shotId) : undefined;
   if (shotId && !targetShot) {
     throw new GateError('השוט לא שייך לסטורי בורד המאושר של הפרויקט', 400);
   }
   const ext = (input.filename.split('.').pop() ?? '').toLowerCase();
   const mime = input.mime && input.mime !== 'application/octet-stream' ? input.mime : (EXT_MIME[ext] ?? input.mime);
-  const okType = kind === 'frame' ? mime.startsWith('image/') : kind === 'clip' || kind === 'final' ? mime.startsWith('video/') : mime.startsWith('audio/');
+  const okType = kind === 'frame' ? mime.startsWith('image/') : kind === 'clip' || kind === 'final' || kind === 'lipsync' ? mime.startsWith('video/') : mime.startsWith('audio/');
   if (!okType) throw new GateError(`סוג הקובץ (${mime}) לא מתאים ל${KIND_HE[kind]}`, 400);
-  const stage = (Object.keys(STAGE_KINDS) as ProductionStage[]).find((s) => STAGE_KINDS[s].includes(kind))!;
+  const stage = stageOfKind(kind);
   const dir = path.join(ctx.config.dataDir, 'uploads', projectId, 'media');
   fs.mkdirSync(dir, { recursive: true });
   const id = uid();
@@ -784,7 +865,7 @@ export function addExternalMedia(ctx: Ctx, projectId: string, input: ExternalMed
     ctx.db
       .prepare('INSERT INTO assets (id, project_id, filename, stored_path, mime, size, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
       .run(assetId, projectId, input.filename, file, mime, size, `media:${kind}`, ts(ctx));
-    const provider = source.startsWith('higgsfield') ? 'higgsfield' : 'manual';
+    const provider = source.startsWith('higgsfield') ? 'higgsfield' : source === 'vo-segment' ? 'system' : 'manual';
     const label = input.model || (source === 'higgsfield-unlimited' ? 'Higgsfield · Unlimited' : source === 'higgsfield-credits' ? 'Higgsfield' : 'הועלה ידנית');
     ctx.db
       .prepare(
@@ -808,7 +889,7 @@ export function addExternalMedia(ctx: Ctx, projectId: string, input: ExternalMed
         ts(ctx),
         ts(ctx),
       );
-    if (!(beside && !input.variant))
+    if (!(beside && !input.variant) && stage)
       ctx.db
         .prepare(
           `INSERT INTO stage_gates (project_id, stage, started_at) VALUES (?, ?, ?)
