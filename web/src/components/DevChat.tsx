@@ -3,6 +3,7 @@ import { api, useAction, useApi } from '../lib/api';
 import { fmtRelative } from '../lib/format';
 import { InlineError, Tag } from './ui';
 import { Icon } from './Icon';
+import claudeLogo from '../assets/brands/claude.webp';
 
 type Msg = {
   id: string;
@@ -93,8 +94,9 @@ export function DevChat() {
   const byId = new Map(msgs.map((m) => [m.id, m]));
   return (
     <>
-      <button ref={fab} className="devchat-fab" onClick={() => setOpen((x) => !x)} title="בקשות שינוי ל-Claude שמפתח את המערכת">
-        <Icon n="chat" /> שינויים במערכת
+      <button ref={fab} className="devchat-fab" onClick={() => setOpen((x) => !x)} title="שינויים במערכת — בקשות ל-Claude" aria-label="שינויים במערכת">
+        <Icon n="chat" size={24} />
+        <span className="devchat-claude" style={{ ['--logo' as string]: `url(${claudeLogo})` }} aria-hidden />
         {unread > 0 && <span className="bell-count">{unread}</span>}
       </button>
       {open && (

@@ -620,9 +620,11 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .key-row { box-shadow: none; }
 
 /* צ'אט "שינויים במערכת" */
-.devchat-fab { position: fixed; inset-inline-start: 18px; bottom: 18px; z-index: 60; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; box-shadow: var(--shadow-pop); }
+.devchat-fab { position: fixed; inset-inline-start: 18px; bottom: 18px; z-index: 60; display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; box-shadow: var(--shadow-pop); }
 .devchat-fab:hover { background: var(--surface-2); }
 .devchat-fab .bell-count { position: static; }
+/* לוגו Claude באותו צבע של אייקון הצ'אט (הצורה מהלוגו, הצבע מהטקסט) */
+.devchat-claude { width: 22px; height: 22px; flex: none; background: currentColor; -webkit-mask: var(--logo) center / contain no-repeat; mask: var(--logo) center / contain no-repeat; }
 .devchat-panel { position: fixed; inset-inline-start: 18px; bottom: 70px; z-index: 61; width: min(420px, calc(100vw - 36px)); height: min(640px, calc(100vh - 110px)); display: flex; flex-direction: column; background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--r-lg); box-shadow: var(--shadow-pop); overflow: hidden; }
 .devchat-body { flex: 1; overflow: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
 .devchat-msg { max-width: 88%; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
