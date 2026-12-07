@@ -22,6 +22,8 @@ export const usageSyncSchema = z.object({
       z.object({
         projectId: z.string().min(1),
         hfCredits: z.number().nonnegative().default(0),
+        /** קרדיטים של KIE שנוצלו בסשנים של הפרויקט (לא דרך המערכת) */
+        kieCredits: z.number().nonnegative().default(0),
         tokens: usageTokensSchema,
         /** משקל השימוש השבוע (לחישוב החלק מהמגבלה השבועית) */
         weekWeight: z.number().nonnegative().default(0),
