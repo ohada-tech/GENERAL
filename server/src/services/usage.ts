@@ -29,12 +29,12 @@ export function syncUsage(ctx: Ctx, body: unknown) {
   tx(ctx.db, () => {
     ctx.db.prepare('DELETE FROM project_usage').run();
     const ins = ctx.db.prepare(
-      `INSERT INTO project_usage (project_id, hf_credits, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, week_weight, sessions, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO project_usage (project_id, hf_credits, kie_credits, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, week_weight, sessions, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const p of r.data.projects) {
       if (!known.has(p.projectId)) continue;
-      ins.run(p.projectId, p.hfCredits, p.tokens.input, p.tokens.output, p.tokens.cacheRead, p.tokens.cacheWrite, p.weekWeight, p.sessions, now);
+      ins.run(p.projectId, p.hfCredits, p.kieCredits, p.tokens.input, p.tokens.output, p.tokens.cacheRead, p.tokens.cacheWrite, p.weekWeight, p.sessions, now);
       saved++;
     }
     setMeta(ctx, 'usage_week_total', JSON.stringify({ weekWeightTotal: r.data.weekWeightTotal, at: now }));
@@ -57,15 +57,17 @@ export function planUsage(ctx: Ctx): PlanUsage | null {
 
 export function usageFor(ctx: Ctx, projectId: string): ProjectUsage | null {
   const row = ctx.db.prepare('SELECT * FROM project_usage WHERE project_id = ?').get(projectId) as
-    | { hf_credits: number; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number; week_weight: number; sessions: number; updated_at: string }
+    | { hf_credits: number; kie_credits: number; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number; week_weight: number; sessions: number; updated_at: string }
     | undefined;
   const kie = (
     ctx.db
       .prepare("SELECT COALESCE(SUM(cost_credits), 0) AS c, MAX(updated_at) AS at FROM media WHERE project_id = ? AND provider = 'kie' AND status != 'failed' AND cost_credits > 0")
       .get(projectId) as { c: number; at: string | null }
   );
-  const kieCredits = Math.round(kie.c * 100) / 100;
-  const kieUsd = Math.round(kie.c * KIE_USD_PER_CREDIT * 100) / 100;
+  // KIE = מה שהמערכת הריצה (מדיה) + מה שהסשנים הריצו ישירות (usage-sync)
+  const kieTotal = kie.c + (row?.kie_credits ?? 0);
+  const kieCredits = Math.round(kieTotal * 100) / 100;
+  const kieUsd = Math.round(kieTotal * KIE_USD_PER_CREDIT * 100) / 100;
   if (!row) {
     if (!kieCredits) return null;
     return { hfCredits: 0, hfUsd: 0, kieCredits, kieUsd, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, sessions: 0, weekShare: 0, weekPct: null, updatedAt: kie.at ?? ctx.now().toISOString() };

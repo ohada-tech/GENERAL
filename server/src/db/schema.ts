@@ -674,4 +674,7 @@ export const MIGRATIONS: string[] = [
     WHERE model IS NULL AND kind = 'clip';
   ALTER TABLE autopilot_decisions ADD COLUMN stop TEXT;
   `,
+  /* v32 — קרדיטים של KIE שנוצלו בסשנים (מחוץ למערכת), לפי פרויקט — מגיע מ-usage-sync */ `
+  ALTER TABLE project_usage ADD COLUMN kie_credits REAL NOT NULL DEFAULT 0;
+  `,
 ];

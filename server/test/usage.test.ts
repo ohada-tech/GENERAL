@@ -59,5 +59,10 @@ describe('עלות לכל פרויקט', () => {
     expect(u).toMatchObject({ kieCredits: 40, kieUsd: 0.2, hfCredits: 0, weekPct: null });
     u = (await app.inject({ url: `/api/projects/${b.id}` })).json().usage;
     expect(u).toMatchObject({ kieCredits: 10, kieUsd: 0.05, hfCredits: 1 });
+
+    // KIE שהסשנים הריצו ישירות (usage-sync) מצטרף למה שהמערכת הריצה
+    await app.inject({ method: 'POST', url: '/api/usage/sync', payload: { projects: [{ projectId: b.id, hfCredits: 1, kieCredits: 317.52, tokens }], weekWeightTotal: 1 } });
+    u = (await app.inject({ url: `/api/projects/${b.id}` })).json().usage;
+    expect(u).toMatchObject({ kieCredits: 327.52, kieUsd: 1.64, hfCredits: 1 });
   });
 });
