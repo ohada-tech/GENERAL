@@ -17,7 +17,7 @@ const BRANDS = {
 /** הלוגו של הספק שעליו נוצל הקרדיט */
 export function BrandLogo({ brand }: { brand: keyof typeof BRANDS }) {
   const b = BRANDS[brand];
-  return <img className="brand-logo" src={b.src} alt={b.name} title={b.name} width={16} height={16} />;
+  return <img className="vendor-logo" src={b.src} alt={b.name} title={b.name} width={16} height={16} />;
 }
 
 export function UsageLine({ usage, compact }: { usage?: ProjectUsage | null; compact?: boolean }) {
