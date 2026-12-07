@@ -903,6 +903,19 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .ph .progress-line { color: rgba(242, 241, 244, 0.85); margin-top: 2px; }
 .ph .progress-line .muted { color: rgba(242, 241, 244, 0.6); }
 .ph .progress-line .btn-link { color: #c8a6ff; }
+/* מעבר מהיר לפרויקט אחר של אותו לקוח */
+.psw { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 13px; }
+.psw-label { color: rgba(242, 241, 244, 0.6); }
+.psw-chip {
+  display: inline-flex; align-items: center; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 3px 11px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #f2f1f4; text-decoration: none; transition: background 0.15s;
+}
+.psw-chip:hover { background: rgba(200, 166, 255, 0.28); border-color: rgba(200, 166, 255, 0.6); text-decoration: none; }
+.psw-chip.psw-done { opacity: 0.7; }
+.psw-more { background: none; border: 0; padding: 3px 4px; color: #c8a6ff; font: inherit; cursor: pointer; }
+.psw-select { max-width: 30ch; font-size: 13px; padding: 4px 8px; }
+@media (max-width: 640px) { .psw-select { max-width: 46vw; } }
 .ph-side { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; min-width: 260px; }
 .ph-ring { width: 62px; height: 62px; color: #f2f1f4; }
 .ph-next {

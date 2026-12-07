@@ -23,7 +23,7 @@ import {
   mapNotification,
 } from '../db/repo.js';
 import { describeProviders } from '../providers/registry.js';
-import { dashboard, projectCover, projectState } from '../services/views.js';
+import { dashboard, projectCover, projectState, siblingProjects } from '../services/views.js';
 import { usageFor } from '../services/usage.js';
 import { autoLogo, hideLogo } from '../services/logo.js';
 import * as rev from '../services/revisions.js';
@@ -95,6 +95,12 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       revisions: rev.listRevisions(ctx, id),
       reviewOffer: review.reviewOffer(ctx, id),
     };
+  });
+
+  // מעבר מהיר בין פרויקטים של אותו לקוח, בלי לחזור לדשבורד
+  app.get('/api/projects/:id/siblings', async (req) => {
+    const { id } = req.params as { id: string };
+    return { projects: siblingProjects(ctx, mustProject(id)) };
   });
 
   app.patch('/api/projects/:id', async (req) => {

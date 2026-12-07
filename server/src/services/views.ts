@@ -92,6 +92,34 @@ export function projectCover(ctx: Ctx, projectId: string, clientName = ''): Proj
   return a ? { assetId: a.id } : null;
 }
 
+/** מפתח השוואה לשם לקוח: בלי רווחים כפולים ובלי הבדל בין אותיות גדולות לקטנות */
+export function clientKey(name: string | undefined | null) {
+  return (name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+export interface SiblingProject {
+  id: string;
+  name: string;
+  /** נמסר ללקוח או הושלם במערכת */
+  done: boolean;
+  updatedAt: string;
+}
+
+/** שאר הפרויקטים של אותו לקוח — למעבר מהיר מתוך עמוד הפרויקט. פתוחים קודם, ואז לפי עדכון אחרון */
+export function siblingProjects(ctx: Ctx, project: Project): SiblingProject[] {
+  const key = clientKey(project.clientName);
+  if (!key) return [];
+  return listProjects(ctx.db)
+    .filter((p) => p.id !== project.id && clientKey(p.clientName) === key)
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      done: !!p.deliveredAt || projectState(ctx, p).overallStatus === 'completed',
+      updatedAt: p.updatedAt,
+    }))
+    .sort((a, b) => Number(a.done) - Number(b.done) || b.updatedAt.localeCompare(a.updatedAt));
+}
+
 export function isProjectCompleted(ctx: Ctx, projectId: string) {
   const p = listProjects(ctx.db).find((x) => x.id === projectId);
   return p ? projectState(ctx, p).overallStatus === 'completed' : true;

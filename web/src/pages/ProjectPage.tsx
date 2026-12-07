@@ -27,6 +27,7 @@ import { ProductionTab } from './ProductionTab';
 import { VoiceoverTab } from './VoiceoverTab';
 import { Icon } from '../components/Icon';
 import { UsageLine } from '../components/UsageLine';
+import { ProjectSwitcher, ProjectSwitcherSelect, useSiblings } from '../components/ProjectSwitcher';
 import { SystemNote } from '../components/SystemNote';
 import { RevisionsCard, type RevisionRound } from '../components/Revisions';
 import { ReviewOfferCard, ReviewTab } from './ReviewTab';
@@ -99,6 +100,7 @@ export function ProjectPage({ health }: { health: Health | null }) {
   const [confirmStop, setConfirmStop] = useState(false);
   const head = useRef<HTMLDivElement>(null);
   const sticky = useStickyBar(head, !!data);
+  const siblings = useSiblings(id!);
   // ?at=<שלב>: אחרי הפתיחה גוללים לכרטיס של השלב שבו הפרויקט עומד (הנפשה / סאונד / עריכה / מסירה / תמונות),
   // כי כמה שלבים חולקים לשונית אחת. גוללים פעם אחת ומורידים את הפרמטר, כדי שהרענון לא יקפיץ שוב.
   const [search, setSearch] = useSearchParams();
@@ -172,6 +174,7 @@ export function ProjectPage({ health }: { health: Health | null }) {
           <span className="proj-sticky-progress" title={`${state.progress}%`}>
             <Progress value={state.progress} />
           </span>
+          <ProjectSwitcherSelect siblings={siblings} />
           <span className="grow" />
           <ProjectTimerButton projectId={project.id} />
           {state.pipelineState === 'active' ? (
@@ -214,7 +217,12 @@ export function ProjectPage({ health }: { health: Health | null }) {
               {project.deliveredAt && <span className="delivered-tag" title={project.deliveredNote || undefined}><Icon n="checkCircle" /> נמסר ללקוח · {fmtDate(project.deliveredAt)}</span>}
             </span>
           }
-          under={!isCloud() ? <ProgressLine projectId={project.id} /> : undefined}
+          under={
+            <>
+              <ProjectSwitcher siblings={siblings} />
+              {!isCloud() && <ProgressLine projectId={project.id} />}
+            </>
+          }
           actions={
             <>
               {project.deliveredAt ? (
