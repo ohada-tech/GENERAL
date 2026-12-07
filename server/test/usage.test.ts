@@ -47,5 +47,17 @@ describe('עלות לכל פרויקט', () => {
     await app.inject({ method: 'POST', url: '/api/usage/sync', payload: { projects: [{ projectId: b.id, hfCredits: 1, tokens }], weekWeightTotal: 1 } });
     expect((await app.inject({ url: `/api/projects/${a.id}` })).json().usage).toBeNull();
     expect((await app.inject({ method: 'POST', url: '/api/usage/plan', payload: { windows: [] } })).statusCode).toBe(400);
+
+    // KIE — מהקרדיטים שנוצלו בתוצרי המדיה של הפרויקט (כשלון לא נספר)
+    const now = new Date().toISOString();
+    const insMedia = ctx.db.prepare("INSERT INTO media (id, project_id, kind, status, provider, cost_credits, created_at, updated_at) VALUES (?, ?, 'frame', ?, ?, ?, ?, ?)");
+    insMedia.run('m1', a.id, 'ready', 'kie', 40, now, now);
+    insMedia.run('m2', a.id, 'failed', 'kie', 99, now, now);
+    insMedia.run('m3', a.id, 'ready', 'ffmpeg', 7, now, now);
+    insMedia.run('m4', b.id, 'ready', 'kie', 10, now, now);
+    u = (await app.inject({ url: `/api/projects/${a.id}` })).json().usage;
+    expect(u).toMatchObject({ kieCredits: 40, kieUsd: 0.2, hfCredits: 0, weekPct: null });
+    u = (await app.inject({ url: `/api/projects/${b.id}` })).json().usage;
+    expect(u).toMatchObject({ kieCredits: 10, kieUsd: 0.05, hfCredits: 1 });
   });
 });

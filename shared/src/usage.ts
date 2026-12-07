@@ -50,6 +50,9 @@ export interface PlanUsage {
 export interface ProjectUsage {
   hfCredits: number;
   hfUsd: number;
+  /** קרדיטים של KIE שנוצלו בפועל בפרויקט (מתוצרי המדיה שלו) */
+  kieCredits: number;
+  kieUsd: number;
   tokens: UsageTokens & { total: number };
   sessions: number;
   /** חלק הפרויקט מכל השימוש השבוע (0–1) */

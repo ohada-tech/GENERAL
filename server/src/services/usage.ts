@@ -4,6 +4,7 @@
  */
 import {
   HF_CREDIT_USD,
+  KIE_USD_PER_CREDIT,
   planUsageSchema,
   tokensTotal,
   usageSyncSchema,
@@ -58,7 +59,17 @@ export function usageFor(ctx: Ctx, projectId: string): ProjectUsage | null {
   const row = ctx.db.prepare('SELECT * FROM project_usage WHERE project_id = ?').get(projectId) as
     | { hf_credits: number; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number; week_weight: number; sessions: number; updated_at: string }
     | undefined;
-  if (!row) return null;
+  const kie = (
+    ctx.db
+      .prepare("SELECT COALESCE(SUM(cost_credits), 0) AS c, MAX(updated_at) AS at FROM media WHERE project_id = ? AND provider = 'kie' AND status != 'failed' AND cost_credits > 0")
+      .get(projectId) as { c: number; at: string | null }
+  );
+  const kieCredits = Math.round(kie.c * 100) / 100;
+  const kieUsd = Math.round(kie.c * KIE_USD_PER_CREDIT * 100) / 100;
+  if (!row) {
+    if (!kieCredits) return null;
+    return { hfCredits: 0, hfUsd: 0, kieCredits, kieUsd, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, sessions: 0, weekShare: 0, weekPct: null, updatedAt: kie.at ?? ctx.now().toISOString() };
+  }
   const tokens = { input: row.input_tokens, output: row.output_tokens, cacheRead: row.cache_read_tokens, cacheWrite: row.cache_write_tokens };
   const total = (JSON.parse(meta(ctx, 'usage_week_total') ?? '{}') as { weekWeightTotal?: number }).weekWeightTotal ?? 0;
   const weekShare = total > 0 ? Math.min(1, row.week_weight / total) : 0;
@@ -66,6 +77,8 @@ export function usageFor(ctx: Ctx, projectId: string): ProjectUsage | null {
   return {
     hfCredits: Math.round(row.hf_credits * 100) / 100,
     hfUsd: Math.round(row.hf_credits * HF_CREDIT_USD * 100) / 100,
+    kieCredits,
+    kieUsd,
     tokens: { ...tokens, total: tokensTotal(tokens) },
     sessions: row.sessions,
     weekShare,
