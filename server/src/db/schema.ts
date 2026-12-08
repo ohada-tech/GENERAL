@@ -677,4 +677,7 @@ export const MIGRATIONS: string[] = [
   /* v32 — קרדיטים של KIE שנוצלו בסשנים (מחוץ למערכת), לפי פרויקט — מגיע מ-usage-sync */ `
   ALTER TABLE project_usage ADD COLUMN kie_credits REAL NOT NULL DEFAULT 0;
   `,
+  /* v33 — זמן עבודה בסשנים (צ'אט) לכל פרויקט: רצפי פעילות [התחלה, סוף] מהיומנים — מגיע מ-usage-sync */ `
+  ALTER TABLE project_usage ADD COLUMN activity TEXT NOT NULL DEFAULT '[]';
+  `,
 ];

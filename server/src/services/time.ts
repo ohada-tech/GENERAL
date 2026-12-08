@@ -5,6 +5,7 @@
 import {
   estimateActiveSeconds,
   formatDuration,
+  intervalPoints,
   STAGE_KEYS,
   type RunningTimer,
   type StageKey,
@@ -17,6 +18,7 @@ import { tx, uid } from '../db/db.js';
 import { getProject } from '../db/repo.js';
 import { emit } from '../workflow/events.js';
 import { notify } from './notifications.js';
+import { sessionActivity } from './usage.js';
 
 type Row = Record<string, any>;
 
@@ -194,10 +196,24 @@ export function timeSummary(ctx: Ctx, projectId: string): TimeSummary {
     .all(projectId, ctx.config.ownerName) as Row[];
   const starts = entries.map((e) => e.startedAt).sort();
   const ends = entries.map((e) => e.endedAt ?? ctx.now().toISOString()).sort();
+  const actionTimes = actions.map((a) => a.created_at);
+  // עבודה בסשנים של Claude (צ'אט) — מסונכרן מהמחשב של אוהד
+  const session = sessionActivity(ctx, projectId);
+  const sessionPts = session ? intervalPoints(session.intervals) : [];
+  // טיימר וידני כרצפים, כדי שהסה"כ לא יספור פעמיים זמן שחופף לפעולות במערכת או לסשן
+  const trackedPts = intervalPoints(
+    entries.map((e) => {
+      const s = new Date(e.startedAt).getTime();
+      return [s, s + e.durationSec * 1000] as [number, number];
+    }),
+  );
   return {
     trackedSec: entries.reduce((a, e) => a + e.durationSec, 0),
     byStage,
-    estimatedActiveSec: estimateActiveSeconds(actions.map((a) => a.created_at)),
+    estimatedActiveSec: estimateActiveSeconds(actionTimes),
+    sessionActiveSec: session ? estimateActiveSeconds(sessionPts) : null,
+    sessionSyncedAt: session?.at ?? null,
+    totalActiveSec: estimateActiveSeconds([...actionTimes, ...sessionPts, ...trackedPts]),
     running: entries.find((e) => !e.endedAt) ?? null,
     entryCount: entries.length,
     firstWorkAt: starts[0] ?? null,

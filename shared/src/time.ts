@@ -21,6 +21,12 @@ export interface TimeSummary {
   byStage: Partial<Record<StageKey, number>>;
   /** הערכה אוטומטית: זמן פעילות במערכת לפי היסטוריית הפעולות שלך (לא כולל עבודה בכלים חיצוניים) */
   estimatedActiveSec: number;
+  /** הערכה: זמן עבודה בסשנים של Claude (צ'אט) ששויכו לפרויקט. null = אין עדיין נתונים מהמחשב */
+  sessionActiveSec: number | null;
+  /** מתי הגיעו נתוני הסשנים לאחרונה */
+  sessionSyncedAt: string | null;
+  /** סה"כ על הפרויקט: מערכת + סשנים + טיימר/ידני, בלי לספור פעמיים זמן חופף */
+  totalActiveSec: number;
   running: TimeEntry | null;
   entryCount: number;
   firstWorkAt: string | null;
@@ -71,4 +77,24 @@ export function estimateActiveSeconds(timestamps: string[], gapMin = 20, floorMi
     prev = cur;
   }
   return Math.round(total / 1000);
+}
+
+/**
+ * רצפי עבודה [התחלה, סוף] (מילישניות) → נקודות זמן כל stepMin דקות, כדי לאחד אותם עם פעולות אחרות
+ * ב-estimateActiveSeconds בלי לספור פעמיים זמן חופף (הצעד קטן מהמרווח שמפריד סשנים).
+ */
+export function intervalPoints(intervals: Array<[number, number]>, stepMin = 10): string[] {
+  const step = stepMin * 60_000;
+  const out: string[] = [];
+  for (const [a, b] of intervals) {
+    if (!(b >= a)) continue;
+    for (let t = a; t < b; t += step) out.push(new Date(t).toISOString());
+    out.push(new Date(b).toISOString());
+  }
+  return out;
+}
+
+/** זמן עבודה של רצפים בפני עצמם — אותו חישוב כמו estimateActiveSeconds */
+export function intervalsActiveSeconds(intervals: Array<[number, number]>): number {
+  return estimateActiveSeconds(intervalPoints(intervals));
 }

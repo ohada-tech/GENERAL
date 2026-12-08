@@ -28,6 +28,8 @@ export const usageSyncSchema = z.object({
         /** משקל השימוש השבוע (לחישוב החלק מהמגבלה השבועית) */
         weekWeight: z.number().nonnegative().default(0),
         sessions: z.number().int().nonnegative().default(0),
+        /** רצפי עבודה בסשנים של הפרויקט [התחלה, סוף] במילישניות — הודעות במרווח של עד 20 דק' = רצף אחד */
+        activity: z.array(z.tuple([z.number().nonnegative(), z.number().nonnegative()])).max(20000).default([]),
       }),
     )
     .max(500),

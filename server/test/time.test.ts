@@ -1,6 +1,7 @@
 import { estimateActiveSeconds, formatDuration } from '@apos/shared';
 import { describe, expect, it } from 'vitest';
 import * as time from '../src/services/time.js';
+import { syncUsage } from '../src/services/usage.js';
 import { dashboard } from '../src/services/views.js';
 import * as cmd from '../src/workflow/commands.js';
 import { makeCtx } from './helpers.js';
@@ -91,6 +92,35 @@ describe('Time tracking', () => {
     const s = time.timeSummary(ctx, p.id);
     expect(s.trackedSec).toBe(0);
     expect(s.estimatedActiveSec).toBe(15 * 60);
+  });
+
+  it('session (chat) work is counted separately and the total does not double-count overlap', () => {
+    const ctx = makeCtx();
+    const p = cmd.createProject(ctx, { name: 'A', clientName: '' });
+    ctx.advance(10 * 60);
+    cmd.updateBrief(ctx, p.id, { goal: 'x' });
+    expect(time.timeSummary(ctx, p.id).sessionActiveSec).toBeNull();
+    const t0 = ctx.clock.t;
+    // סשן של שעה שמתחיל עם הפעולות במערכת, ועוד סשן של 30 דק' שלוש שעות אחר כך
+    syncUsage(ctx, {
+      projects: [
+        {
+          projectId: p.id,
+          tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          activity: [
+            [t0 - 10 * 60_000, t0 + 50 * 60_000],
+            [t0 + 3 * 3600_000, t0 + 3 * 3600_000 + 30 * 60_000],
+          ],
+        },
+      ],
+    });
+    ctx.advance(4 * 3600);
+    const s = time.timeSummary(ctx, p.id);
+    expect(s.estimatedActiveSec).toBe(15 * 60);
+    expect(s.sessionActiveSec).toBe((60 + 5 + 30 + 5) * 60);
+    // הפעולות במערכת נופלות בתוך הסשן הראשון — הסה"כ שווה לזמן הסשנים
+    expect(s.totalActiveSec).toBe((60 + 5 + 30 + 5) * 60);
+    expect(s.sessionSyncedAt).not.toBeNull();
   });
 
   it('dashboard shows per-project and weekly tracked totals', () => {
