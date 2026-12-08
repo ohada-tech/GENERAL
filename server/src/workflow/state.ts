@@ -335,6 +335,36 @@ export function computeProjectState(input: StateInput): ProjectState {
 
   // נמסר ללקוח (גם מחוץ למערכת): כל השלבים הושלמו, ואין פעולות פתוחות
   const rev = input.openRevision ?? null;
+
+  // הפרויקט התקדם מחוץ למערכת (עריכה בסשן / CapCut): השלבים שלפני השלב שסומן הושלמו בפועל,
+  // גם אם במערכת הם לא אושרו — והפעולות הפתוחות שלהם כבר לא רלוונטיות
+  const ext = project.settings.externalStage;
+  const extIdx = ext ? STAGES.findIndex((d) => d.key === ext) : -1;
+  if (extIdx >= 0 && !project.deliveredAt && !rev) {
+    const before = new Set(STAGES.slice(0, extIdx).map((d) => d.key));
+    for (const key of before) {
+      const st = stages[key];
+      if (st.status !== 'completed') {
+        st.status = 'completed';
+        st.blockedReason = null;
+        st.detail = 'נעשה מחוץ למערכת';
+      }
+      st.milestones = st.milestones.map((m) => ({ ...m, done: true }));
+    }
+    const here = stages[ext as StageKey];
+    if (here.status === 'not_started' || here.status === 'waiting_internal') {
+      here.status = 'in_progress';
+      here.blockedReason = null;
+      here.detail = ext === 'delivery' ? 'העריכה הושלמה מחוץ למערכת · תיקוני לקוח אחרונים לפני מסירה' : 'בעבודה מחוץ למערכת';
+    }
+    here.worked = true;
+    for (let i = actions.length - 1; i >= 0; i--) if (before.has(actions[i].stage)) actions.splice(i, 1);
+    for (let i = derivedBlockers.length - 1; i >= 0; i--) if (before.has(derivedBlockers[i].stage) && derivedBlockers[i].source !== 'manual') derivedBlockers.splice(i, 1);
+    if (ext === 'delivery') {
+      for (let i = actions.length - 1; i >= 0; i--) if (actions[i].stage === 'delivery') actions.splice(i, 1);
+      actions.push({ kind: 'approval', stage: 'delivery', label: 'לסיים את תיקוני הלקוח ולסמן "נסגר ואושר"', tab: 'overview' });
+    }
+  }
   if (project.deliveredAt || rev) {
     for (const d of STAGES) {
       const st = stages[d.key];

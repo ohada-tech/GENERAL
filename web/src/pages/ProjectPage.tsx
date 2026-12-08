@@ -230,9 +230,28 @@ export function ProjectPage({ health }: { health: Health | null }) {
                   ↺ בטל "נמסר"
                 </button>
               ) : (
-                <button className="btn btn-sm" disabled={pipeline.busy} onClick={() => setDelivered(true)} title="הסרטון נשלח והלקוח אישר — גם אם ההפקה נעשתה מחוץ למערכת. הפרויקט יעבור ל'נמסרו'">
-                  <Icon n="checkCircle" /> סמן כנמסר
-                </button>
+                <>
+                  <select
+                    className="psw-select"
+                    value={project.settings.externalStage ?? ''}
+                    disabled={pipeline.busy}
+                    title="הפרויקט התקדם מחוץ למערכת (עריכה בסשן, CapCut)? בחר עד איפה הוא הגיע — השלבים שלפניו ייחשבו הושלמו, והאחוז יתעדכן"
+                    onChange={async (e) => {
+                      await pipeline.run(() => api.patch(`/api/projects/${project.id}`, { settings: { externalStage: e.target.value } }));
+                      void reload();
+                    }}
+                  >
+                    <option value="">מצב: לפי המערכת</option>
+                    {STAGES.filter((s) => s.key !== 'brief').map((s) => (
+                      <option key={s.key} value={s.key}>
+                        {s.key === 'delivery' ? 'בפועל: עריכה הושלמה · תיקוני לקוח' : `בפועל: הגיע ל${s.label}`}
+                      </option>
+                    ))}
+                  </select>
+                  <button className="btn btn-sm" disabled={pipeline.busy} onClick={() => setDelivered(true)} title="הסרטון נשלח והלקוח אישר — גם אם ההפקה נעשתה מחוץ למערכת. הפרויקט יעבור ל'נמסרו'">
+                    <Icon n="checkCircle" /> סמן כנמסר
+                  </button>
+                </>
               )}
               <ProjectTimerButton projectId={project.id} />
               {state.pipelineState === 'active' ? (

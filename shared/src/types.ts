@@ -45,6 +45,13 @@ export const projectSettingsSchema = z.object({
   contactPhone: z.string().default(''),
   /** מתי הוזכר ללקוח בפעם האחרונה (ISO) — התזכורת חוזרת רק 3 ימים אחרי */
   nudgedAt: z.string().default(''),
+  /**
+   * השלב שהפרויקט הגיע אליו מחוץ למערכת (עריכה בסשן, CapCut וכו׳): כל השלבים שלפניו נחשבים הושלמו.
+   * '' = רק מה שקרה במערכת קובע. 'delivery' = העריכה הסתיימה ונשארו תיקוני לקוח לפני מסירה.
+   */
+  externalStage: z
+    .enum(['', 'brief', 'script', 'storyboard', 'references', 'images', 'animation', 'audio', 'editing', 'delivery'])
+    .default(''),
 });
 
 export type ProjectSettings = z.infer<typeof projectSettingsSchema>;

@@ -30,6 +30,29 @@ describe('"נמסר ללקוח" — הפקה שנעשתה מחוץ למערכת'
   });
 });
 
+describe('הפרויקט התקדם מחוץ למערכת (externalStage)', () => {
+  it('עריכה הושלמה ונשארו תיקוני לקוח: כל השלבים עד המסירה הושלמו, האחוז מעל 90, והפעולה הבאה היא סגירה', async () => {
+    const ctx = makeCtx();
+    const p = projectWithBrief(ctx);
+    cmd.completeBrief(ctx, p.id);
+    await drain(ctx);
+    const before = projectState(ctx, getProject(ctx.db, p.id)!);
+    expect(before.progress).toBeLessThan(50);
+    const app = await buildApp(ctx);
+    const r = await app.inject({ method: 'PATCH', url: `/api/projects/${p.id}`, payload: { settings: { externalStage: 'delivery' } } });
+    expect(r.statusCode).toBe(200);
+    const st = projectState(ctx, getProject(ctx.db, p.id)!);
+    expect(st.progress).toBeGreaterThanOrEqual(90);
+    expect(st.progress).toBeLessThan(100);
+    expect(st.currentStage).toBe('delivery');
+    expect(st.stages.filter((s) => s.key !== 'delivery').every((s) => s.status === 'completed')).toBe(true);
+    expect(st.nextAction?.stage).toBe('delivery');
+    // חזרה ל"לפי המערכת"
+    await app.inject({ method: 'PATCH', url: `/api/projects/${p.id}`, payload: { settings: { externalStage: '' } } });
+    expect(projectState(ctx, getProject(ctx.db, p.id)!).progress).toBe(before.progress);
+  });
+});
+
 describe('מחיקת פרויקט', () => {
   it('נמחק רק כשהוא ריק; פרויקט עם תסריט נשאר', async () => {
     const ctx = makeCtx();
