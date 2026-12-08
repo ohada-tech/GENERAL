@@ -83,9 +83,10 @@ export function priorityRule(): string {
   return [
     'PRIORITY OF INSTRUCTIONS (when they conflict, the higher one wins):',
     '1. Facts, the offer, must-say items, terminology and legal limits from the brief and the product intelligence, and the OWNER DECISIONS FOR THIS PROJECT, are binding. Never contradict them, never invent capabilities, prices, numbers or claims.',
-    '2. The chosen creative direction decides the story: the opening moment, the tension, the order of scenes.',
-    '3. The copy rules.',
-    "4. The studio's creative DNA (its IRON rules are binding for craft and taste), house rules and the studio playbook.",
+    "2. The OWNER'S NOTE on a rejected previous attempt (when there is one). It outranks everything below: if it contradicts the chosen direction or a copy rule, the note wins and the direction changes.",
+    '3. The chosen creative direction decides the story: the opening moment, the tension, the order of scenes.',
+    '4. The copy rules.',
+    "5. The studio's creative DNA (its IRON rules are binding for craft and taste), house rules and the studio playbook.",
     'If the brief or a house rule dictates a scene-by-scene structure, a fixed order of features or a template, treat it as a list of things the viewer must understand by the end — NOT as the structure of the ad. Clarity requirements (who it is for, what the product is) are met inside the story of the idea.',
   ].join('\n');
 }
@@ -114,7 +115,7 @@ export function copyRules(ctx: ProjectContext): string {
   const budget = wordBudget(ctx.brief);
   return [
     'COPY RULES (non-negotiable — this is what separates a human ad from a brochure):',
-    '- ONE idea per ad. The viewer must be able to repeat the ad in one sentence. Use at most 2 product features that serve that idea; everything else the brief lists goes to on-screen text, the end card, or is dropped.',
+    '- ONE idea per ad: one through-line the viewer can repeat in one sentence. The idea is NOT a single product feature — never narrow the ad down to one benefit. Make the idea a frame that can carry the benefits (one evening, one person\'s journey, one question), and by the end every value in the brief\'s Key message must come through — each as a lived moment inside the story (in narration, image or on-screen text), never as a spoken list. Minor details (opening hours, parking, extra services) go to on-screen text or the end card.',
     '- Talk like a real person talking to ONE viewer — the way a sharp copywriter talks to a friend who owns that kind of business. Spoken, warm, a bit cheeky when the tone allows. Never like a feature list or a product page.',
     '- Concrete beats abstract: a real moment, a real detail, a real number from the brief. "הטלפון מצלצל כשהמספריים ביד" beats "ניהול תורים יעיל".',
     '- Every scene has one clear job: advance the story, show the pain or the desire, show a product benefit, build trust, strengthen the offer, or drive action. A scene with no job is cut.',
@@ -189,7 +190,7 @@ export function creativeUserPrompt(ctx: ProjectContext): string {
   return [
     `BRIEF:\n${briefToText(ctx)}`,
     ctx.rewriteNotes?.trim()
-      ? `THE PREVIOUS ATTEMPT WAS REJECTED. Write a NEW script from the brief and the chosen direction — do not reuse its wording, its scene order or its structure. Why it was rejected:\n${ctx.rewriteNotes.trim()}`
+      ? `THE PREVIOUS ATTEMPT WAS REJECTED. Write a NEW script from the brief — do not reuse its wording, its scene order or its structure. Keep the chosen direction only where the owner's note below does not reject it; if the note says the angle is wrong (too narrow, one benefit, weak hook), drop that angle and build a new one. Why it was rejected:\n${ctx.rewriteNotes.trim()}`
       : '',
     'Write the ad now.',
   ]

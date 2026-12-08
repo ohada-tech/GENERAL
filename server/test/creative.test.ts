@@ -173,6 +173,10 @@ describe('התהליך: הבנת מוצר → כיוונים → בחירה → 
       const [creative] = creativeCalls(gpt);
       expect(creative.system).toContain(`at most ${BRIEFS[kind].budget} spoken words`);
       expect(creative.system).toContain('PRIORITY OF INSTRUCTIONS');
+      // רעיון אחד ≠ יתרון אחד: כל ערכי המסר המרכזי עוברים, והערת הבעלים גוברת על הכיוון (ספוט קאש, 8.12)
+      expect(creative.system).toContain('NOT a single product feature');
+      expect(creative.system).not.toContain('at most 2 product features');
+      expect(creative.system).toContain("OWNER'S NOTE on a rejected previous attempt");
       expect(creative.user).toContain('CHOSEN CREATIVE DIRECTION');
       expect(creative.user).toContain('PRODUCT INTELLIGENCE');
       // הכיוונים חייבים להיות שונים מהותית ולהימנע מפתרונות אוטומטיים
