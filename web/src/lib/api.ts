@@ -7,7 +7,9 @@ export const isCloud = () => typeof window !== 'undefined' && (window as unknown
 export const assetUrl = (id: string) => (isCloud() ? `/_blob/${id}` : `/api/assets/${id}/file`);
 
 /** אותה תמונה בגרסה מוקטנת לתצוגה במסך (הגדלה, פתיחה והורדה נשארות במקור). כתובת חיצונית או של הענן לא משתנה. */
-export const thumbUrl = (url: string, w: 640 | 1280 = 640) => (/^\/api\/(media|assets)\/[^/?]+\/file$/.test(url) ? `${url}?w=${w}` : url);
+// ?v= (גרסת הקובץ, כשהקובץ של אותו פריט מתחלף) נשמר, ו-w נוסף אחריו
+export const thumbUrl = (url: string, w: 640 | 1280 = 640) =>
+  /^\/api\/(media|assets)\/[^/?]+\/file(\?v=[^&]*)?$/.test(url) ? `${url}${url.includes('?') ? '&' : '?'}w=${w}` : url;
 
 export class ApiError extends Error {
   constructor(

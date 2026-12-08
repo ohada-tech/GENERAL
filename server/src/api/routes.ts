@@ -45,6 +45,7 @@ import * as prod from '../workflow/production.js';
 import * as vo from '../workflow/voiceover.js';
 import { importProjects } from '../workflow/import.js';
 import { getMedia } from '../db/repo.js';
+import { setShotImage } from '../services/shot-image.js';
 import { qaFixNote } from '@apos/shared';
 
 type Body = Record<string, any>;
@@ -228,7 +229,8 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
         [...prod.latestMedia(ctx, id).latest.values()]
           .filter((m) => m.kind === 'frame' && m.shotId && m.assetId)
           // outdated: השוט שונה אחרי שהתמונה נוצרה — תמונה חדשה תיווצר ב"סגור עריכה"
-          .map((m) => [m.shotId!, { mediaId: m.id, status: m.status, version: m.version, outdated: outdated.has(m.shotId!) }]),
+          // assetId: הקובץ יכול להתחלף באותה גרסה (שמירה מ-PHOTOEDIT) — כדי שהתמונה תתרענן
+          .map((m) => [m.shotId!, { mediaId: m.id, assetId: m.assetId, status: m.status, version: m.version, outdated: outdated.has(m.shotId!) }]),
       ),
       // שוטים שתוקנו אחרי שהועלתה להם תמונה — התמונה בסטורי בורד ישנה
       previewOutdated: [...prod.stalePreviewShots(ctx, id)],
@@ -259,6 +261,14 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   });
   app.patch('/api/shots/:sid', async (req) => cmd.updateShot(ctx, (req.params as any).sid, req.body ?? {}));
   app.delete('/api/shots/:sid', async (req) => cmd.deleteShot(ctx, (req.params as any).sid));
+  // החלפת התמונה של שוט בקובץ (ידנית): נכנסת לתמונה שהסטורי בורד מציג — גרסה חדשה בהפקה, או תמונת השוט בטיוטה
+  app.post('/api/shots/:sid/image', async (req, reply) => {
+    const file = await req.file();
+    if (!file) throw new GateError('לא נשלח קובץ', 400);
+    const data = await file.toBuffer();
+    reply.code(201);
+    return setShotImage(ctx, (req.params as any).sid, { data, mime: file.mimetype, filename: file.filename });
+  });
   app.post('/api/shots/:sid/move', async (req) =>
     cmd.moveShot(ctx, (req.params as any).sid, ((req.body ?? {}) as Body).direction === 'up' ? 'up' : 'down'),
   );

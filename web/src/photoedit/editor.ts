@@ -2309,6 +2309,26 @@ export class Editor {
     }
   }
 
+  /**
+   * עריכת התמונה של שוט מהסטורי בורד: מסמך שכבר מקושר לשוט נפתח כמו שנשמר (עם השכבות),
+   * אחרת התמונה נפתחת כמסמך חדש ונשמרת בענן מיד, כדי שכל שינוי יישמר לבד ויחליף את התמונה של השוט.
+   */
+  async openShot(shotId: string, url: string | null, name: string, projectId: string | null) {
+    try {
+      const linked = (await cloud.list(null, shotId))[0];
+      if (linked) { await this.openCloud(linked.id); return; }
+    } catch { /* אין חיבור לענן: פותחים את התמונה */ }
+    if (!url) { this.toast('לשוט אין עדיין תמונה לעריכה', 'error'); return; }
+    try {
+      const st = await this.openImageAsDoc(await urlToCanvas(url), name, projectId);
+      st.doc.shotId = shotId;
+      await this.saveState(st, true, false);
+      if (st.doc.serverId) this.toast('מקושר לשוט: כל שמירה מחליפה את התמונה שלו בסטורי בורד', 'info');
+    } catch (e) {
+      this.toast(e instanceof Error ? e.message : String(e), 'error');
+    }
+  }
+
   /** ציור רצוף דוחה את השמירה המקומית שוב ושוב: בלי זה נפילה של כרטיס המסך מוחקת את כולו */
   private guarding = new WeakSet<DocState>();
   private guardPixels(st: DocState) {
@@ -2340,12 +2360,14 @@ export class Editor {
     this.commitTextEdit();
     if (name) st.doc.name = name;
     if (projectId !== undefined) st.doc.projectId = projectId;
-    if (asNew) st.doc.serverId = null;
+    // עותק חדש לא מקושר לשוט: רק המסמך המקורי מחליף את התמונה של השוט
+    if (asNew) { st.doc.serverId = null; st.doc.shotId = null; }
     if (!st.doc.serverId && !name) { this.openDialog('saveAs'); return; }
     await this.saveState(st, false);
   }
 
-  async saveState(st: DocState, auto: boolean) {
+  /** render=false: בלי להחליף את התמונה של השוט (שמירה ראשונה של מסמך שעוד לא השתנה) */
+  async saveState(st: DocState, auto: boolean, render = true) {
     if (this.cloudOk === false) {
       const mark = st.opMark;
       const ok = await recovery.put(st.doc);
@@ -2361,12 +2383,21 @@ export class Editor {
     st.saveError = null;
     this.emit();
     try {
-      const r = await cloud.save(st.doc);
+      const r = await cloud.save(st.doc, { render });
       st.doc.serverId = r.id;
       st.savedMark = mark;
       this.cloudOk = true;
       void recovery.remove(st.doc.id);
-      if (!auto) this.toast('נשמר בענן ✓', 'ok');
+      if (r.shotImage?.ok) {
+        // הסטורי בורד הפתוח בטאב אחר מתרענן מיד
+        try {
+          const ch = new BroadcastChannel('apos-shot-image');
+          ch.postMessage({ projectId: r.projectId, shotId: r.shotId });
+          ch.close();
+        } catch { /* דפדפן בלי BroadcastChannel: הסטורי בורד יתרענן בסבב הבא */ }
+      }
+      if (r.shotImage && !r.shotImage.ok) this.toast(`נשמר בענן, אבל התמונה של השוט לא הוחלפה: ${r.shotImage.error}`, 'error');
+      else if (!auto) this.toast(r.shotImage?.ok ? 'נשמר בענן ✓ · התמונה של השוט הוחלפה' : 'נשמר בענן ✓', 'ok');
     } catch (e) {
       st.saveError = e instanceof Error ? e.message : String(e);
       if (!auto) this.toast(`השמירה נכשלה: ${st.saveError}`, 'error');

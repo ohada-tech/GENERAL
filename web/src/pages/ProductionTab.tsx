@@ -507,7 +507,7 @@ function MediaCard({
           <div className="media-wait small muted">אין קובץ</div>
         ) : m.kind === 'frame' ? (
           <a href={fileUrl(m)} target="_blank" rel="noreferrer">
-            <img src={thumbUrl(fileUrl(m), 1280)} alt={label} loading="lazy" />
+            <img src={thumbUrl(`${fileUrl(m)}?v=${m.assetId ?? ''}`, 1280)} alt={label} loading="lazy" />
           </a>
         ) : m.kind === 'clip' || m.kind === 'final' ? (
           <video src={fileUrl(m)} controls preload="metadata" playsInline loop={m.kind === 'clip'} />
@@ -646,7 +646,7 @@ function CompareTakes({ media, aspect, onPick, onClose }: { media: Media; aspect
             </div>
             <QaBadge qa={(v.params as { qa?: { verdict: 'pass' | 'fail'; note: string } }).qa} />
             <div className="media-view" style={{ aspectRatio: aspect.replace(':', ' / ') }}>
-              {v.kind === 'frame' ? <img src={thumbUrl(fileUrl(v), 1280)} alt={`v${v.version}`} /> : <video src={fileUrl(v)} controls preload="metadata" playsInline loop />}
+              {v.kind === 'frame' ? <img src={thumbUrl(`${fileUrl(v)}?v=${v.assetId ?? ''}`, 1280)} alt={`v${v.version}`} /> : <video src={fileUrl(v)} controls preload="metadata" playsInline loop />}
             </div>
             <button className="btn btn-sm btn-primary" onClick={() => onPick(v.id)}>
               ✓ בחר את זה

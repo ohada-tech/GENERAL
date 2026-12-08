@@ -198,6 +198,8 @@ export interface Doc {
   fonts: Array<{ family: string; data: string }>;
   projectId: string | null;
   serverId: string | null;
+  /** נפתח מתמונה של שוט במערכת: כל שמירה בענן מחליפה את התמונה של השוט */
+  shotId?: string | null;
 }
 
 /* ---------- כלים כלליים ---------- */

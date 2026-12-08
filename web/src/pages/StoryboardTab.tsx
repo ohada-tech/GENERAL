@@ -8,7 +8,6 @@ import {
   SHOT_APPROVAL_LABELS,
   suggestLipsync,
   VERIFICATION_LABELS,
-  type Asset,
   type Reference,
   type Shot,
   type ShotFields,
@@ -31,7 +30,7 @@ interface StoryboardData {
   shots: Shot[];
   references: Reference[];
   /** התמונה של כל שוט מההפקה (shotId → טייק) */
-  frames?: Record<string, { mediaId: string; status: string; version: number; outdated?: boolean }>;
+  frames?: Record<string, { mediaId: string; assetId?: string | null; status: string; version: number; outdated?: boolean }>;
   /** שוטים ש-Claude מתקן עכשיו לפי ההערה */
   fixing?: string[];
   /** שוטים עם הערה שכבר נוצרה להם תמונה חדשה אחריה — ההערה טופלה ולא חוסמת את "סגור עריכה" */
@@ -113,6 +112,15 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
     { pollMs: running || fixingNow ? 2000 : 8000 },
   );
   useEffect(() => setFixingNow((data?.fixing?.length ?? 0) > 0), [data]);
+  // שמירה ב-PHOTOEDIT (בטאב אחר) של מסמך שמקושר לשוט: מרעננים מיד, בלי לחכות לסבב הבא
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const ch = new BroadcastChannel('apos-shot-image');
+    ch.onmessage = (e: MessageEvent<{ projectId?: string }>) => {
+      if (e.data?.projectId === project.id) void reload();
+    };
+    return () => ch.close();
+  }, [project.id, reload]);
   const [openShot, setOpenShot] = useState<string | null>(null);
   /** תצוגה מלאה של תמונת השוט — נשמרת כשעוברים בין שוטים */
   const [fullView, setFullView] = useState(false);
@@ -197,7 +205,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
   // התמונה שמוצגת לשוט: פריים שנוצר, אחרת תמונה שהועלתה, אחרת רפרנס מאושר
   const shotImage = (s: Shot): string | undefined => {
     const frame = data?.frames?.[s.id];
-    if (frame) return `/api/media/${frame.mediaId}/file`;
+    if (frame) return `/api/media/${frame.mediaId}/file?v=${frame.assetId ?? ''}`;
     if (s.previewAssetId) return assetUrl(s.previewAssetId);
     return shotRefs(s.id).find((x) => x.status === 'approved' && x.imageUrl)?.imageUrl ?? undefined;
   };
@@ -630,9 +638,13 @@ function ShotEditor({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    const a = await act.run(() => api.upload<Asset>(`/api/projects/${projectId}/assets?kind=shot_image`, file));
-    if (a) await run(() => api.patch(`/api/shots/${shot.id}`, { previewAssetId: a.id }));
+    // מחליף את התמונה שמוצגת לשוט: גרסה חדשה בהפקה כשיש כבר תמונה מההפקה, אחרת תמונת השוט בטיוטה
+    await run(() => api.upload(`/api/shots/${shot.id}/image`, file));
   };
+  // עריכה ב-PHOTOEDIT בטאב חדש: המסמך מקושר לשוט, וכל שמירה בענן מחליפה את התמונה כאן
+  const photoeditUrl = `/photoedit?project=${encodeURIComponent(projectId)}&shot=${encodeURIComponent(shot.id)}&name=${encodeURIComponent(`שוט ${shot.number}`)}${
+    imageUrl ? `&image=${encodeURIComponent(imageUrl)}` : ''
+  }`;
 
   return (
     <Modal title={`שוט ${shot.number} מתוך ${total}`} onClose={onClose} wide>
@@ -784,13 +796,25 @@ function ShotEditor({
             ) : (
               <div className="muted small">אין תמונה לשוט. ניתן להעלות פריים שנוצר ידנית.</div>
             )}
-            {!readOnly && (
+            {/* החלפת תמונה מותרת גם בסטורי בורד מאושר (נכנסת כגרסה חדשה בהפקה), לא בגרסה ישנה */}
+            {!refsLocked && (
               <div className="row gap-s">
-                <label className="btn btn-sm">
-                  העלה תמונה לשוט
+                <label className="btn btn-sm" title="מחליף את התמונה של השוט בקובץ מהמחשב">
+                  {imageUrl ? 'החלף תמונה' : 'העלה תמונה לשוט'}
                   <input type="file" accept="image/*" hidden onChange={uploadPreview} />
                 </label>
-                {shot.previewAssetId && (
+                {imageUrl && (
+                  <a
+                    className="btn btn-sm"
+                    href={photoeditUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="פותח את התמונה ב-PHOTOEDIT בטאב חדש. כל שמירה בענן שם מחליפה את התמונה של השוט כאן, מיד"
+                  >
+                    ערוך ב-PHOTOEDIT
+                  </a>
+                )}
+                {!readOnly && shot.previewAssetId && (
                   <button className="btn btn-sm btn-ghost" onClick={() => run(() => api.patch(`/api/shots/${shot.id}`, { previewAssetId: null }))}>
                     הסר
                   </button>

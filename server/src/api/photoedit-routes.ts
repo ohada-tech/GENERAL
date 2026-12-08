@@ -9,10 +9,14 @@ import path from 'node:path';
 import { GateError, NotFoundError, type Ctx } from '../context.js';
 import { now, uid } from '../db/db.js';
 import { registerPhotoeditAiRoutes } from './photoedit-ai.js';
+import { getShot } from '../db/repo.js';
+import { setShotImage } from '../services/shot-image.js';
+import { latestMedia } from '../workflow/production.js';
 
 interface DocRow {
   id: string;
   project_id: string | null;
+  shot_id: string | null;
   name: string;
   width: number;
   height: number;
@@ -37,11 +41,15 @@ export function ensurePhotoeditTable(ctx: Ctx) {
     );
     CREATE INDEX IF NOT EXISTS idx_photoedit_project ON photoedit_docs(project_id, updated_at);
   `);
+  // מסמך שנפתח מתמונה של שוט: כל שמירה מחליפה את התמונה של השוט
+  const cols = ctx.db.prepare('PRAGMA table_info(photoedit_docs)').all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === 'shot_id')) ctx.db.exec('ALTER TABLE photoedit_docs ADD COLUMN shot_id TEXT');
 }
 
 const toDto = (r: DocRow) => ({
   id: r.id,
   projectId: r.project_id,
+  shotId: r.shot_id ?? null,
   name: r.name,
   width: r.width,
   height: r.height,
@@ -61,7 +69,20 @@ export function registerPhotoeditRoutes(app: FastifyInstance, ctx: Ctx) {
 
   /** רשימת מסמכים: של פרויקט אחד (?projectId=) או הכול */
   app.get('/api/photoedit/docs', async (req) => {
-    const pid = (req.query as { projectId?: string }).projectId;
+    const { projectId: pid, shotId: sid } = req.query as { projectId?: string; shotId?: string };
+    if (sid) {
+      // רק מסמך שהתמונה הנוכחית של השוט באה ממנו — אם השוט קיבל תמונה אחרת מאז, עורכים את החדשה
+      const shot = getShot(ctx.db, sid);
+      if (!shot) return { docs: [] };
+      const frame = latestMedia(ctx, shot.projectId).latest.get(`frame:${sid}`);
+      const fromFrame = frame && frame.status !== 'failed' ? (frame.params as { photoeditDocId?: string }).photoeditDocId : undefined;
+      const previewName = !frame && shot.previewAssetId
+        ? (ctx.db.prepare('SELECT filename FROM assets WHERE id = ?').get(shot.previewAssetId) as { filename: string } | undefined)?.filename
+        : undefined;
+      const current = fromFrame ?? /^photoedit-([a-zA-Z0-9-]+)\./.exec(previewName ?? '')?.[1];
+      const r = current ? row(current) : undefined;
+      return { docs: r && r.shot_id === sid && fs.existsSync(docPath(r.id)) ? [toDto(r)] : [] };
+    }
     const rows = (
       pid
         ? ctx.db.prepare('SELECT * FROM photoedit_docs WHERE project_id = ? ORDER BY updated_at DESC').all(pid)
@@ -93,11 +114,14 @@ export function registerPhotoeditRoutes(app: FastifyInstance, ctx: Ctx) {
     const fields: Record<string, string> = {};
     let docBuf: Buffer | null = null;
     let thumbBuf: Buffer | null = null;
+    let render: { buf: Buffer; mime: string } | null = null;
     for await (const part of req.parts()) {
       if (part.type === 'file') {
         const buf = await part.toBuffer();
         if (part.fieldname === 'doc') docBuf = buf;
         else if (part.fieldname === 'thumb') thumbBuf = buf;
+        // התמונה המלאה של המסמך — נשלחת רק ממסמך שמקושר לשוט
+        else if (part.fieldname === 'render') render = { buf, mime: part.mimetype };
       } else fields[part.fieldname] = String(part.value ?? '');
     }
     if (!docBuf) throw new GateError('לא נשלח מסמך', 400);
@@ -114,6 +138,8 @@ export function registerPhotoeditRoutes(app: FastifyInstance, ctx: Ctx) {
     const height = Math.max(1, Math.round(Number(fields.height) || 0));
     const projectId = fields.projectId || null;
     if (projectId && !ctx.db.prepare('SELECT 1 FROM projects WHERE id = ?').get(projectId)) throw new NotFoundError('פרויקט');
+    const shotIdField = fields.shotId && ID_RE.test(fields.shotId) ? fields.shotId : null;
+    if (shotIdField && !getShot(ctx.db, shotIdField)) throw new NotFoundError('שוט');
     fs.mkdirSync(dir, { recursive: true });
     // כתיבה אטומית: קובץ זמני ואז החלפה, כדי שנפילה באמצע לא תשאיר מסמך חצוי
     const tmp = `${docPath(id)}.tmp`;
@@ -124,15 +150,28 @@ export function registerPhotoeditRoutes(app: FastifyInstance, ctx: Ctx) {
     const existing = row(id);
     if (existing) {
       ctx.db
-        .prepare('UPDATE photoedit_docs SET name = ?, width = ?, height = ?, size = ?, project_id = COALESCE(?, project_id), updated_at = ? WHERE id = ?')
-        .run(name, width, height, docBuf.length, projectId, t, id);
+        .prepare('UPDATE photoedit_docs SET name = ?, width = ?, height = ?, size = ?, project_id = COALESCE(?, project_id), shot_id = COALESCE(?, shot_id), updated_at = ? WHERE id = ?')
+        .run(name, width, height, docBuf.length, projectId, shotIdField, t, id);
     } else {
       ctx.db
-        .prepare('INSERT INTO photoedit_docs (id, project_id, name, width, height, size, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(id, projectId, name, width, height, docBuf.length, t, t);
+        .prepare('INSERT INTO photoedit_docs (id, project_id, shot_id, name, width, height, size, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(id, projectId, shotIdField, name, width, height, docBuf.length, t, t);
       reply.code(201);
     }
-    return toDto(row(id)!);
+    const saved = row(id)!;
+    // מסמך מקושר לשוט: התמונה המלאה מחליפה את התמונה של השוט. כישלון כאן לא מפיל את שמירת המסמך
+    let shotImage: { ok: boolean; error?: string } | undefined;
+    if (render && saved.shot_id) {
+      try {
+        if (!render.mime.startsWith('image/')) throw new GateError('התמונה של השוט צריכה להיות קובץ תמונה', 400);
+        const ext = render.mime === 'image/png' ? 'png' : render.mime === 'image/webp' ? 'webp' : 'jpg';
+        setShotImage(ctx, saved.shot_id, { data: render.buf, mime: render.mime, filename: `photoedit-${id}.${ext}`, photoeditDocId: id });
+        shotImage = { ok: true };
+      } catch (e) {
+        shotImage = { ok: false, error: e instanceof Error ? e.message : String(e) };
+      }
+    }
+    return { ...toDto(saved), ...(shotImage ? { shotImage } : {}) };
   });
 
   app.patch('/api/photoedit/docs/:did', async (req) => {

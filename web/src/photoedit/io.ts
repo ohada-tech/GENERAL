@@ -192,6 +192,7 @@ export async function serialize(doc: Doc, enc: Enc = encodeCanvas) {
     fonts: doc.fonts,
     projectId: doc.projectId,
     serverId: doc.serverId,
+    ...(doc.shotId ? { shotId: doc.shotId } : {}),
     layers: await Promise.all(doc.layers.map((l) => serLayer(l, enc))),
     channels: await Promise.all((doc.channels ?? []).map(async (c) => ({ id: c.id, name: c.name, png: await enc(c.canvas) }))),
     paths: (doc.paths ?? []).map((p) => ({ id: p.id, name: p.name, subs: p.subs, ...(p.work ? { work: true } : {}) })),
@@ -234,6 +235,7 @@ export async function deserialize(j: any): Promise<Doc> {
     fonts: j.fonts ?? [],
     projectId: j.projectId ?? null,
     serverId: j.serverId ?? null,
+    shotId: typeof j.shotId === 'string' ? j.shotId : null,
     selection: null,
     layers: await Promise.all((j.layers ?? []).map((l: SLayer) => deLayer(l, dec))),
     // ערוצי אלפא נוספו אחרי הגרסה הראשונה — קובץ בלי השדה נפתח עם רשימה ריקה
@@ -393,7 +395,11 @@ export function thumbBlob(doc: Doc, max = 360): Promise<Blob> {
 
 /* ---------- ענן (שרת המערכת) ---------- */
 
-export interface CloudDoc { id: string; projectId: string | null; name: string; width: number; height: number; size: number; updatedAt: string; thumbUrl: string }
+export interface CloudDoc {
+  id: string; projectId: string | null; shotId?: string | null; name: string; width: number; height: number; size: number; updatedAt: string; thumbUrl: string;
+  /** מסמך שמקושר לשוט: האם התמונה של השוט הוחלפה בשמירה הזו */
+  shotImage?: { ok: boolean; error?: string };
+}
 
 async function json<T>(res: Response): Promise<T> {
   const t = await res.text();
@@ -403,8 +409,9 @@ async function json<T>(res: Response): Promise<T> {
 }
 
 export const cloud = {
-  async list(projectId?: string | null): Promise<CloudDoc[]> {
-    const r = await fetch(`/api/photoedit/docs${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`);
+  async list(projectId?: string | null, shotId?: string): Promise<CloudDoc[]> {
+    const q = shotId ? `?shotId=${encodeURIComponent(shotId)}` : projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
+    const r = await fetch(`/api/photoedit/docs${q}`);
     return (await json<{ docs: CloudDoc[] }>(r)).docs;
   },
   async load(id: string): Promise<Doc> {
@@ -413,7 +420,8 @@ export const cloud = {
     doc.serverId = id;
     return doc;
   },
-  async save(doc: Doc): Promise<CloudDoc> {
+  /** render=false: שמירה בלי להחליף את התמונה של השוט (השמירה הראשונה, מיד אחרי הפתיחה) */
+  async save(doc: Doc, o: { render?: boolean } = {}): Promise<CloudDoc> {
     await healed();
     const at = lossEpoch();
     const body = await serializeBlob(doc);
@@ -421,10 +429,13 @@ export const cloud = {
     if (doc.serverId) fd.append('id', doc.serverId);
     fd.append('name', doc.name);
     if (doc.projectId) fd.append('projectId', doc.projectId);
+    if (doc.shotId) fd.append('shotId', doc.shotId);
     fd.append('width', String(doc.width));
     fd.append('height', String(doc.height));
     fd.append('doc', body, 'doc.photoedit');
     fd.append('thumb', await thumbBlob(doc), 'thumb.png');
+    // מסמך של שוט: התמונה המלאה, שמחליפה את התמונה של השוט במערכת
+    if (doc.shotId && o.render !== false) fd.append('render', await exportBlob(doc, { format: 'png', quality: 1, scale: 1, transparent: false, bg: '#ffffff' }), 'shot.png');
     if (lossEpoch() !== at) { dropTexts(doc); throw new Error('כרטיס המסך נפל באמצע השמירה. לשמור שוב'); }
     try { return await json<CloudDoc>(await fetch('/api/photoedit/docs', { method: 'POST', body: fd })); }
     catch (e) { dropTexts(doc); throw e; }

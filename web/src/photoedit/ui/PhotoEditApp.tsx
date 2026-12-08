@@ -1164,8 +1164,10 @@ export default function PhotoEditApp() {
     const key = params.toString();
     if (opened.current === key) return;
     opened.current = key;
-    const doc = params.get('doc'), image = params.get('image');
-    if (doc) void ed.openCloud(doc);
+    const doc = params.get('doc'), image = params.get('image'), shot = params.get('shot');
+    // מהסטורי בורד: התמונה של שוט, מקושרת אליו (כל שמירה מחליפה את התמונה של השוט)
+    if (shot) void ed.openShot(shot, image, params.get('name') || 'שוט', projectId);
+    else if (doc) void ed.openCloud(doc);
     else if (image) void ed.openUrl(image, params.get('name') || 'תמונה', projectId);
   }, [params, ed, projectId]);
 
