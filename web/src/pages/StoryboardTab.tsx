@@ -424,7 +424,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                   shownId={frame?.mediaId}
                   peekId={peek[s.id]}
                   busy={act.busy}
-                  canPick={sb.status !== 'superseded' && !readOnly}
+                  canPick={sb.status !== 'superseded'}
                   onPeek={(id) => setPeek((p) => ({ ...p, [s.id]: id }))}
                   onPick={async (id) => {
                     await post(`/api/media/${id}/pick`);
