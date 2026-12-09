@@ -137,7 +137,7 @@ export function AgentStageControls(props: {
 export function QaBadge({ qa }: { qa?: { verdict: 'pass' | 'fail'; note: string } }) {
   if (!qa) return null;
   return (
-    <div className={`small qa-badge ${qa.verdict === 'pass' ? 'ok-text' : 'danger-text'}`} title="בדיקת איכות של Claude">
+    <div className={`small qa-badge ${qa.verdict === 'pass' ? 'ok-text' : 'danger-text'}`} title={qa.note ? `בדיקת איכות של Claude: ${qa.note}` : 'בדיקת איכות של Claude'}>
       {qa.verdict === 'pass' ? '✓ QA עבר' : '✗ QA נפסל'}
       {qa.note ? ` · ${qa.note}` : ''}
     </div>

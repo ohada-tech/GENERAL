@@ -408,7 +408,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                   </div>
                   <div className="small">{[s.shotType, s.cameraAngle].filter(Boolean).join(' · ') || <span className="muted">ללא סוג שוט</span>}</div>
                   {s.action && <div className="small muted clamp-2">{s.action}</div>}
-                  <div className={`shot-vo small${s.narration?.trim() ? '' : ' muted'}`} title="קריינות לשוט הזה">
+                  <div className={`shot-vo small${s.narration?.trim() ? '' : ' muted'}`} title={s.narration?.trim() ? `קריינות לשוט הזה:\n${s.narration.trim()}` : 'קריינות לשוט הזה'}>
                     <span aria-hidden>🎙</span> {s.narration?.trim() || 'ללא קריינות בשוט הזה'}
                   </div>
                   <div className="row between">
@@ -439,7 +439,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                 {sb.status !== 'superseded' && <ShotFrameControls p={prod} shotId={s.id} />}
                 <ShotFixBox shot={s} fixing={fixing.has(s.id)} readOnly={readOnly} onChanged={refresh} />
                 {sb.status !== 'superseded' && (
-                  <div className="row end">
+                  <div className="row end shot-del">
                     <ConfirmButton
                       disabled={act.busy}
                       confirmLabel={
@@ -591,7 +591,7 @@ function ShotFixBox({
     <div className={`shot-fix${panel ? ' panel' : ''}`} onMouseDown={panel ? (e) => e.stopPropagation() : undefined}>
       {panel && !readOnly && <strong className="shot-fix-title">✏️ מה לתקן בשוט {shot.number}?</strong>}
       {hasNote && (
-        <div className={`small ${shot.approval === 'needs_revision' ? 'warn-text' : 'ok-text'}`}>
+        <div className={`small ${shot.approval === 'needs_revision' ? 'warn-text' : 'ok-text'}`} title={shot.revisionNote}>
           {fixing ? (
             <>
               <span className="spinner" /> Claude מתקן: {shot.revisionNote}
