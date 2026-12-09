@@ -502,7 +502,20 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .preview-zoom:focus-visible { outline: 2px solid var(--accent, #7c5cff); border-radius: 6px; }
 /* תצוגה מלאה של תמונת שוט */
 .shot-fullview { position: fixed; inset: 0; z-index: 1000; background: rgba(8, 8, 12, 0.94); display: flex; align-items: center; justify-content: center; padding: 64px 72px 24px; direction: rtl; }
-.shot-fullview > img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
+.shot-fullview { gap: 20px; align-items: stretch; }
+.shot-fullview-stage { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; padding-inline: 60px; }
+.shot-fullview-stage > img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
+/* תיבת התיקון ליד התמונה (חלון השוט ותצוגה מלאה) */
+.shot-fix.panel { padding: 10px; width: 100%; box-sizing: border-box; text-align: right; direction: rtl; }
+.shot-fix.panel .shot-fix-row { flex-direction: column; align-items: stretch; }
+.shot-fix.panel .shot-fix-row textarea { min-height: 96px; font-size: 1em; }
+.shot-fix.panel .shot-fix-row .btn { align-self: flex-start; }
+.shot-fix-title { font-size: 14px; }
+.shot-fullview > .shot-fix.panel { flex: 0 0 340px; align-self: center; background: var(--surface); color: var(--text); border-radius: var(--r-lg); padding: 14px; max-height: 100%; overflow: auto; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
+.preview-box .shot-fix.panel { padding: 8px 0 0; border-top: 1px solid var(--border); }
+/* בחלון השוט: התמונה ותיבת התיקון נשארות על המסך בזמן גלילה בשדות */
+.shot-editor-side { position: sticky; top: 56px; align-self: start; max-height: calc(92vh - 140px); overflow: auto; }
+.shot-editor-side .preview-box img { max-height: 46vh; }
 .shot-fullview-bar { position: absolute; top: 0; inset-inline: 0; display: flex; align-items: center; gap: 14px; padding: 12px 18px; color: #fff; text-align: right; }
 .shot-fullview-bar .btn { margin-inline-start: auto; }
 .shot-fullview-vo { font-size: 14px; opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -511,7 +524,8 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .shot-fullview-nav:disabled { opacity: 0.25; cursor: default; }
 .shot-fullview-nav.prev { right: 14px; }
 .shot-fullview-nav.next { left: 14px; }
-@media (max-width: 640px) { .shot-fullview { padding: 56px 8px 72px; } .shot-fullview-nav { top: auto; bottom: 12px; transform: none; } }
+@media (max-width: 640px) { .shot-fullview { padding: 56px 8px 72px; flex-direction: column; } .shot-fullview-stage { padding-inline: 0; } .shot-fullview > .shot-fix.panel { flex: none; align-self: stretch; order: 2; } .shot-fullview-nav { top: auto; bottom: 12px; transform: none; } }
+@media (max-width: 1000px) { .shot-editor-side { position: static; max-height: none; } }
 .ref-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .ref { display: flex; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px; }
 .ref-rejected { opacity: 0.5; }

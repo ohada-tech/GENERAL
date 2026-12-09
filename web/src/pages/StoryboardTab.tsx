@@ -477,6 +477,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           }}
           onChanged={refresh}
           imageUrl={shotImage(current)}
+          fixing={fixing.has(current.id)}
           fullView={fullView}
           onFullView={setFullView}
           onNavigate={(dir) => {
@@ -554,8 +555,22 @@ function TakesStrip({
 }
 
 /** תיקון ישירות על כרטיס השוט: כותבים ושולחים — Claude מתקן ברקע והתמונה החדשה מחליפה את הישנה לבד */
-function ShotFixBox({ shot, fixing, readOnly, onChanged }: { shot: Shot; fixing: boolean; readOnly: boolean; onChanged: () => Promise<void> }) {
+function ShotFixBox({
+  shot,
+  fixing,
+  readOnly,
+  onChanged,
+  panel,
+}: {
+  shot: Shot;
+  fixing: boolean;
+  readOnly: boolean;
+  onChanged: () => Promise<void>;
+  /** תיבה גדולה ליד התמונה (חלון השוט / תצוגה מלאה): כותבים את התיקון ורואים את התמונה באותו זמן */
+  panel?: boolean;
+}) {
   const [note, setNote] = useState('');
+  const [sent, setSent] = useState(false);
   const act = useAction();
   const send = async () => {
     const text = note.trim();
@@ -563,12 +578,15 @@ function ShotFixBox({ shot, fixing, readOnly, onChanged }: { shot: Shot; fixing:
     const r = await act.run(() => api.post(`/api/shots/${shot.id}/request-revision`, { note: text }));
     if (r !== undefined) {
       setNote('');
+      setSent(true);
       await onChanged();
     }
   };
   const hasNote = !!shot.revisionNote?.trim();
+  if (panel && readOnly && !hasNote) return null;
   return (
-    <div className="shot-fix">
+    <div className={`shot-fix${panel ? ' panel' : ''}`} onMouseDown={panel ? (e) => e.stopPropagation() : undefined}>
+      {panel && !readOnly && <strong className="shot-fix-title">✏️ מה לתקן בשוט {shot.number}?</strong>}
       {hasNote && (
         <div className={`small ${shot.approval === 'needs_revision' ? 'warn-text' : 'ok-text'}`}>
           {fixing ? (
@@ -585,11 +603,14 @@ function ShotFixBox({ shot, fixing, readOnly, onChanged }: { shot: Shot; fixing:
       {!readOnly && (
         <div className="shot-fix-row">
           <textarea
-            rows={1}
-            placeholder="✏️ מה לתקן בשוט הזה?"
+            rows={panel ? 5 : 1}
+            placeholder={panel ? 'כתוב מה לשנות בתמונה, תוך כדי שאתה מסתכל עליה. Enter שולח, Shift+Enter שורה חדשה' : '✏️ מה לתקן בשוט הזה?'}
             value={note}
             disabled={act.busy}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => {
+              setNote(e.target.value);
+              setSent(false);
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
@@ -598,10 +619,11 @@ function ShotFixBox({ shot, fixing, readOnly, onChanged }: { shot: Shot; fixing:
             }}
           />
           <button type="button" className="btn btn-sm" disabled={act.busy || !note.trim()} onClick={() => void send()} title="שולח: Claude מתקן את השוט ברקע ותמונה חדשה מחליפה את הישנה כאן לבד (הקריינות לא משתנה)">
-            תקן
+            {panel ? 'שלח תיקון' : 'תקן'}
           </button>
         </div>
       )}
+      {panel && sent && !note && <div className="small ok-text">✓ התיקון נשלח. אפשר לעבור לשוט הבא ולהמשיך לכתוב.</div>}
       <InlineError error={act.error} onClose={act.clearError} />
     </div>
   );
@@ -636,6 +658,7 @@ function ShotEditor({
   hasPrev,
   hasNext,
   imageUrl,
+  fixing,
   fullView,
   onFullView,
 }: {
@@ -654,12 +677,13 @@ function ShotEditor({
   hasNext: boolean;
   /** התמונה של השוט (פריים שנוצר / תמונה שהועלתה / רפרנס מאושר) */
   imageUrl?: string;
+  /** Claude מתקן את השוט עכשיו ברקע */
+  fixing: boolean;
   fullView: boolean;
   onFullView: (open: boolean) => void;
 }) {
   const [f, setF] = useState<Shot>(shot);
   const [dirty, setDirty] = useState(false);
-  const [revNote, setRevNote] = useState('');
   const act = useAction();
   useEffect(() => {
     if (!dirty) setF(shot);
@@ -742,13 +766,17 @@ function ShotEditor({
               ✕ סגור
             </button>
           </div>
-          <img src={imageUrl} alt={`שוט ${shot.number}`} referrerPolicy="no-referrer" onMouseDown={(e) => e.stopPropagation()} />
-          <button type="button" className="shot-fullview-nav prev" onClick={() => void go(-1)} disabled={!hasPrev || act.busy} title="השוט הקודם (חץ ימינה)" aria-label="השוט הקודם">
-            →
-          </button>
-          <button type="button" className="shot-fullview-nav next" onClick={() => void go(1)} disabled={!hasNext || act.busy} title="השוט הבא (חץ שמאלה)" aria-label="השוט הבא">
-            ←
-          </button>
+          {/* התיקון נכתב ליד התמונה, כדי לראות אותה תוך כדי כתיבה */}
+          <ShotFixBox shot={shot} fixing={fixing} readOnly={readOnly} onChanged={onChanged} panel />
+          <div className="shot-fullview-stage" onMouseDown={(e) => e.target === e.currentTarget && onFullView(false)}>
+            <img src={imageUrl} alt={`שוט ${shot.number}`} referrerPolicy="no-referrer" onMouseDown={(e) => e.stopPropagation()} />
+            <button type="button" className="shot-fullview-nav prev" onClick={() => void go(-1)} disabled={!hasPrev || act.busy} title="השוט הקודם (חץ ימינה)" aria-label="השוט הקודם">
+              →
+            </button>
+            <button type="button" className="shot-fullview-nav next" onClick={() => void go(1)} disabled={!hasNext || act.busy} title="השוט הבא (חץ שמאלה)" aria-label="השוט הבא">
+              ←
+            </button>
+          </div>
         </div>,
           document.body,
         )}
@@ -864,15 +892,15 @@ function ShotEditor({
           </div>
         </div>
 
-        <div className="stack">
+        <div className="stack shot-editor-side">
           <div className="preview-box">
             {imageUrl ? (
               <>
                 <button type="button" className="preview-zoom" onClick={() => onFullView(true)} title="תצוגה מלאה">
                   <img src={thumbUrl(imageUrl, 1280)} alt="תצוגה מקדימה" referrerPolicy="no-referrer" />
                 </button>
-                <button type="button" className="btn btn-sm" onClick={() => onFullView(true)}>
-                  ⛶ תצוגה מלאה
+                <button type="button" className="btn btn-sm" onClick={() => onFullView(true)} title="תמונה גדולה עם תיבת התיקון לידה">
+                  ⛶ תצוגה מלאה + תיקון
                 </button>
               </>
             ) : (
@@ -903,6 +931,8 @@ function ShotEditor({
                 )}
               </div>
             )}
+            {/* מה לתקן — מיד מתחת לתמונה, נשארת על המסך בזמן גלילה בשדות */}
+            <ShotFixBox shot={shot} fixing={fixing} readOnly={readOnly} onChanged={onChanged} panel />
           </div>
 
           {!readOnly && (
@@ -916,19 +946,6 @@ function ShotEditor({
                   onClick={() => run(() => api.post(`/api/shots/${shot.id}/approve`))}
                 >
                   ✓ אשר שוט
-                </button>
-              </div>
-              <div className="approval-row">
-                <input placeholder="מה לתקן" value={revNote} onChange={(e) => setRevNote(e.target.value)} />
-                <button
-                  className="btn"
-                  disabled={act.busy || !revNote.trim()}
-                  onClick={async () => {
-                    await run(() => api.post(`/api/shots/${shot.id}/request-revision`, { note: revNote }));
-                    setRevNote('');
-                  }}
-                >
-                  בקש תיקון
                 </button>
               </div>
             </div>
