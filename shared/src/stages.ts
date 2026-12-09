@@ -96,7 +96,7 @@ export const STAGES: StageDefinition[] = [
   {
     key: 'audio',
     number: '07',
-    label: 'סאונד',
+    label: 'קריינות',
     labelEn: 'Audio & Sound Design',
     description: 'קריינות מהתסריט (ElevenLabs) ומוזיקת רקע (Suno).',
     availability: 'available',

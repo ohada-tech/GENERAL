@@ -323,7 +323,7 @@ function assertPrereq(ctx: Ctx, project: Project, stage: ProductionStage) {
 const STAGE_HE: Record<ProductionStage, string> = {
   images: 'יצירת תמונות',
   animation: 'הנפשה',
-  audio: 'סאונד',
+  audio: 'קריינות',
   editing: 'עריכה',
   delivery: 'מסירה',
 };
