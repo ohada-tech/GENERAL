@@ -1249,3 +1249,6 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .take-thumb.on img { opacity: 1; }
 .takes-info { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: right; color: var(--muted); }
 .takes-info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* המנוע שבו נוצר הטייק (NB / GPT / ...) — בפינה העליונה של התמונה הממוזערת */
+.take-thumb .take-engine { position: absolute; top: 0; inset-inline: 0; font-size: 9px; line-height: 13px; font-weight: 700; text-align: center; background: rgba(37, 99, 235, 0.85); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: ltr; }
+.take-thumb .take-engine.unknown { background: rgba(120, 120, 120, 0.85); }

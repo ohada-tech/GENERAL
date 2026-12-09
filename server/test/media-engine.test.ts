@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import { detectEngineFromBytes, mediaEngine } from '@apos/shared';
+
+describe('mediaEngine — באיזה מנוע נוצר כל טייק', () => {
+  it('Nano Banana Pro דרך Higgsfield Unlimited', () => {
+    const e = mediaEngine({ provider: 'higgsfield', model: 'Nano Banana Pro 2K', params: { source: 'higgsfield-unlimited' } });
+    expect(e).toMatchObject({ short: 'NB Pro', known: true });
+    expect(e.label).toBe('Nano Banana Pro (2K) · Higgsfield Unlimited');
+  });
+
+  it('nano-banana-pro עם פרטים בסוגריים', () => {
+    expect(mediaEngine({ provider: 'manual', model: 'nano-banana-pro (Higgsfield, 2K, Unlimited)' }).label).toBe('Nano Banana Pro (2K) · Higgsfield Unlimited');
+  });
+
+  it('ChatGPT', () => {
+    const e = mediaEngine({ provider: 'manual', model: 'ChatGPT (עריכה מגרסה 6)' });
+    expect(e).toMatchObject({ short: 'GPT', label: 'ChatGPT (עריכה מגרסה 6)', known: true });
+  });
+
+  it('תווית כפולה "Nano Banana / ChatGPT": מכריעה חתימת הקובץ, אחר כך ההערה, ואחרת "לא נרשם"', () => {
+    const base = { provider: 'manual', model: 'Nano Banana / ChatGPT' };
+    expect(mediaEngine({ ...base, params: { detectedEngine: 'gpt' } }).short).toBe('GPT');
+    expect(mediaEngine({ ...base, params: { detectedEngine: 'google' } }).short).toBe('NB');
+    expect(mediaEngine({ ...base, note: 'NB — כף כמו כפפה (נפסל)' })).toMatchObject({ short: 'NB', known: true });
+    expect(mediaEngine({ ...base, note: 'סבב 8.12' })).toMatchObject({ short: 'NB/GPT', known: false });
+  });
+
+  it('העלאה ידנית בלי מנוע — לא מנחשים', () => {
+    expect(mediaEngine({ provider: 'manual', model: 'הועלה ידנית' })).toMatchObject({ short: '?', known: false });
+  });
+
+  it('מודלים אחרים ו-PHOTOEDIT', () => {
+    expect(mediaEngine({ provider: 'kie', model: 'Seedream 5 Lite' }).short).toBe('Seedream');
+    expect(mediaEngine({ provider: 'higgsfield', model: 'Kling 3.0', params: { source: 'higgsfield-unlimited' } }).label).toBe('Kling 3.0 · Higgsfield Unlimited');
+    expect(mediaEngine({ provider: 'manual', model: 'PHOTOEDIT' }).short).toBe('PE');
+  });
+});
+
+describe('detectEngineFromBytes — חתימת C2PA בקובץ', () => {
+  const bytes = (s: string) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...Buffer.from(s, 'latin1'), 0]);
+  it('ChatGPT / OpenAI', () => expect(detectEngineFromBytes(bytes('...c2pa...OpenAI...gpt-image...'))).toBe('gpt'));
+  it('Google', () => expect(detectEngineFromBytes(bytes('...Made with Google AI...'))).toBe('google'));
+  it('בלי חתימה', () => expect(detectEngineFromBytes(bytes('JFIF plain'))).toBeNull());
+});
+
+describe('הסטורי בורד מחזיר את המנוע של כל טייק', () => {
+  it('העלאה עם תווית "Nano Banana / ChatGPT" וקובץ עם חתימת OpenAI → GPT; טייק עם NB בתווית → NB Pro', async () => {
+    const { buildApp } = await import('../src/app.js');
+    const { currentStoryboard, listScripts, listShots } = await import('../src/db/repo.js');
+    const { drain } = await import('../src/jobs/worker.js');
+    const cmd = await import('../src/workflow/commands.js');
+    const prod = await import('../src/workflow/production.js');
+    const { makeCtx, projectWithBrief, sampleMedia } = await import('./helpers.js');
+    const ctx = makeCtx();
+    const p = projectWithBrief(ctx);
+    cmd.updateProject(ctx, p.id, { settings: { generator: 'higgsfield' } });
+    cmd.completeBrief(ctx, p.id);
+    await drain(ctx);
+    const v = listScripts(ctx.db, p.id)[0];
+    cmd.approveScriptInternal(ctx, v.id);
+    cmd.recordClientApproval(ctx, v.id, { approvedBy: 'לקוח' });
+    await drain(ctx);
+    const shots = listShots(ctx.db, currentStoryboard(ctx.db, p.id)!.id);
+    for (const s of shots) cmd.setShotApproval(ctx, s.id, 'approved');
+    cmd.approveStoryboard(ctx, p.id);
+    const sid = shots[0].id;
+    const gpt = Buffer.concat([sampleMedia().png, Buffer.from('caBX c2pa OpenAI gpt-image-1')]);
+    prod.addExternalMedia(ctx, p.id, { kind: 'frame', shotId: sid, data: sampleMedia().png, mime: 'image/png', filename: 'a.png', source: 'higgsfield-unlimited', model: 'Nano Banana Pro 2K' });
+    const m2 = prod.addExternalMedia(ctx, p.id, { kind: 'frame', shotId: sid, data: gpt, mime: 'image/png', filename: 'b.png', model: 'Nano Banana / ChatGPT' });
+    expect(m2.params.detectedEngine).toBe('gpt');
+    const app = await buildApp(ctx);
+    const r = await app.inject({ method: 'GET', url: `/api/projects/${p.id}/storyboard` });
+    const takes = r.json().frameTakes[sid] as { engine: { short: string; label: string } }[];
+    expect(takes.map((t) => t.engine.short)).toEqual(['NB Pro', 'GPT']);
+    expect(r.json().frames[sid].engine.short).toBe('GPT');
+  });
+});

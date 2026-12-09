@@ -8,6 +8,7 @@ import {
   SHOT_APPROVAL_LABELS,
   suggestLipsync,
   VERIFICATION_LABELS,
+  type MediaEngine,
   type Reference,
   type Shot,
   type ShotFields,
@@ -493,7 +494,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
   );
 }
 
-type FrameTake = { id: string; version: number; status: string; note: string; createdAt: string };
+type FrameTake = { id: string; version: number; status: string; note: string; createdAt: string; engine?: MediaEngine };
 
 const TAKE_STATUS: Record<string, string> = { approved: 'מאושר', ready: 'ממתין', rejected: 'הוחלף', failed: 'נכשל', generating: 'בעבודה' };
 
@@ -528,10 +529,11 @@ function TakesStrip({
             role="option"
             aria-selected={x.id === active}
             className={`take-thumb st-${x.status}${x.id === active ? ' on' : ''}${x.id === shownId ? ' shown' : ''}`}
-            title={`v${x.version} · ${TAKE_STATUS[x.status] ?? x.status}${x.note ? ` · ${x.note}` : ''}`}
+            title={`v${x.version} · ${x.engine ? `${x.engine.label} · ` : ''}${TAKE_STATUS[x.status] ?? x.status}${x.note ? ` · ${x.note}` : ''}`}
             onClick={() => onPeek(x.id)}
           >
             <img src={thumbUrl(`/api/media/${x.id}/file`)} alt={`v${x.version}`} loading="lazy" />
+            {x.engine && <b className={`take-engine${x.engine.known ? '' : ' unknown'}`}>{x.engine.short}</b>}
             <span>v{x.version}</span>
           </button>
         ))}
@@ -539,7 +541,8 @@ function TakesStrip({
       {sel && (
         <div className="takes-info small">
           <span>
-            v{sel.version} · {TAKE_STATUS[sel.status] ?? sel.status}
+            v{sel.version}
+            {sel.engine ? ` · ${sel.engine.label}` : ''} · {TAKE_STATUS[sel.status] ?? sel.status}
             {sel.id === shownId ? ' · מוצג בהפקה' : ''}
             {sel.note ? ` · ${sel.note}` : ''}
           </span>

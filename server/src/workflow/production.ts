@@ -7,6 +7,7 @@ import { lastHfRun } from '../services/hf-runs.js';
  * מחושבת עלות משוערת ונבדקת מול תקרת התקציב של הפרויקט.
  */
 import { hfImageCredits, hfVideoCredits,
+  detectEngineFromBytes,
   aspectFor,
   clipDuration,
   creditsToUsd,
@@ -848,6 +849,8 @@ export function addExternalMedia(ctx: Ctx, projectId: string, input: ExternalMed
   else fs.writeFileSync(file, input.data ?? Buffer.alloc(0));
   const size = fs.statSync(file).size;
   const source = input.source || 'manual';
+  // באיזה מנוע נוצרה התמונה לפי החתימה בקובץ (C2PA) — כשהתווית שנשלחה לא חד-משמעית, זה מה שמכריע
+  const detectedEngine = kind === 'frame' && size <= 40 * 1024 * 1024 ? detectEngineFromBytes(input.data ?? fs.readFileSync(file)) : null;
   return tx(ctx.db, () => {
     const { latest } = latestMedia(ctx, projectId);
     const prev = latest.get(`${kind}:${shotId ?? ''}`);
@@ -882,7 +885,7 @@ export function addExternalMedia(ctx: Ctx, projectId: string, input: ExternalMed
         label,
         input.prompt ?? '',
         // החתימה של השוט ברגע ההעלאה: סגירת עריכה לא תפסול תוצר שכבר מתאים לתוכן החדש
-        json({ ...(input.extra ?? {}), source, hfCredits: input.hfCredits ?? null, sourceUrl: input.sourceUrl ?? null, shotSignature: targetShot ? frameSignature(targetShot) : null, ...(beside && !input.variant ? { besideApproved: prev!.id } : {}) }),
+        json({ ...(input.extra ?? {}), source, ...(detectedEngine ? { detectedEngine } : {}), hfCredits: input.hfCredits ?? null, sourceUrl: input.sourceUrl ?? null, shotSignature: targetShot ? frameSignature(targetShot) : null, ...(beside && !input.variant ? { besideApproved: prev!.id } : {}) }),
         assetId,
         input.note ?? '',
         sourceKey,

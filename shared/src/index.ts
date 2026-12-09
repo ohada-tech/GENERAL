@@ -15,3 +15,4 @@ export * from './autopilot.js';
 export * from './edl.js';
 export * from './edl-build.js';
 export * from './lipsync.js';
+export * from './engine.js';

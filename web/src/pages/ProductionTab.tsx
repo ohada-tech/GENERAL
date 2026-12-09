@@ -1,4 +1,4 @@
-import { hfCostLabel, type CostEstimate, type Media, type MediaKind, type Shot } from '@apos/shared';
+import { hfCostLabel, mediaEngine, type CostEstimate, type Media, type MediaKind, type Shot } from '@apos/shared';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ConfirmButton, Empty, ErrorBox, InlineError, Loading, Modal, Tag } from '../components/ui';
@@ -544,10 +544,12 @@ function MediaControls({
   const qaNote = (m.params as { qa?: { verdict?: string; note?: string } }).qa?.verdict === 'fail' ? ((m.params as { qa?: { note?: string } }).qa?.note ?? '') : '';
   const [showPrompt, setShowPrompt] = useState(false);
   const hasFile = !!m.assetId && m.status !== 'generating';
+  // באיזה מנוע/כלי נוצר הטייק — NB / GPT / Seedream / ... (גם כשהתווית שנרשמה לא חד-משמעית)
+  const engine = mediaEngine(m);
   return (
     <>
-      <div className="small muted">
-        {m.model || '—'}
+      <div className="small muted" title={m.model ? `נרשם: ${m.model}` : undefined}>
+        {engine.known ? `נוצר ב: ${engine.label}` : engine.label}
         {m.durationSec ? ` · ${m.durationSec.toFixed(1)} ש׳` : ''}
         {m.costCredits != null ? ` · ${m.costCredits} קרדיטים (~$${(m.costCredits * 0.005).toFixed(2)})` : ''}
         {m.provider === 'higgsfield' ? (m.params.hfCredits ? ` · ${String(m.params.hfCredits)} קרדיטים ב-Higgsfield` : ' · ללא עלות') : ''}

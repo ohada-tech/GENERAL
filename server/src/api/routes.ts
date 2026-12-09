@@ -45,6 +45,7 @@ import * as prod from '../workflow/production.js';
 import * as vo from '../workflow/voiceover.js';
 import { importProjects } from '../workflow/import.js';
 import { getMedia } from '../db/repo.js';
+import { mediaEngine, type MediaEngine } from '@apos/shared';
 import { setShotImage } from '../services/shot-image.js';
 import { qaFixNote } from '@apos/shared';
 
@@ -221,10 +222,11 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     const outdated = prod.outdatedFrameShots(ctx, id);
     const media = prod.latestMedia(ctx, id);
     // כל הטייקים של כל שוט (מהישן לחדש) — לפס התמונות הממוזערות בכרטיס השוט, להחלפה בלחיצה
-    const frameTakes: Record<string, { id: string; version: number; status: string; note: string; createdAt: string }[]> = {};
+    // engine: באיזה מנוע/כלי נוצר כל טייק (NB / GPT / ...) — מוצג על כל גרסה
+    const frameTakes: Record<string, { id: string; version: number; status: string; note: string; createdAt: string; engine: MediaEngine }[]> = {};
     for (const m of media.all) {
       if (m.kind !== 'frame' || !m.shotId || !m.assetId) continue;
-      (frameTakes[m.shotId] ??= []).push({ id: m.id, version: m.version, status: m.status, note: m.note ?? '', createdAt: m.createdAt });
+      (frameTakes[m.shotId] ??= []).push({ id: m.id, version: m.version, status: m.status, note: m.note ?? '', createdAt: m.createdAt, engine: mediaEngine(m) });
     }
     for (const list of Object.values(frameTakes)) list.sort((a, b) => a.version - b.version);
     return {
@@ -238,7 +240,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
           .filter((m) => m.kind === 'frame' && m.shotId && m.assetId)
           // outdated: השוט שונה אחרי שהתמונה נוצרה — תמונה חדשה תיווצר ב"סגור עריכה"
           // assetId: הקובץ יכול להתחלף באותה גרסה (שמירה מ-PHOTOEDIT) — כדי שהתמונה תתרענן
-          .map((m) => [m.shotId!, { mediaId: m.id, assetId: m.assetId, status: m.status, version: m.version, outdated: outdated.has(m.shotId!) }]),
+          .map((m) => [m.shotId!, { mediaId: m.id, assetId: m.assetId, status: m.status, version: m.version, outdated: outdated.has(m.shotId!), engine: mediaEngine(m) }]),
       ),
       // שוטים שתוקנו אחרי שהועלתה להם תמונה — התמונה בסטורי בורד ישנה
       previewOutdated: [...prod.stalePreviewShots(ctx, id)],
