@@ -372,7 +372,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
       {shots.length === 0 ? (
         <Empty title="אין שוטים בגרסה הזו" />
       ) : (
-        <div className="shot-grid">
+        <div className={`shot-grid ar-${project.brief.aspectRatio.replace(':', 'x') || '16x9'}`}>
           {shots.map((s) => {
             const r = shotRefs(s.id);
             const frame = data?.frames?.[s.id];
