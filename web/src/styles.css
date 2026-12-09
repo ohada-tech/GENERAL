@@ -1222,3 +1222,16 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .dna-rule { padding: 10px 0; border-bottom: 1px solid var(--border); }
 .dna-rule:last-child { border-bottom: none; }
 .dna-doc { font-family: var(--font-mono, monospace); font-size: 13px; }
+
+/* פס טייקים ממוזער בכרטיס השוט — לחיצה מחליפה את התמונה הגדולה */
+.takes-strip { padding: 6px 12px 0; display: flex; flex-direction: column; gap: 6px; direction: rtl; }
+.takes-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+.take-thumb { flex: 0 0 auto; width: 46px; padding: 0; border: 2px solid var(--border); border-radius: 6px; background: var(--surface-2); cursor: pointer; position: relative; overflow: hidden; }
+.take-thumb img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; }
+.take-thumb span { position: absolute; inset-inline: 0; bottom: 0; font-size: 10px; line-height: 14px; text-align: center; background: rgba(0, 0, 0, 0.55); color: #fff; }
+.take-thumb.st-rejected img { opacity: 0.75; }
+.take-thumb.st-approved { border-color: color-mix(in srgb, var(--ok) 70%, transparent); }
+.take-thumb.on { border-color: var(--accent, #2563eb); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #2563eb) 35%, transparent); }
+.take-thumb.on img { opacity: 1; }
+.takes-info { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: right; color: var(--muted); }
+.takes-info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
