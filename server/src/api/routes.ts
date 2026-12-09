@@ -219,6 +219,14 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     const versions = listStoryboards(ctx.db, id);
     const storyboard = q.version ? (versions.find((v) => String(v.version) === q.version) ?? null) : currentStoryboard(ctx.db, id);
     const outdated = prod.outdatedFrameShots(ctx, id);
+    const media = prod.latestMedia(ctx, id);
+    // כל הטייקים של כל שוט (מהישן לחדש) — לפס התמונות הממוזערות בכרטיס השוט, להחלפה בלחיצה
+    const frameTakes: Record<string, { id: string; version: number; status: string; note: string; createdAt: string }[]> = {};
+    for (const m of media.all) {
+      if (m.kind !== 'frame' || !m.shotId || !m.assetId) continue;
+      (frameTakes[m.shotId] ??= []).push({ id: m.id, version: m.version, status: m.status, note: m.note ?? '', createdAt: m.createdAt });
+    }
+    for (const list of Object.values(frameTakes)) list.sort((a, b) => a.version - b.version);
     return {
       versions,
       storyboard,
@@ -226,7 +234,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       references: storyboard ? listRefsForStoryboard(ctx.db, storyboard.id) : [],
       // התמונה של כל שוט (הטייק המוצג בהפקה) — כדי שהסטורי בורד יראה תמונות ולא רק טקסט
       frames: Object.fromEntries(
-        [...prod.latestMedia(ctx, id).latest.values()]
+        [...media.latest.values()]
           .filter((m) => m.kind === 'frame' && m.shotId && m.assetId)
           // outdated: השוט שונה אחרי שהתמונה נוצרה — תמונה חדשה תיווצר ב"סגור עריכה"
           // assetId: הקובץ יכול להתחלף באותה גרסה (שמירה מ-PHOTOEDIT) — כדי שהתמונה תתרענן
@@ -234,6 +242,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       ),
       // שוטים שתוקנו אחרי שהועלתה להם תמונה — התמונה בסטורי בורד ישנה
       previewOutdated: [...prod.stalePreviewShots(ctx, id)],
+      frameTakes,
       // שוטים ש-Claude מתקן עכשיו לפי ההערה
       fixing: [...cmd.activeShotFixes(ctx, id)],
       // שוטים עם הערה שכבר נוצרה להם תמונה חדשה אחריה — ההערה טופלה ולא חוסמת את "סגור עריכה"

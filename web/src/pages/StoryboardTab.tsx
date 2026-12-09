@@ -31,6 +31,8 @@ interface StoryboardData {
   references: Reference[];
   /** התמונה של כל שוט מההפקה (shotId → טייק) */
   frames?: Record<string, { mediaId: string; assetId?: string | null; status: string; version: number; outdated?: boolean }>;
+  /** כל הטייקים של כל שוט, מהישן לחדש */
+  frameTakes?: Record<string, FrameTake[]>;
   /** שוטים ש-Claude מתקן עכשיו לפי ההערה */
   fixing?: string[];
   /** שוטים עם הערה שכבר נוצרה להם תמונה חדשה אחריה — ההערה טופלה ולא חוסמת את "סגור עריכה" */
@@ -122,6 +124,8 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
     return () => ch.close();
   }, [project.id, reload]);
   const [openShot, setOpenShot] = useState<string | null>(null);
+  /** טייק שנבחר בפס הממוזער לצפייה בכרטיס (עוד לא נקבע כטייק של השוט) */
+  const [peek, setPeek] = useState<Record<string, string>>({});
   /** תצוגה מלאה של תמונת השוט — נשמרת כשעוברים בין שוטים */
   const [fullView, setFullView] = useState(false);
   const act = useAction();
@@ -204,6 +208,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
   const current = shots.find((s) => s.id === openShot) ?? null;
   // התמונה שמוצגת לשוט: פריים שנוצר, אחרת תמונה שהועלתה, אחרת רפרנס מאושר
   const shotImage = (s: Shot): string | undefined => {
+    if (peek[s.id]) return `/api/media/${peek[s.id]}/file`;
     const frame = data?.frames?.[s.id];
     if (frame) return `/api/media/${frame.mediaId}/file?v=${frame.assetId ?? ''}`;
     if (s.previewAssetId) return assetUrl(s.previewAssetId);
@@ -414,6 +419,22 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                   {!s.imagePrompt && <div className="small warn-text">חסר פרומפט תמונה</div>}
                 </div>
                 </button>
+                <TakesStrip
+                  takes={data?.frameTakes?.[s.id] ?? []}
+                  shownId={frame?.mediaId}
+                  peekId={peek[s.id]}
+                  busy={act.busy}
+                  canPick={sb.status !== 'superseded' && !readOnly}
+                  onPeek={(id) => setPeek((p) => ({ ...p, [s.id]: id }))}
+                  onPick={async (id) => {
+                    await post(`/api/media/${id}/pick`);
+                    setPeek((p) => {
+                      const n = { ...p };
+                      delete n[s.id];
+                      return n;
+                    });
+                  }}
+                />
                 {sb.status !== 'superseded' && <ShotFrameControls p={prod} shotId={s.id} />}
                 <ShotFixBox shot={s} fixing={fixing.has(s.id)} readOnly={readOnly} onChanged={refresh} />
                 {sb.status !== 'superseded' && (
@@ -466,6 +487,67 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           hasPrev={shots.findIndex((s) => s.id === current.id) > 0}
           hasNext={shots.findIndex((s) => s.id === current.id) < shots.length - 1}
         />
+      )}
+    </div>
+  );
+}
+
+type FrameTake = { id: string; version: number; status: string; note: string; createdAt: string };
+
+const TAKE_STATUS: Record<string, string> = { approved: 'מאושר', ready: 'ממתין', rejected: 'הוחלף', failed: 'נכשל', generating: 'בעבודה' };
+
+/** כל הטייקים של השוט כתמונות ממוזערות, כמו בדף מוצר: לחיצה מציגה את הטייק בכרטיס, ו"קבע" הופך אותו לטייק של השוט */
+function TakesStrip({
+  takes,
+  shownId,
+  peekId,
+  busy,
+  canPick,
+  onPeek,
+  onPick,
+}: {
+  takes: FrameTake[];
+  shownId?: string;
+  peekId?: string;
+  busy: boolean;
+  canPick: boolean;
+  onPeek: (id: string) => void;
+  onPick: (id: string) => Promise<void>;
+}) {
+  if (takes.length < 2) return null;
+  const active = peekId ?? shownId;
+  const sel = takes.find((x) => x.id === active);
+  return (
+    <div className="takes-strip">
+      <div className="takes-row" role="listbox" aria-label="טייקים של השוט">
+        {[...takes].reverse().map((x) => (
+          <button
+            key={x.id}
+            type="button"
+            role="option"
+            aria-selected={x.id === active}
+            className={`take-thumb st-${x.status}${x.id === active ? ' on' : ''}${x.id === shownId ? ' shown' : ''}`}
+            title={`v${x.version} · ${TAKE_STATUS[x.status] ?? x.status}${x.note ? ` · ${x.note}` : ''}`}
+            onClick={() => onPeek(x.id)}
+          >
+            <img src={thumbUrl(`/api/media/${x.id}/file`)} alt={`v${x.version}`} loading="lazy" />
+            <span>v{x.version}</span>
+          </button>
+        ))}
+      </div>
+      {sel && (
+        <div className="takes-info small">
+          <span>
+            v{sel.version} · {TAKE_STATUS[sel.status] ?? sel.status}
+            {sel.id === shownId ? ' · מוצג בהפקה' : ''}
+            {sel.note ? ` · ${sel.note}` : ''}
+          </span>
+          {canPick && sel.id !== shownId && (
+            <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void onPick(sel.id)}>
+              ✓ קבע כטייק של השוט
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
