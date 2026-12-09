@@ -1224,7 +1224,7 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .dna-doc { font-family: var(--font-mono, monospace); font-size: 13px; }
 
 /* פס טייקים ממוזער בכרטיס השוט — לחיצה מחליפה את התמונה הגדולה */
-.takes-strip { padding: 6px 12px 0; display: flex; flex-direction: column; gap: 6px; direction: rtl; }
+.takes-strip { padding: 6px 10px 0; display: flex; flex-direction: column; gap: 6px; direction: rtl; }
 .takes-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
 .take-thumb { flex: 0 0 auto; width: 46px; padding: 0; border: 2px solid var(--border); border-radius: 6px; background: var(--surface-2); cursor: pointer; position: relative; overflow: hidden; }
 .take-thumb img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; }
