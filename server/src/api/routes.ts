@@ -43,7 +43,7 @@ import * as cmd from '../workflow/commands.js';
 import { emit } from '../workflow/events.js';
 import * as prod from '../workflow/production.js';
 import * as vo from '../workflow/voiceover.js';
-import { importProjects } from '../workflow/import.js';
+import { importProjects, importStoryboard } from '../workflow/import.js';
 import { getMedia } from '../db/repo.js';
 import { mediaEngine, type MediaEngine } from '@apos/shared';
 import { setShotImage } from '../services/shot-image.js';
@@ -262,6 +262,11 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       fromLatestScript: !!((req.body ?? {}) as { fromLatestScript?: boolean }).fromLatestScript,
     }),
   );
+  // סטורי בורד שנבנה מחוץ למערכת → גרסה חדשה בפרויקט קיים (בלי AI, בלי תסריט חדש). מחזיר את ה-id של כל שוט להעלאת טייקים
+  app.post('/api/projects/:id/storyboard/import', async (req, reply) => {
+    reply.code(201);
+    return importStoryboard(ctx, (req.params as any).id, req.body ?? {});
+  });
   app.post('/api/projects/:id/storyboard/approve', async (req) =>
     cmd.approveStoryboard(ctx, (req.params as any).id, ((req.body ?? {}) as Body).note ?? ''),
   );

@@ -26,7 +26,8 @@ export function applyRules(ctx: Ctx, e: ProjectEvent) {
     case 'brief.completed': {
       if (piloted) return;
       if (!project.settings.autoGenerateScript || project.pipelineState === 'stopped') return;
-      const hasScript = ctx.db.prepare('SELECT 1 FROM script_versions WHERE project_id = ? LIMIT 1').get(projectId);
+      // מכולה של סטורי בורד מיובא היא לא תסריט — לא חוסמת את הכתיבה של ChatGPT
+      const hasScript = ctx.db.prepare("SELECT 1 FROM script_versions WHERE project_id = ? AND source != 'storyboard_import' LIMIT 1").get(projectId);
       if (hasScript) return; // יש כבר תסריט — הרצה חוזרת רק ביוזמה ידנית
       enqueueJob(ctx, {
         projectId,

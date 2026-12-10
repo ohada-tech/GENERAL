@@ -38,6 +38,7 @@ import {
   listScripts,
   nextScriptVersion,
   listShots,
+  STORYBOARD_CONTAINER_SOURCE,
 } from '../db/repo.js';
 import { emit } from './events.js';
 import { enqueueJob } from './queue.js';
@@ -485,7 +486,7 @@ export function deleteScriptVersion(ctx: Ctx, versionId: string) {
 
 export function restoreScriptVersion(ctx: Ctx, versionId: string) {
   const v = getScript(ctx.db, versionId);
-  if (!v) throw new NotFoundError('גרסת תסריט');
+  if (!v || (v.source as string) === STORYBOARD_CONTAINER_SOURCE) throw new NotFoundError('גרסת תסריט');
   return tx(ctx.db, () => {
     ctx.db.prepare('UPDATE script_versions SET deleted_at = NULL WHERE id = ?').run(v.id);
     emit(ctx, { projectId: v.projectId, type: 'script.version_restored', actor: owner(ctx), message: `שוחזרה גרסת תסריט v${v.label}`, payload: { scriptVersionId: v.id, label: v.label } });

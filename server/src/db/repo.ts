@@ -212,9 +212,15 @@ export const listScripts = (db: DB, projectId: string) =>
     mapScript,
   );
 
+/**
+ * מכולה טכנית לסטורי בורד שיובא לפרויקט בלי תסריט (storyboards.script_version_id חובה).
+ * זה לא תסריט: נשמרת עם deleted_at כדי שלא תוצג ולא תיספר, ולא נכנסת לסל המחזור או למספור הגרסאות.
+ */
+export const STORYBOARD_CONTAINER_SOURCE = 'storyboard_import';
+
 /** גרסאות שנמחקו (מוסתרות; אפשר לשחזר) */
 export const listDeletedScripts = (db: DB, projectId: string) =>
-  (db.prepare('SELECT * FROM script_versions WHERE project_id = ? AND deleted_at IS NOT NULL ORDER BY version DESC').all(projectId) as Row[]).map(
+  (db.prepare("SELECT * FROM script_versions WHERE project_id = ? AND deleted_at IS NOT NULL AND source != 'storyboard_import' ORDER BY version DESC").all(projectId) as Row[]).map(
     mapScript,
   );
 

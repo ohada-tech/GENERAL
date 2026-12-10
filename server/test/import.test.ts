@@ -34,6 +34,48 @@ describe('Import existing projects', () => {
   });
 });
 
+describe('Import a storyboard into an existing project', () => {
+  it('project without a script: new manual draft, old one superseded, no script counted, ChatGPT can still write', async () => {
+    const { importStoryboard } = await import('../src/workflow/import.js');
+    const { listDeletedScripts, listStoryboards } = await import('../src/db/repo.js');
+    const cmd = await import('../src/workflow/commands.js');
+    const ctx = makeCtx();
+    const id = importProjects(ctx, { projects: [{ name: 'KAMI', clientName: 'K' }] }).results[0].id!;
+
+    const first = importStoryboard(ctx, id, { shots: [{ action: 'a' }, { action: 'b' }] });
+    const second = importStoryboard(ctx, id, { shots: [{ action: 'x', imageModel: 'NB Pro' }, { action: 'y' }, { action: 'z' }], approvedShots: [1, 3], note: 'מ-KAMI' });
+    expect(second.version).toBe(2);
+    expect(second.scriptVersionId).toBeNull();
+    expect(second.shots.map((s) => s.approval)).toEqual(['approved', 'pending', 'approved']);
+    const sb = currentStoryboard(ctx.db, id)!;
+    expect(sb.id).toBe(second.storyboardId);
+    expect(sb.source).toBe('manual');
+    expect(sb.status).toBe('draft');
+    expect(listStoryboards(ctx.db, id).find((s) => s.id === first.storyboardId)!.status).toBe('superseded');
+    expect(listShots(ctx.db, sb.id).map((s) => s.id)).toEqual(second.shots.map((s) => s.id));
+    expect(listShots(ctx.db, sb.id)[0].imageModel).toBe('NB Pro');
+    // המכולה הטכנית לא נספרת כתסריט ולא מופיעה בסל המחזור
+    expect(listScripts(ctx.db, id)).toHaveLength(0);
+    expect(listDeletedScripts(ctx.db, id)).toHaveLength(0);
+    expect(listJobs(ctx.db, id)).toHaveLength(0);
+    // השלמת אפיון אחרי הייבוא עדיין מפעילה כתיבת תסריט של ChatGPT
+    cmd.updateBrief(ctx, id, FULL_BRIEF);
+    cmd.completeBrief(ctx, id);
+    expect(listJobs(ctx.db, id).some((j) => j.type === 'script.generate')).toBe(true);
+  });
+
+  it('project with a script: hangs on the client-approved version', async () => {
+    const { importStoryboard } = await import('../src/workflow/import.js');
+    const ctx = makeCtx();
+    const id = importProjects(ctx, {
+      projects: [{ name: 'P', clientName: 'C', script: { scenes: [{ narration: 'שלום' }], status: 'client_approved' } }],
+    }).results[0].id!;
+    const r = importStoryboard(ctx, id, { shots: [{ action: 'a' }] });
+    expect(r.scriptVersionId).toBe(listScripts(ctx.db, id)[0].id);
+    expect(() => importStoryboard(ctx, id, { shots: [{ action: 'a' }], scriptVersionId: 'nope' })).toThrow();
+  });
+});
+
 describe('Stages done outside the system', () => {
   it('import can mark production stages done, and a stage can be marked done later', async () => {
     const { makeCtx: mk } = await import('./helpers.js');

@@ -5,8 +5,9 @@
  */
 import { briefSchema, projectSettingsSchema, shotFieldsSchema, type ScriptContent } from '@apos/shared';
 import { z } from 'zod';
-import { GateError, type Ctx } from '../context.js';
+import { GateError, NotFoundError, type Ctx } from '../context.js';
 import { json, tx, uid } from '../db/db.js';
+import { STORYBOARD_CONTAINER_SOURCE, getProject, listScripts } from '../db/repo.js';
 import { emit } from './events.js';
 
 const sceneIn = z.object({
@@ -129,4 +130,89 @@ export function importProjects(ctx: Ctx, input: unknown) {
     results.push({ name: p.name, id });
   }
   return { imported: results.filter((r) => !r.skipped).length, results };
+}
+
+/* ---------- סטורי בורד שנבנה מחוץ למערכת → פרויקט קיים ---------- */
+
+export const storyboardImportSchema = z.object({
+  shots: z.array(z.record(z.unknown())).min(1).max(200),
+  /** שוטים שכבר אושרו (מספרים, מ-1) */
+  approvedShots: z.array(z.number().int().positive()).default([]),
+  note: z.string().default(''),
+  /** לשייך לגרסת תסריט מסוימת של הפרויקט; בלי — הגרסה שהלקוח אישר / האחרונה / מכולה טכנית כשאין תסריט */
+  scriptVersionId: z.string().optional(),
+});
+
+/**
+ * גרסת סטורי בורד חדשה (ידנית, טיוטה) מתוך שוטים שנבנו מחוץ למערכת. בלי AI ובלי יצירה בתשלום.
+ * סטורי בורד קודם הופך ל-superseded (נשמר). אין לפרויקט תסריט — הסטורי בורד נתלה על מכולה טכנית
+ * (STORYBOARD_CONTAINER_SOURCE) שלא נספרת כתסריט, לא מוצגת, ולא חוסמת או מפעילה כתיבה של ChatGPT.
+ */
+export function importStoryboard(ctx: Ctx, projectId: string, input: unknown) {
+  const b = storyboardImportSchema.parse(input ?? {});
+  const project = getProject(ctx.db, projectId);
+  if (!project) throw new NotFoundError('פרויקט');
+  const owner = ctx.config.ownerName;
+  const shots = b.shots.map((s) => shotFieldsSchema.parse(s));
+  const approved = new Set(b.approvedShots);
+
+  return tx(ctx.db, () => {
+    const t = ctx.now().toISOString();
+    const scripts = listScripts(ctx.db, projectId);
+    let scriptId: string;
+    let container = false;
+    if (b.scriptVersionId) {
+      const s = scripts.find((v) => v.id === b.scriptVersionId);
+      if (!s) throw new GateError('גרסת התסריט לא שייכת לפרויקט הזה', 400);
+      scriptId = s.id;
+    } else if (scripts.length) {
+      scriptId = (scripts.find((v) => v.status === 'client_approved') ?? scripts[0]!).id;
+    } else {
+      container = true;
+      const existing = ctx.db
+        .prepare('SELECT id FROM script_versions WHERE project_id = ? AND source = ? LIMIT 1')
+        .get(projectId, STORYBOARD_CONTAINER_SOURCE) as { id: string } | undefined;
+      if (existing) scriptId = existing.id;
+      else {
+        scriptId = uid();
+        // version 0 (גרסאות אמיתיות מתחילות ב-1), major -1 (לא נכנס למספור הישן), deleted_at — מוסתר מכל רשימות התסריט
+        ctx.db
+          .prepare(
+            `INSERT INTO script_versions (id, project_id, version, major, minor, parent_id, source, provider, model, status, content, change_note, created_by, created_at, deleted_at)
+             VALUES (?, ?, 0, -1, 0, NULL, ?, NULL, NULL, 'draft', ?, ?, ?, ?, ?)`,
+          )
+          .run(scriptId, projectId, STORYBOARD_CONTAINER_SOURCE, json({ title: 'סטורי בורד מיובא, לא תסריט', logline: '', scenes: [] }), 'סטורי בורד מיובא, לא תסריט', owner, t, t);
+      }
+    }
+
+    const last = ctx.db.prepare('SELECT MAX(version) AS v FROM storyboards WHERE project_id = ?').get(projectId) as { v: number | null };
+    const version = (last?.v ?? 0) + 1;
+    ctx.db.prepare("UPDATE storyboards SET status = 'superseded' WHERE project_id = ? AND status != 'superseded'").run(projectId);
+    const sbId = uid();
+    ctx.db
+      .prepare(
+        `INSERT INTO storyboards (id, project_id, version, script_version_id, source, provider, model, status, created_at)
+         VALUES (?, ?, ?, ?, 'manual', NULL, NULL, 'draft', ?)`,
+      )
+      .run(sbId, projectId, version, scriptId, t);
+    const ins = ctx.db.prepare('INSERT INTO shots (id, storyboard_id, project_id, number, fields, approval, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const out = shots.map((s, i) => {
+      const id = uid();
+      const n = i + 1;
+      const approval = approved.has(n) ? 'approved' : 'pending';
+      ins.run(id, sbId, projectId, n, json(s), approval, t);
+      return { id, number: n, approval };
+    });
+    ctx.db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(t, projectId);
+
+    // אירוע ייבוא בלבד — לא storyboard.created, כדי שלא יופעלו התראות/אוטומציות
+    emit(ctx, {
+      projectId,
+      type: 'storyboard.imported',
+      actor: owner,
+      message: `יובא סטורי בורד v${version} עם ${out.length} שוטים${approved.size ? ` (${out.filter((s) => s.approval === 'approved').length} מאושרים)` : ''}${b.note ? `: ${b.note}` : ''}`,
+      payload: { storyboardId: sbId, version, shotCount: out.length, source: 'manual', container },
+    });
+    return { storyboardId: sbId, version, scriptVersionId: container ? null : scriptId, shots: out };
+  });
 }
