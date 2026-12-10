@@ -399,6 +399,7 @@ export function registerServerOnlyRoutes(app: FastifyInstance, ctx: Ctx) {
       genesisLogo: p.settings.brand === 'genesis' ? branding.genesisLogo(ctx) : null,
       ownerName: 'Ohad Alfi',
       forClient: true,
+      versionLabel: String(share.clientVersionNo(ctx, p.id, v.id)),
     });
     return reply.type('text/html; charset=utf-8').send(html);
   });

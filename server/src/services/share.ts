@@ -31,6 +31,23 @@ const map = (r: any): ShareLink => ({
   lastViewedAt: r.last_viewed_at ?? null,
 });
 
+/**
+ * מספר הגרסה כפי שהלקוח רואה אותה: 1 לגרסה הראשונה שנשלחה אליו, 2 לשנייה וכו'.
+ * המספור הפנימי (v5) נשאר למערכת. נספרות גרסאות שיש להן קישור פעיל או שהלקוח כבר פתח;
+ * קישור שבוטל בלי שנפתח לא נחשב כשליחה. גרסה שעוד לא נשלחה מקבלת את המספר הבא.
+ */
+export function clientVersionNo(ctx: Ctx, projectId: string, versionId: string): number {
+  const rows = ctx.db
+    .prepare(
+      `SELECT script_version_id AS vid, MIN(created_at) AS first FROM share_links
+       WHERE project_id = ? AND (revoked_at IS NULL OR view_count > 0 OR script_version_id = ?)
+       GROUP BY script_version_id ORDER BY first, vid`,
+    )
+    .all(projectId, versionId) as { vid: string }[];
+  const i = rows.findIndex((r) => r.vid === versionId);
+  return i >= 0 ? i + 1 : rows.length + 1;
+}
+
 /** קישור פעיל לגרסה (ושפה) — אם כבר קיים, אותו קישור; אחרת חדש. נרשם בהיסטוריה כ"נשלח ללקוח". */
 export function shareScript(ctx: Ctx, versionId: string, lang?: string | null) {
   const v = getScript(ctx.db, versionId);
@@ -39,7 +56,7 @@ export function shareScript(ctx: Ctx, versionId: string, lang?: string | null) {
   const existing = ctx.db
     .prepare('SELECT * FROM share_links WHERE script_version_id = ? AND lang IS ? AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1')
     .get(v.id, l);
-  if (existing) return map(existing);
+  if (existing) return { ...map(existing), clientNo: clientVersionNo(ctx, v.projectId, v.id) };
   const token = crypto.randomBytes(24).toString('base64url');
   const now = ctx.now().toISOString();
   ctx.db
@@ -52,11 +69,13 @@ export function shareScript(ctx: Ctx, versionId: string, lang?: string | null) {
     message: `נוצר קישור ללקוח לתסריט v${v.label}`,
     payload: { scriptVersionId: v.id, label: v.label },
   });
-  return map(ctx.db.prepare('SELECT * FROM share_links WHERE token = ?').get(token));
+  return { ...map(ctx.db.prepare('SELECT * FROM share_links WHERE token = ?').get(token)), clientNo: clientVersionNo(ctx, v.projectId, v.id) };
 }
 
 export function listShares(ctx: Ctx, versionId: string) {
-  return (ctx.db.prepare('SELECT * FROM share_links WHERE script_version_id = ? ORDER BY created_at DESC').all(versionId) as any[]).map(map);
+  const links = (ctx.db.prepare('SELECT * FROM share_links WHERE script_version_id = ? ORDER BY created_at DESC').all(versionId) as any[]).map(map);
+  const clientNo = links[0] ? clientVersionNo(ctx, links[0].projectId, versionId) : null;
+  return links.map((l) => ({ ...l, clientNo }));
 }
 
 export function revokeShare(ctx: Ctx, token: string) {

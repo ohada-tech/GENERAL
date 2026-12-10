@@ -40,6 +40,34 @@ describe('Send to client (private link)', { timeout: 30_000 }, () => {
     await app.close();
   });
 
+  it('the client sees version 1 for the first script sent to them, whatever the internal number', async () => {
+    const ctx = makeCtx();
+    const p = projectWithBrief(ctx);
+    cmd.completeBrief(ctx, p.id);
+    await drain(ctx);
+    const v = listScripts(ctx.db, p.id)[0];
+    ctx.db.prepare('UPDATE script_versions SET major = 5, minor = 0 WHERE id = ?').run(v.id);
+    const { clientVersionNo } = await import('../src/services/share.js');
+    const app = await buildApp(ctx);
+
+    const a = (await app.inject({ method: 'POST', url: `/api/scripts/${v.id}/share`, payload: {} })).json();
+    expect(a.clientNo).toBe(1);
+    expect((await app.inject({ url: `/api/scripts/${v.id}/shares` })).json().links[0].clientNo).toBe(1);
+    const page = (await app.inject({ url: `/s/${a.token}` })).body;
+    expect(page).toContain('גרסה:</b> 1 ');
+    expect(page).not.toContain('גרסה:</b> v5');
+    expect(page).toContain('תסריט גרסה 1</title>');
+
+    // a later version sent to the client is 2; a link revoked before it was opened does not count
+    const ins = ctx.db.prepare('INSERT INTO share_links (token, project_id, script_version_id, label, lang, created_at, revoked_at, view_count) VALUES (?, ?, ?, ?, NULL, ?, ?, ?)');
+    ins.run('tok-unsent-xxxxxxxxxxxxxxxx', p.id, 'v-unsent', '6', '2099-01-01T00:00:00Z', '2099-01-01T00:01:00Z', 0);
+    ins.run('tok-next-xxxxxxxxxxxxxxxxxx', p.id, 'v-next', '7', '2099-01-02T00:00:00Z', null, 0);
+    expect(clientVersionNo(ctx, p.id, 'v-next')).toBe(2);
+    expect(clientVersionNo(ctx, p.id, 'v-never-sent')).toBe(3);
+    expect(clientVersionNo(ctx, p.id, v.id)).toBe(1);
+    await app.close();
+  });
+
   it('the public page needs no login even when the app has a password', async () => {
     const ctx = makeCtx();
     ctx.config.auth.password = 'secret-pass';

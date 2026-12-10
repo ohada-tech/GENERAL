@@ -30,8 +30,11 @@ export function scriptHtml(input: {
   ownerName?: string;
   /** נפתח מקישור ששלחו ללקוח: סרגל השמירה בשפת התסריט */
   forClient?: boolean;
+  /** מספר הגרסה שהלקוח רואה (1, 2…) במקום המספור הפנימי של המערכת */
+  versionLabel?: string;
 }): string {
   const { version: v } = input;
+  const shownLabel = input.versionLabel ?? `v${v.label}`;
   const c = v.content;
   const timing = computeTiming(c, input.language, input.targetSec);
   const total = timing.totalSec || timing.narrationSec;
@@ -44,7 +47,7 @@ export function scriptHtml(input: {
   const roles = en ? STORY_ROLE_LABELS_EN : STORY_ROLE_LABELS;
   const showProject = !en || !/[\u0590-\u05FF]/.test(input.projectName);
   const dirAttr = en ? 'ltr' : 'rtl';
-  const docTitle = `${input.projectName} - ${L.script} v${v.label}`;
+  const docTitle = `${input.projectName} - ${L.script} ${input.versionLabel ? `${L.version} ${shownLabel}` : shownLabel}`;
 
   const brandBlock = genesis
     ? `<div class="band">${input.genesisLogo ? `<img src="${dataUri(input.genesisLogo)}" alt="Genesis">` : '<span class="band-word">GENESIS</span>'}</div>
@@ -115,7 +118,7 @@ export function scriptHtml(input: {
     <h1 dir="auto">${esc(c.title || input.projectName)}</h1>
     ${c.logline ? `<p class="logline" dir="auto">${esc(c.logline)}</p>` : ''}
     <div class="meta">${showProject ? `<b>${L.project}:</b> <bdi dir="auto">${esc(input.projectName)}</bdi>` : ''}${input.clientName ? `${showProject ? ' &nbsp;·&nbsp; ' : ''}<b>${L.client}:</b> <bdi dir="auto">${esc(input.clientName)}</bdi>` : ''}</div>
-    <div class="meta"><b>${L.version}:</b> v${esc(v.label)} &nbsp;·&nbsp; <b>${L.date}:</b> ${fmtDate(v.createdAt, en)}${total ? ` &nbsp;·&nbsp; <b>${L.length}:</b> ${Math.round(total)} ${L.seconds}` : ''}</div>
+    <div class="meta"><b>${L.version}:</b> ${esc(shownLabel)} &nbsp;·&nbsp; <b>${L.date}:</b> ${fmtDate(v.createdAt, en)}${total ? ` &nbsp;·&nbsp; <b>${L.length}:</b> ${Math.round(total)} ${L.seconds}` : ''}</div>
     <table>
       <colgroup><col style="width:8%"><col style="width:36%"><col style="width:20%"><col style="width:28%"><col style="width:8%"></colgroup>
       <thead><tr>${L.head.map((h) => `<th>${h}</th>`).join('')}</tr></thead>

@@ -17,6 +17,8 @@ interface Link {
   revokedAt: string | null;
   viewCount: number;
   lastViewedAt: string | null;
+  /** מספר הגרסה אצל הלקוח (1 לראשונה שנשלחה אליו) */
+  clientNo?: number | null;
 }
 
 /**
@@ -35,9 +37,19 @@ export function videoNameFor(p: { name: string; clientName: string; brief?: { vi
   return [type || 'סרטון', client].filter(Boolean).join(' ');
 }
 
-function message(videoName: string, label: string, url: string) {
-  return [`היי, מה שלומך?`, `מצרף את התסריט ל${videoName || 'סרטון'}, גרסה v${label}:`, url, `אשמח לשמוע מה דעתך, בזמנך :)`].join('\n');
+/** "היי שימי, מה שלומך?" — השם הפרטי של איש הקשר בפרויקט (נשמר פעם אחת ומשמש גם לתזכורות) */
+function greeting(contactName: string) {
+  const first = contactName.trim().split(/\s+/)[0] ?? '';
+  return `היי${first ? ` ${first}` : ''}, מה שלומך?`;
 }
+
+/** הגרסה בהודעה היא המספר שהלקוח רואה (1, 2…), לא המספור הפנימי (v5) */
+function message(contactName: string, videoName: string, clientNo: number, url: string) {
+  return [greeting(contactName), `מצרף את התסריט ל${videoName || 'סרטון'}, גרסה ${clientNo}:`, url, `אשמח לשמוע מה דעתך, בזמנך :)`].join('\n');
+}
+
+/** שם שנשמר בחלון בסשן הזה, עד שהפרויקט נטען מחדש מהשרת */
+const savedContacts = new Map<string, string>();
 
 async function copy(text: string) {
   try {
@@ -52,17 +64,21 @@ export function ShareDialog({
   version,
   lang,
   videoName,
+  contact,
   onClose,
 }: {
   version: ScriptVersion;
   lang: 'he' | 'en' | null;
   videoName: string;
+  /** איש הקשר בפרויקט (settings.contactName) — השם נכנס לפתיחת ההודעה */
+  contact: { projectId: string; name: string };
   onClose: () => void;
 }) {
   const act = useAction();
   const links = useApi<{ links: Link[] }>(`/api/scripts/${version.id}/shares`, { pollMs: 10000 });
   const [link, setLink] = useState<Link | null>(null);
   const [text, setText] = useState('');
+  const [name, setName] = useState(() => savedContacts.get(contact.projectId) ?? contact.name);
   const [copied, setCopied] = useState<'link' | 'msg' | null>(null);
 
   // פתיחת החלון יוצרת (או מחזירה) את הקישור הפעיל לגרסה הזו
@@ -70,11 +86,27 @@ export function ShareDialog({
     void act.run(() => api.post<Link>(`/api/scripts/${version.id}/share`, { lang })).then((l) => {
       if (!l) return;
       setLink(l);
-      setText(message(videoName, version.label, l.url));
+      setText(message(name, videoName, l.clientNo ?? 1, l.url));
       void links.reload();
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version.id, lang]);
+
+  // שינוי השם מעדכן את שורת הפתיחה בהודעה (שאר הטקסט שנערך נשאר כמו שהוא)
+  const changeName = (n: string) => {
+    setName(n);
+    setText((t) => {
+      const [first, ...rest] = t.split('\n');
+      return /^היי(\s|,|$)/.test(first ?? '') ? [greeting(n), ...rest].join('\n') : t;
+    });
+  };
+  const saveName = async () => {
+    const n = name.trim();
+    if (n === (savedContacts.get(contact.projectId) ?? contact.name).trim()) return;
+    const r = await act.run(() => api.patch(`/api/projects/${contact.projectId}`, { settings: { contactName: n } }));
+    if (r !== undefined) savedContacts.set(contact.projectId, n);
+  };
+  const clientNo = link?.clientNo ?? null;
 
   const live = (links.data?.links ?? []).find((l) => l.token === link?.token) ?? link;
   const flash = (k: 'link' | 'msg') => {
@@ -88,7 +120,7 @@ export function ShareDialog({
   };
 
   return (
-    <Modal title={`שלח ללקוח · v${version.label}`} onClose={onClose}>
+    <Modal title={`שלח ללקוח · ${clientNo ? `גרסה ${clientNo}` : `v${version.label}`}`} onClose={onClose}>
       {!live ? (
         <div className="muted">{act.busy ? 'יוצר קישור…' : ''}</div>
       ) : (
@@ -96,6 +128,18 @@ export function ShareDialog({
           <div className="small muted">
             קישור פרטי: הלקוח פותח בכל מחשב או טלפון, בלי התחברות ובלי Word, ויכול לשמור כ-PDF. רק הדף ללקוח, בלי הערות פנימיות.
             {lang ? ` · נשלח התרגום (${lang === 'he' ? 'עברית' : 'English'})` : ''}
+            {clientNo ? ` · אצל הלקוח זו גרסה ${clientNo} (במערכת v${version.label})` : ''}
+          </div>
+          <div className="row gap-s">
+            <label className="small muted" htmlFor="share-contact">שם הלקוח</label>
+            <input
+              id="share-contact"
+              className="grow"
+              value={name}
+              placeholder="למשל שימי — נכנס ל'היי ___' ונשמר לפרויקט"
+              onChange={(e) => changeName(e.target.value)}
+              onBlur={() => void saveName()}
+            />
           </div>
           <div className="row gap-s">
             <input className="grow" dir="ltr" readOnly value={live.url} onFocus={(e) => e.currentTarget.select()} />

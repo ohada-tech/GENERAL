@@ -219,6 +219,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
               language={project.brief.language}
               target={project.brief.durationSec}
               videoName={videoNameFor(project)}
+              contact={{ projectId: project.id, name: project.settings.contactName ?? '' }}
               onEdit={(mode) => {
                 setManualNote(null);
                 setEditMode(mode);
@@ -336,6 +337,7 @@ function VersionView({
   language,
   target,
   videoName,
+  contact,
   onEdit,
   onChanged,
 }: {
@@ -344,6 +346,7 @@ function VersionView({
   language: string;
   target: number | null;
   videoName: string;
+  contact: { projectId: string; name: string };
   onEdit: (mode?: EditorMode) => void;
   onChanged: () => Promise<void> | void;
 }) {
@@ -462,7 +465,7 @@ function VersionView({
       </div>
       <InlineError error={tr.error} onClose={tr.clearError} />
       <InlineError error={fin.error} onClose={fin.clearError} />
-      {sharing && <ShareDialog version={version} lang={translated ? toLang : null} videoName={videoName} onClose={() => setSharing(false)} />}
+      {sharing && <ShareDialog version={version} lang={translated ? toLang : null} videoName={videoName} contact={contact} onClose={() => setSharing(false)} />}
       <InlineError error={del.error} onClose={del.clearError} />
       {translated && <div className="notice small">מוצג תרגום ל{toLang === 'he' ? 'עברית' : 'אנגלית'} · Word ו-PDF מורידים עכשיו את התרגום · "{srcLang === 'he' ? 'to Hebrew' : 'to English'}" מחזיר למקור</div>}
       {c.logline && <p className="logline" dir={ltr ? 'ltr' : 'rtl'}>{c.logline}</p>}
