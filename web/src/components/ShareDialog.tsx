@@ -19,8 +19,24 @@ interface Link {
   lastViewedAt: string | null;
 }
 
-function message(title: string, label: string, url: string) {
-  return [`היי, מה שלומך?`, `מצרף את התסריט לסרטון${title ? ` (${title})` : ''}, גרסה v${label}:`, url, `אשמח לשמוע מה דעתך, בזמנך :)`].join('\n');
+/**
+ * שם הסרטון להודעה: "<סוג הסרטון> <הלקוח>", למשל "סרטון תדמית ספוט קאש גיים".
+ * הסוג נלקח משם הפרויקט ("<לקוח> — <סוג>"), ואם אין — מ"סוג הסרטון" באפיון.
+ */
+export function videoNameFor(p: { name: string; clientName: string; brief?: { videoType?: string } }): string {
+  const client = p.clientName.replace(/\(.*?\)/g, '').replace(/\s+/g, ' ').trim();
+  const parts = p.name.split(/\s+[—–·|]\s+/).map((s) => s.trim()).filter(Boolean);
+  const key = client.split(' ')[0]?.toLowerCase() ?? '';
+  let type = '';
+  if (parts.length >= 2) type = parts.find((s) => !(key && s.toLowerCase().includes(key))) ?? parts.slice(1).join(' ');
+  if (!type) type = p.brief?.videoType ?? '';
+  type = type.replace(/\(.*?\)/g, '').replace(/\s+/g, ' ').trim();
+  if (type && !/^(סרטון|סרטוני|פרסומת|מודע)/.test(type)) type = `סרטון ${type}`;
+  return [type || 'סרטון', client].filter(Boolean).join(' ');
+}
+
+function message(videoName: string, label: string, url: string) {
+  return [`היי, מה שלומך?`, `מצרף את התסריט ל${videoName || 'סרטון'}, גרסה v${label}:`, url, `אשמח לשמוע מה דעתך, בזמנך :)`].join('\n');
 }
 
 async function copy(text: string) {
@@ -32,7 +48,17 @@ async function copy(text: string) {
   }
 }
 
-export function ShareDialog({ version, lang, onClose }: { version: ScriptVersion; lang: 'he' | 'en' | null; onClose: () => void }) {
+export function ShareDialog({
+  version,
+  lang,
+  videoName,
+  onClose,
+}: {
+  version: ScriptVersion;
+  lang: 'he' | 'en' | null;
+  videoName: string;
+  onClose: () => void;
+}) {
   const act = useAction();
   const links = useApi<{ links: Link[] }>(`/api/scripts/${version.id}/shares`, { pollMs: 10000 });
   const [link, setLink] = useState<Link | null>(null);
@@ -44,7 +70,7 @@ export function ShareDialog({ version, lang, onClose }: { version: ScriptVersion
     void act.run(() => api.post<Link>(`/api/scripts/${version.id}/share`, { lang })).then((l) => {
       if (!l) return;
       setLink(l);
-      setText(message(version.content.title, version.label, l.url));
+      setText(message(videoName, version.label, l.url));
       void links.reload();
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
