@@ -1,6 +1,6 @@
 import { STATUS_LABELS, type Status } from '@apos/shared';
 import { useAiFilled } from './AutoBrief';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon } from './Icon';
 
 export function StatusBadge({ status, label }: { status: Status | string; label?: string }) {
@@ -214,21 +214,37 @@ export function rowLink(go: (to: string) => void, to: string | null | undefined)
  */
 export function MoreMenu({ children, label = 'עוד פעולות' }: { children: ReactNode; label?: string }) {
   const ref = useRef<HTMLDetailsElement>(null);
+  // מיקום קבוע לפי הכפתור: כרטיסים עם overflow: hidden לא חותכים את התפריט, והוא תמיד בתוך המסך
+  const [pos, setPos] = useState<CSSProperties>({});
   useEffect(() => {
     const close = (e: MouseEvent) => {
       const d = ref.current;
       if (d?.open && !d.contains(e.target as Node)) d.open = false;
     };
+    const closeNow = () => ref.current && (ref.current.open = false);
     document.addEventListener('click', close);
-    return () => document.removeEventListener('click', close);
+    window.addEventListener('scroll', closeNow, true);
+    return () => {
+      document.removeEventListener('click', close);
+      window.removeEventListener('scroll', closeNow, true);
+    };
   }, []);
+  const place = () => {
+    const d = ref.current;
+    if (!d?.open) return;
+    const r = d.querySelector('summary')!.getBoundingClientRect();
+    const W = 200;
+    const left = Math.max(8, Math.min(window.innerWidth - W - 8, r.right - W));
+    const below = window.innerHeight - r.bottom > 220;
+    setPos(below ? { position: 'fixed', top: r.bottom + 6, left, width: W } : { position: 'fixed', bottom: window.innerHeight - r.top + 6, left, width: W });
+  };
   return (
-    <details className="more-menu" ref={ref}>
+    <details className="more-menu" ref={ref} onToggle={place}>
       <summary className="btn btn-sm" title={label} aria-label={label}>
         ⋯
       </summary>
-      {/* לא נסגר בלחיצה על פריט: פעולה בתשלום (וריאציות) צריכה לחיצה שנייה לאישור. נסגר בלחיצה מחוץ לתפריט */}
-      <div className="more-pop">
+      {/* לא נסגר בלחיצה על פריט: פעולה בתשלום (וריאציות) צריכה לחיצה שנייה לאישור. נסגר בלחיצה מחוץ לתפריט או בגלילה */}
+      <div className="more-pop" style={pos}>
         {children}
       </div>
     </details>

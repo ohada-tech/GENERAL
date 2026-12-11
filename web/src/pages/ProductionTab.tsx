@@ -574,7 +574,7 @@ function MediaControls({
               setRedo(!redo);
             }}
           >
-            ↻ {hfItem ? 'תקן' : m.provider === 'manual' ? 'גרסה חדשה' : 'צור מחדש'}
+            ↻ תקן
           </button>
         )}
         {!locked && m.status === 'rejected' && onUpload && <UploadButton kind={m.kind} onFile={onUpload} />}
