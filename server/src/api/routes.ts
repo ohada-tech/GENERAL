@@ -188,6 +188,9 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/api/review-notes/:nid', async (req) => review.updateReviewNote(ctx, (req.params as any).nid, (req.body ?? {}) as { done?: boolean; text?: string }));
   app.delete('/api/review-notes/:nid', async (req) => review.deleteReviewNote(ctx, (req.params as any).nid));
   app.post('/api/projects/:id/review/send', async (req) => review.sendReviewToRevision(ctx, (req.params as any).id));
+  app.post('/api/projects/:id/review/approve', async (req) =>
+    review.setReviewApproval(ctx, (req.params as any).id, (req.body ?? {}) as Parameters<typeof review.setReviewApproval>[2]),
+  );
   // מחיקת פרויקט ריק בלבד (נפתח בטעות)
   app.delete('/api/projects/:id', async (req) => cmd.deleteEmptyProject(ctx, (req.params as any).id));
   app.post('/api/scripts/:vid/rewrite', async (req) =>

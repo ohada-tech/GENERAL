@@ -56,6 +56,25 @@ describe('חדר תיקונים', () => {
     expect(again.round.items).toHaveLength(3);
   });
 
+  it('אישור שוט בגרסה: נשמר, מבוטל, ושוט של פרויקט אחר נדחה', async () => {
+    const ctx = makeCtx();
+    const p = cmd.createProject(ctx, { name: 'סופיה — סרטון', clientName: 'סופיה' });
+    const app = await buildApp(ctx);
+    const cut = addCut(ctx, p.id);
+    await app.inject({ method: 'POST', url: `/api/projects/${p.id}/storyboard/import`, payload: { shots: [{ action: 'פתיחה', durationSec: 3 }, { action: 'סיום', durationSec: 2 }] } });
+    const room0 = (await app.inject({ url: `/api/projects/${p.id}/review` })).json();
+    expect(room0.shots).toHaveLength(2);
+    expect(room0.approvals).toEqual([]);
+    const sid = room0.shots[0].id;
+    const ok = await app.inject({ method: 'POST', url: `/api/projects/${p.id}/review/approve`, payload: { shotId: sid, mediaId: cut } });
+    expect(ok.statusCode).toBe(200);
+    expect((await app.inject({ url: `/api/projects/${p.id}/review` })).json().approvals).toMatchObject([{ shotId: sid, mediaId: cut }]);
+    await app.inject({ method: 'POST', url: `/api/projects/${p.id}/review/approve`, payload: { shotId: sid, mediaId: cut, approved: false } });
+    expect((await app.inject({ url: `/api/projects/${p.id}/review` })).json().approvals).toEqual([]);
+    const other = cmd.createProject(ctx, { name: 'אחר', clientName: 'אחר' });
+    expect((await app.inject({ method: 'POST', url: `/api/projects/${other.id}/review/approve`, payload: { shotId: sid } })).statusCode).toBe(404);
+  });
+
   it('"לא צריך" מסתיר את ההצעה; גם פרויקט שנמסר מחוץ למערכת מקבל הצעה', async () => {
     const ctx = makeCtx();
     const p = cmd.createProject(ctx, { name: 'קבע לי תור', clientName: 'קבע לי תור' });

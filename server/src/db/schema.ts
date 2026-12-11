@@ -683,4 +683,13 @@ export const MIGRATIONS: string[] = [
   /* v34 — הזמן של אוהד בסשנים (רק הודעות שהוא כתב), בנפרד מזמן ש-Claude עבד לבד */ `
   ALTER TABLE project_usage ADD COLUMN human_activity TEXT NOT NULL DEFAULT '[]';
   `,
+  /* v35 — חדר תיקונים: אישור שוט בגרסה של הסרטון (media_id '' = בלי גרסה) */ `
+  CREATE TABLE review_approvals (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    media_id TEXT NOT NULL DEFAULT '',
+    shot_id TEXT NOT NULL,
+    approved_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, media_id, shot_id)
+  );
+  `,
 ];

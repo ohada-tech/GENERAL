@@ -112,8 +112,46 @@ export function reviewRoom(ctx: Ctx, projectId: string) {
     })),
     shots: shotList,
     notes: listReviewNotes(ctx, projectId),
+    approvals: listReviewApprovals(ctx, projectId),
     openRevision: listRevisions(ctx, projectId).find((r) => !r.closedAt)?.number ?? null,
   };
+}
+
+export interface ReviewApproval {
+  shotId: string;
+  /** הגרסה של הסרטון שבה השוט אושר (null = בלי גרסה) */
+  mediaId: string | null;
+  approvedAt: string;
+}
+
+export function listReviewApprovals(ctx: Ctx, projectId: string): ReviewApproval[] {
+  return (
+    ctx.db.prepare('SELECT shot_id, media_id, approved_at FROM review_approvals WHERE project_id = ? ORDER BY approved_at').all(projectId) as Array<{
+      shot_id: string;
+      media_id: string;
+      approved_at: string;
+    }>
+  ).map((r) => ({ shotId: r.shot_id, mediaId: r.media_id || null, approvedAt: r.approved_at }));
+}
+
+/** אישור / ביטול אישור של שוט בגרסה של הסרטון, מתוך חדר התיקונים */
+export function setReviewApproval(ctx: Ctx, projectId: string, input: { shotId?: string; mediaId?: string | null; approved?: boolean }) {
+  const p = getProject(ctx.db, projectId);
+  if (!p) throw new NotFoundError('פרויקט');
+  const s = ctx.db.prepare('SELECT id, number FROM shots WHERE id = ? AND project_id = ?').get(String(input.shotId ?? ''), projectId) as
+    | { id: string; number: number }
+    | undefined;
+  if (!s) throw new NotFoundError('שוט');
+  const mediaId = input.mediaId ? String(input.mediaId) : '';
+  if (mediaId && !ctx.db.prepare('SELECT 1 FROM media WHERE id = ? AND project_id = ?').get(mediaId, projectId)) throw new NotFoundError('גרסה');
+  if (input.approved === false) {
+    ctx.db.prepare('DELETE FROM review_approvals WHERE project_id = ? AND media_id = ? AND shot_id = ?').run(projectId, mediaId, s.id);
+  } else {
+    ctx.db
+      .prepare('INSERT OR REPLACE INTO review_approvals (project_id, media_id, shot_id, approved_at) VALUES (?, ?, ?, ?)')
+      .run(projectId, mediaId, s.id, ctx.now().toISOString());
+  }
+  return listReviewApprovals(ctx, projectId);
 }
 
 export function addReviewNote(

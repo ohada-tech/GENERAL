@@ -1,7 +1,7 @@
 /**
- * חדר תיקונים (כמו החדרים של סופיה וקבע לי תור): הסרטון בראש הדף ונשאר בעין בגלילה, אחריו הערות כלליות,
- * ואז כרטיס לכל שוט (תמונה, קריינות, קפיצה לזמן) עם הערה לפי שוט / פריים / קריינות / טקסט על המסך.
- * ההערות נשמרות לכל גרסה, ובלחיצה נשלחות לסבב התיקונים.
+ * חדר תיקונים (כמו החדרים ש-Claude פותח לאוהד): הסרטון בצד ימין ונשאר בעין, ולידו השוטים.
+ * לחיצה על שוט (בפס או ברשת) מנגנת רק אותו ופותחת אותו לבד: תמונה, קריינות, הערות לפי שוט / פריים / קריינות / טקסט,
+ * היסטוריית התיקונים שלו מגרסאות קודמות, ואישור השוט בגרסה הזו. ההערות נשלחות בלחיצה לסבב התיקונים.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -36,15 +36,23 @@ interface RoomShot {
   frameMediaId: string | null;
   previewAssetId: string | null;
 }
+interface Approval {
+  shotId: string;
+  mediaId: string | null;
+  approvedAt: string;
+}
 interface Room {
   offer: boolean;
   versions: Array<{ id: string; number: number; createdAt: string; durationSec: number | null; status: string; note: string }>;
   shots: RoomShot[];
   notes: Note[];
+  approvals?: Approval[];
   openRevision: number | null;
 }
 
+const FPS = 30;
 const fmtSec = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const fmtFine = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, '0')}`;
 const thumb = (s: RoomShot) => (s.frameMediaId ? `/api/media/${s.frameMediaId}/file` : s.previewAssetId ? assetUrl(s.previewAssetId) : null);
 
 export function ReviewTab({ detail, reload }: TabProps) {
@@ -52,14 +60,19 @@ export function ReviewTab({ detail, reload }: TabProps) {
   const room = useApi<Room>(`/api/projects/${project.id}/review`);
   const act = useAction();
   const video = useRef<HTMLVideoElement>(null);
+  // נגינה של שוט אחד: הסרטון נעצר בסוף השוט
+  const seg = useRef<{ start: number; end: number } | null>(null);
   const [vid, setVid] = useState<string | null>(null);
   const [now, setNow] = useState(0);
+  const [wide, setWide] = useState(false);
+  const [sel, setSel] = useState<string>('general');
   const [sent, setSent] = useState<string | null>(null);
   const r = room.data;
   const version = r?.versions.find((v) => v.id === vid) ?? r?.versions[0] ?? null;
 
   useEffect(() => {
     setNow(0);
+    seg.current = null;
   }, [version?.id]);
 
   const timed = !!r && r.shots.some((s) => s.durationSec > 0);
@@ -72,16 +85,21 @@ export function ReviewTab({ detail, reload }: TabProps) {
   if (room.error && !r) return <ErrorBox error={room.error} onRetry={room.reload} />;
   if (!r) return null;
 
+  const vId = version?.id ?? null;
   // הערות של הגרסה הזו, והערות שנכתבו בלי גרסה
   const notes = r.notes.filter((n) => !version || !n.mediaId || n.mediaId === version.id);
   const pending = r.notes.filter((n) => !n.revisionId && !n.done);
+  const approvals = r.approvals ?? [];
+  const approved = new Set(approvals.filter((a) => a.mediaId === vId).map((a) => a.shotId));
+  const shot = sel === 'general' ? null : (r.shots.find((s) => s.id === sel) ?? null);
+  const totalSec = r.shots.reduce((t, s) => t + (s.durationSec || 0), 0);
 
   const refresh = async () => {
     await room.reload();
     await reload();
   };
   const add = async (body: { shotId?: string | null; kind: Kind; text: string; atSec?: number | null }) => {
-    const ok = await act.run(() => api.post(`/api/projects/${project.id}/review/notes`, { ...body, mediaId: version?.id ?? null }));
+    const ok = await act.run(() => api.post(`/api/projects/${project.id}/review/notes`, { ...body, mediaId: vId }));
     if (ok !== undefined) await refresh();
     return ok !== undefined;
   };
@@ -92,10 +110,33 @@ export function ReviewTab({ detail, reload }: TabProps) {
       await refresh();
     }
   };
-  const seek = (sec: number) => {
-    if (!video.current) return;
-    video.current.currentTime = sec;
-    void video.current.play().catch(() => undefined);
+  const seek = (sec: number, play = false) => {
+    const v = video.current;
+    if (!v) return;
+    seg.current = null;
+    v.currentTime = sec;
+    if (play) void v.play().catch(() => undefined);
+    else v.pause();
+  };
+  const playShot = (s: RoomShot) => {
+    const v = video.current;
+    if (!v || !timed || !(s.durationSec > 0)) return;
+    v.currentTime = s.startSec + 0.05;
+    seg.current = { start: s.startSec, end: s.startSec + s.durationSec };
+    void v.play().catch(() => undefined);
+  };
+  const open = (s: RoomShot | null) => {
+    setSel(s ? s.id : 'general');
+    if (s) playShot(s);
+  };
+  const step = (dir: 1 | -1) => {
+    if (!shot) return;
+    const i = r.shots.findIndex((s) => s.id === shot.id);
+    const next = r.shots[i + dir];
+    if (next) open(next);
+  };
+  const approve = async (s: RoomShot, on: boolean) => {
+    if ((await act.run(() => api.post(`/api/projects/${project.id}/review/approve`, { shotId: s.id, mediaId: vId, approved: on }))) !== undefined) await room.reload();
   };
   const send = async () => {
     const res = await act.run(() => api.post<{ round: { number: number }; sent: number }>(`/api/projects/${project.id}/review/send`));
@@ -105,56 +146,38 @@ export function ReviewTab({ detail, reload }: TabProps) {
     }
   };
 
+  const openCount = notes.filter((n) => !n.done && !n.revisionId).length;
+
   return (
     <div className="review-room stack">
       <div className="row between wrap gap-s">
         <h2>
           🎬 חדר תיקונים · {project.clientName || project.name}
+          {version && <span className="rr-ver"> v{version.number}</span>}
         </h2>
-        {r.versions.length > 1 && (
-          <select value={version?.id ?? ''} onChange={(e) => setVid(e.target.value)} aria-label="גרסה">
-            {r.versions.map((v) => (
-              <option key={v.id} value={v.id}>
-                גרסה {v.number} · {fmtDate(v.createdAt)}
-              </option>
-            ))}
-          </select>
-        )}
+        <div className="row gap-s wrap">
+          {r.versions.length > 1 && (
+            <select value={version?.id ?? ''} onChange={(e) => setVid(e.target.value)} aria-label="גרסה">
+              {r.versions.map((v) => (
+                <option key={v.id} value={v.id}>
+                  גרסה {v.number} · {fmtDate(v.createdAt)}
+                </option>
+              ))}
+            </select>
+          )}
+          <button className="btn btn-sm btn-primary" disabled={act.busy || !pending.length} onClick={() => void send()}>
+            <Icon n="send" /> שלח {pending.length || ''} הערות לסבב תיקונים{r.openRevision ? ` ${r.openRevision}` : ''}
+          </button>
+        </div>
       </div>
-
-      {/* הסרטון בראש הדף, דביק בגלילה */}
-      <div className="rr-player card">
-        {version ? (
-          <>
-            <video
-              ref={video}
-              key={version.id}
-              src={`/api/media/${version.id}/file`}
-              controls
-              playsInline
-              preload="metadata"
-              onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)}
-            />
-            <div className="row between wrap gap-s small">
-              <span>
-                גרסה {version.number}
-                {activeShot ? ` · שוט ${activeShot.number}` : ''} · {fmtSec(now)}
-              </span>
-              <label className="btn btn-sm btn-ghost rr-upload">
-                <Icon n="upload" /> גרסה חדשה
-                <input type="file" accept="video/*" hidden disabled={act.busy} onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
-              </label>
-            </div>
-          </>
-        ) : (
-          <div className="stack">
-            <p className="muted">עוד אין גרסה של הסרטון במערכת. העלה את הגרסה (MP4, עדיף עותק 720p לטלפון) ואפשר להתחיל להעיר.</p>
-            <label className="btn btn-primary rr-upload">
-              <Icon n="upload" /> העלה גרסה
-              <input type="file" accept="video/*" hidden disabled={act.busy} onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
-            </label>
-          </div>
+      <div className="small muted row gap-s wrap">
+        {totalSec > 0 && <span>אורך {fmtSec(totalSec)}</span>}
+        {r.shots.length > 0 && (
+          <span>
+            {approved.size}/{r.shots.length} שוטים אושרו
+          </span>
         )}
+        <span>{openCount ? `${openCount} הערות פתוחות` : 'אין הערות פתוחות לגרסה הזו'}</span>
       </div>
 
       <InlineError error={act.error} onClose={act.clearError} />
@@ -165,68 +188,273 @@ export function ReviewTab({ detail, reload }: TabProps) {
         </div>
       )}
 
-      <section className="card stack">
-        <div className="row between wrap gap-s">
-          <h3>הערות כלליות</h3>
-          <button className="btn btn-sm btn-primary" disabled={act.busy || !pending.length} onClick={() => void send()}>
-            <Icon n="send" /> שלח {pending.length || ''} הערות לסבב תיקונים{r.openRevision ? ` ${r.openRevision}` : ''}
-          </button>
-        </div>
-        <NoteForm
-          kinds={['general', 'frame', 'vo', 'text']}
-          busy={act.busy}
-          now={version ? now : null}
-          placeholder="הערה על כל הסרטון (קצב, מוזיקה, כרטיס סיום…)"
-          onAdd={(kind, text, atSec) => add({ kind, text, atSec, shotId: kind === 'frame' ? activeShot?.id ?? null : null })}
-        />
-        <NoteList notes={notes.filter((n) => !n.shotId)} busy={act.busy} onSeek={version ? seek : undefined} onChanged={refresh} run={act.run} />
-      </section>
-
-      {r.shots.length > 0 && (
-        <section className="stack">
-          <h3>שוטים ({r.shots.length})</h3>
-          {r.shots.map((s) => {
-            const img = thumb(s);
-            const mine = notes.filter((n) => n.shotId === s.id);
-            return (
-              <div key={s.id} className={`card rr-shot ${activeShot?.id === s.id ? 'rr-active' : ''}`}>
-                <div className="rr-shot-head">
-                  {img ? <img src={thumbUrl(img)} alt={`שוט ${s.number}`} loading="lazy" /> : <div className="rr-noimg">{s.number}</div>}
-                  <div className="stack-s grow">
-                    <div className="row between wrap gap-s">
-                      <strong>
-                        שוט {s.number}
-                        {timed && (
-                          <span className="muted small">
-                            {' '}
-                            · {fmtSec(s.startSec)}–{fmtSec(s.startSec + s.durationSec)}
-                          </span>
-                        )}
-                      </strong>
-                      {timed && version && (
-                        <button className="btn btn-sm btn-ghost" onClick={() => seek(s.startSec)}>
-                          <Icon n="play" /> נגן
-                        </button>
-                      )}
-                    </div>
-                    {s.narration && <div className="small">🎙 {s.narration}</div>}
-                    {s.action && <div className="small muted">{s.action}</div>}
-                  </div>
+      <div className={`rr-grid ${wide ? 'rr-wide' : ''}`}>
+        {/* הסרטון בצד ימין, דביק בגלילה */}
+        <aside className="rr-player card">
+          {version ? (
+            <>
+              <video
+                ref={video}
+                key={version.id}
+                src={`/api/media/${version.id}/file`}
+                controls
+                playsInline
+                preload="metadata"
+                onLoadedMetadata={(e) => setWide(e.currentTarget.videoWidth > e.currentTarget.videoHeight)}
+                onSeeking={(e) => {
+                  // גרירה ידנית בסרגל מבטלת את "נגן רק את השוט"
+                  const t = e.currentTarget.currentTime;
+                  if (seg.current && (t < seg.current.start - 0.1 || t > seg.current.end)) seg.current = null;
+                }}
+                onTimeUpdate={(e) => {
+                  const t = e.currentTarget.currentTime;
+                  if (seg.current && t >= seg.current.end - 0.04) {
+                    e.currentTarget.pause();
+                    seg.current = null;
+                  }
+                  setNow(t);
+                }}
+              />
+              {timed && (
+                <div className="rr-bar" aria-hidden="true">
+                  {r.shots.map((s) => (
+                    <i
+                      key={s.id}
+                      style={{ flex: Math.max(s.durationSec, 0.1) }}
+                      title={`שוט ${s.number}`}
+                      className={[activeShot?.id === s.id ? 'on' : '', sel === s.id ? 'sel' : '', approved.has(s.id) ? 'ok' : ''].join(' ')}
+                      onClick={() => open(s)}
+                    />
+                  ))}
                 </div>
-                <NoteList notes={mine} busy={act.busy} onSeek={version ? seek : undefined} onChanged={refresh} run={act.run} />
-                <NoteForm
-                  kinds={['shot', 'frame', 'vo', 'text']}
-                  busy={act.busy}
-                  now={version ? now : null}
-                  placeholder={`הערה על שוט ${s.number}`}
-                  onAdd={(kind, text, atSec) => add({ shotId: s.id, kind, text, atSec })}
-                />
+              )}
+              <div className="rr-tc">
+                <span>{activeShot ? `שוט ${activeShot.number}` : 'מיקום'}</span>
+                <strong>{fmtFine(now)}</strong>
+                <span className="row gap-s">
+                  <button className="btn btn-sm btn-ghost" title="פריים אחורה" onClick={() => seek(Math.max(0, now - 1 / FPS))}>
+                    ◀
+                  </button>
+                  <button className="btn btn-sm btn-ghost" title="פריים קדימה" onClick={() => seek(now + 1 / FPS)}>
+                    ▶
+                  </button>
+                </span>
               </div>
-            );
-          })}
+              <div className="row between wrap gap-s small">
+                <span className="muted">לחיצה על שוט מנגנת רק אותו</span>
+                <label className="btn btn-sm btn-ghost rr-upload">
+                  <Icon n="upload" /> גרסה חדשה
+                  <input type="file" accept="video/*" hidden disabled={act.busy} onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
+                </label>
+              </div>
+            </>
+          ) : (
+            <div className="stack">
+              <p className="muted">עוד אין גרסה של הסרטון במערכת. העלה את הגרסה (MP4, עדיף עותק 720p לטלפון) ואפשר להתחיל להעיר.</p>
+              <label className="btn btn-primary rr-upload">
+                <Icon n="upload" /> העלה גרסה
+                <input type="file" accept="video/*" hidden disabled={act.busy} onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
+              </label>
+            </div>
+          )}
+        </aside>
+
+        <section className="rr-main stack">
+          {/* כל השוטים: לחיצה פותחת שוט לבד */}
+          <div className="rr-strip">
+            <button type="button" className={`rr-tile rr-tile-gen ${sel === 'general' ? 'sel' : ''}`} onClick={() => open(null)}>
+              <span className="rr-tile-img">כללי</span>
+              <span className="rr-tile-cap">
+                כל הסרטון
+                {notes.filter((n) => !n.shotId).length > 0 && <em>{notes.filter((n) => !n.shotId).length}</em>}
+              </span>
+            </button>
+            {r.shots.map((s) => {
+              const img = thumb(s);
+              const cnt = notes.filter((n) => n.shotId === s.id && !n.done).length;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`rr-tile ${sel === s.id ? 'sel' : ''} ${activeShot?.id === s.id ? 'on' : ''}`}
+                  onClick={() => open(s)}
+                  title={s.action || `שוט ${s.number}`}
+                >
+                  {img ? <img className="rr-tile-img" src={thumbUrl(img)} alt="" loading="lazy" /> : <span className="rr-tile-img">{s.number}</span>}
+                  {approved.has(s.id) && <span className="rr-tile-ok">✓</span>}
+                  <span className="rr-tile-cap">
+                    שוט {s.number}
+                    {cnt > 0 && <em>{cnt}</em>}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* השוט שנבחר, לבד */}
+          {shot ? (
+            <ShotPanel
+              key={shot.id}
+              shot={shot}
+              timed={timed}
+              hasVideo={!!version}
+              isFirst={r.shots[0]?.id === shot.id}
+              isLast={r.shots[r.shots.length - 1]?.id === shot.id}
+              approved={approved.has(shot.id)}
+              approvedBefore={!approved.has(shot.id) && approvals.some((a) => a.shotId === shot.id)}
+              notes={notes.filter((n) => n.shotId === shot.id)}
+              history={r.notes.filter((n) => n.shotId === shot.id && version && n.mediaId && n.mediaId !== version.id)}
+              versionNo={(id) => r.versions.find((v) => v.id === id)?.number ?? null}
+              now={version ? now : null}
+              inShot={activeShot?.id === shot.id}
+              busy={act.busy}
+              run={act.run}
+              onPlay={() => playShot(shot)}
+              onStep={step}
+              onSeek={version ? (sec) => seek(sec) : undefined}
+              onApprove={(on) => void approve(shot, on)}
+              onAdd={(kind, text, atSec) => add({ shotId: shot.id, kind, text, atSec })}
+              onChanged={refresh}
+            />
+          ) : (
+            <section className="card stack">
+              <div className="rr-panel-head">
+                <span className="rr-num">כללי</span>
+                <h3>הערות על כל הסרטון</h3>
+              </div>
+              <p className="small muted">קצב, סדר שוטים, מוזיקה, צבע, כרטיס סיום — כל מה שלא שייך לשוט אחד. לשוט מסוים: לחץ עליו למעלה או בפס שמתחת לסרטון.</p>
+              <NoteList notes={notes.filter((n) => !n.shotId)} busy={act.busy} onSeek={version ? seek : undefined} onChanged={refresh} run={act.run} />
+              <NoteForm
+                kinds={['general', 'frame', 'vo', 'text']}
+                busy={act.busy}
+                now={version ? now : null}
+                placeholder="הערה על כל הסרטון (קצב, מוזיקה, כרטיס סיום…)"
+                onAdd={(kind, text, atSec) => add({ kind, text, atSec, shotId: kind === 'frame' ? (activeShot?.id ?? null) : null })}
+              />
+            </section>
+          )}
         </section>
-      )}
+      </div>
     </div>
+  );
+}
+
+function ShotPanel(props: {
+  shot: RoomShot;
+  timed: boolean;
+  hasVideo: boolean;
+  isFirst: boolean;
+  isLast: boolean;
+  approved: boolean;
+  approvedBefore: boolean;
+  notes: Note[];
+  history: Note[];
+  versionNo: (id: string) => number | null;
+  now: number | null;
+  inShot: boolean;
+  busy: boolean;
+  run: <R>(fn: () => Promise<R>) => Promise<R | undefined>;
+  onPlay: () => void;
+  onStep: (dir: 1 | -1) => void;
+  onSeek?: (sec: number) => void;
+  onApprove: (on: boolean) => void;
+  onAdd: (kind: Kind, text: string, atSec: number | null) => Promise<boolean>;
+  onChanged: () => Promise<void>;
+}) {
+  const { shot: s } = props;
+  const img = thumb(s);
+  const open = props.notes.filter((n) => !n.done && !n.revisionId).length;
+  return (
+    <section className={`card rr-panel ${props.approved ? 'rr-approved' : ''}`}>
+      <div className="rr-panel-head">
+        <span className="rr-num">{s.number}</span>
+        <h3>שוט {s.number}</h3>
+        {props.timed && (
+          <span className="muted small rr-time">
+            {fmtSec(s.startSec)}–{fmtSec(s.startSec + s.durationSec)} · {s.durationSec} שנ׳
+          </span>
+        )}
+        <span className="row gap-s rr-nav">
+          <button className="btn btn-sm btn-ghost" disabled={props.isFirst} onClick={() => props.onStep(-1)} title="השוט הקודם">
+            → הקודם
+          </button>
+          <button className="btn btn-sm btn-ghost" disabled={props.isLast} onClick={() => props.onStep(1)} title="השוט הבא">
+            הבא ←
+          </button>
+        </span>
+      </div>
+
+      <div className="rr-panel-body">
+        {img ? (
+          <img className="rr-panel-img" src={thumbUrl(img, 1280)} alt={`שוט ${s.number}`} />
+        ) : (
+          <div className="rr-panel-img rr-noimg">{s.number}</div>
+        )}
+        <div className="stack-s grow">
+          {s.narration && (
+            <div>
+              <div className="small muted">קריינות</div>
+              <div>🎙 {s.narration}</div>
+            </div>
+          )}
+          {s.action && (
+            <div>
+              <div className="small muted">מה רואים</div>
+              <div className="small">{s.action}</div>
+            </div>
+          )}
+          <div className="row gap-s wrap rr-actions">
+            {props.timed && props.hasVideo && (
+              <button className="btn btn-sm" onClick={props.onPlay}>
+                <Icon n="play" /> נגן את השוט
+              </button>
+            )}
+            {props.approved ? (
+              <button className="btn btn-sm rr-ok-btn" disabled={props.busy} onClick={() => props.onApprove(false)} title="בטל אישור">
+                <Icon n="checkCircle" /> אושר · בטל
+              </button>
+            ) : (
+              <button className="btn btn-sm btn-primary" disabled={props.busy} onClick={() => props.onApprove(true)}>
+                <Icon n="check" /> אשר שוט
+              </button>
+            )}
+            {props.approvedBefore && <span className="small muted">אושר בגרסה קודמת</span>}
+          </div>
+        </div>
+      </div>
+
+      <div className="stack-s">
+        <h4 className="rr-h4">הערות ותיקונים{open ? ` (${open} פתוחות)` : ''}</h4>
+        <NoteList notes={props.notes} busy={props.busy} onSeek={props.onSeek} onChanged={props.onChanged} run={props.run} />
+        <NoteForm
+          kinds={['shot', 'frame', 'vo', 'text']}
+          busy={props.busy}
+          now={props.now}
+          placeholder={`מה לתקן בשוט ${s.number}?`}
+          onAdd={props.onAdd}
+          frameHint={props.inShot ? undefined : 'עצור את הסרטון על פריים בתוך השוט'}
+        />
+      </div>
+
+      {props.history.length > 0 && (
+        <details className="rr-hist">
+          <summary>היסטוריית תיקונים ({props.history.length})</summary>
+          <ul className="rr-notes">
+            {props.history.map((n) => (
+              <li key={n.id} className="muted">
+                <span>
+                  <span className="rr-kind">{(n.mediaId && props.versionNo(n.mediaId)) ? `v${props.versionNo(n.mediaId)}` : 'גרסה קודמת'}</span>
+                  <span className="rr-kind">{KIND_HE[n.kind]}</span>
+                  {n.atSec != null && <span>{fmtSec(n.atSec)} </span>}
+                  {n.text}
+                </span>
+                <span className="small">{n.done ? 'תוקן' : n.revisionId ? 'נשלח לסבב' : 'פתוח'}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
   );
 }
 
@@ -236,12 +464,15 @@ function NoteForm({
   now,
   placeholder,
   onAdd,
+  frameHint,
 }: {
   kinds: Kind[];
   busy: boolean;
   now: number | null;
   placeholder: string;
   onAdd: (kind: Kind, text: string, atSec: number | null) => Promise<boolean>;
+  /** הסרטון לא עומד בתוך השוט — להזכיר לעצור עליו */
+  frameHint?: string;
 }) {
   const [kind, setKind] = useState<Kind>(kinds[0]);
   const [text, setText] = useState('');
@@ -257,7 +488,7 @@ function NoteForm({
             {KIND_HE[k]}
           </button>
         ))}
-        {kind === 'frame' && now != null && <span className="small muted">בזמן {fmtSec(now)} (עצור את הסרטון על הפריים)</span>}
+        {kind === 'frame' && now != null && <span className="small muted">בזמן {fmtSec(now)} ({frameHint ?? 'עצור את הסרטון על הפריים'})</span>}
       </div>
       <div className="row gap-s">
         <textarea
