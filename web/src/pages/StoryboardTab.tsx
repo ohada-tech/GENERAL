@@ -413,9 +413,11 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                   </div>
                   <div className="row between">
                     <StatusBadge status={approvalTone(s.approval)} label={SHOT_APPROVAL_LABELS[s.approval]} />
-                    <span className="small muted" title="רפרנסים מאושרים / סה״כ">
-                      <Icon n="image" /> {r.filter((x) => x.status === 'approved').length}/{r.length}
-                    </span>
+                    {r.length > 0 && (
+                      <span className="small muted" title="רפרנסים מאושרים / סה״כ">
+                        <Icon n="image" /> {r.filter((x) => x.status === 'approved').length}/{r.length}
+                      </span>
+                    )}
                   </div>
                   {!s.imagePrompt && <div className="small warn-text">חסר פרומפט תמונה</div>}
                 </div>
@@ -538,15 +540,15 @@ function TakesStrip({
           </button>
         ))}
       </div>
-      {sel && (
+      {/* הטייק שמוצג כבר מתואר בפאנל התמונה שמתחת — השורה מופיעה רק כשמציצים בטייק אחר */}
+      {sel && sel.id !== shownId && (
         <div className="takes-info small">
           <span>
             v{sel.version}
             {sel.engine ? ` · ${sel.engine.label}` : ''} · {TAKE_STATUS[sel.status] ?? sel.status}
-            {sel.id === shownId ? ' · מוצג בהפקה' : ''}
             {sel.note ? ` · ${sel.note}` : ''}
           </span>
-          {canPick && sel.id !== shownId && (
+          {canPick && (
             <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void onPick(sel.id)}>
               ✓ קבע כטייק של השוט
             </button>

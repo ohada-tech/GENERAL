@@ -202,27 +202,29 @@ export function VoiceoverTab({ detail, reload }: TabProps) {
                   {t.durationSec ? ` · ${t.durationSec.toFixed(1)} ש׳` : ''} · {fmtDateTime(t.createdAt)}
                   {voiceName(list, t)}
                 </div>
-                {t.note && <div className="small">הערה: {t.note}</div>}
-                <div className="row gap-s wrap">
+                {t.note && <div className="small media-note">{t.note}</div>}
+                <div className="act-bar">
                   {t.status === 'ready' && (
                     <button className="btn btn-sm btn-primary" disabled={act.busy} onClick={() => run(() => api.post(`/api/media/${t.id}/approve`))}>
                       ✓ אשר
                     </button>
                   )}
                   {t.status === 'rejected' && t.assetId && (
-                    <button className="btn btn-sm btn-ghost" disabled={act.busy} onClick={() => run(() => api.post(`/api/media/${t.id}/pick`))} title="הטייק הזה יאושר ויחליף את הנוכחי">
+                    <button className="btn btn-sm" disabled={act.busy} onClick={() => run(() => api.post(`/api/media/${t.id}/pick`))} title="הטייק הזה יאושר ויחליף את הנוכחי">
                       בחר את הטייק הזה
                     </button>
                   )}
-                  {t.status === 'approved' && (
-                    <button className="btn btn-sm btn-ghost" disabled={act.busy} onClick={() => run(() => api.post(`/api/media/${t.id}/unapprove`))}>
-                      בטל אישור
-                    </button>
-                  )}
                   {t.assetId && t.status !== 'generating' && (
-                    <a className="btn btn-sm btn-ghost" href={`/api/media/${t.id}/file?download=1`}>
+                    <a className="btn btn-sm" href={`/api/media/${t.id}/file?download=1`}>
                       <Icon n="download" /> הורד
                     </a>
+                  )}
+                  {t.status === 'approved' && (
+                    <span className="act-bar-end">
+                      <button className="btn-link small" disabled={act.busy} onClick={() => run(() => api.post(`/api/media/${t.id}/unapprove`))}>
+                        בטל אישור
+                      </button>
+                    </span>
                   )}
                 </div>
               </div>
