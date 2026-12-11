@@ -194,6 +194,18 @@ export function paintOptions(ed: Editor, t: ToolId): ReactNode | null {
         </>
       );
     }
+    case 'remove': {
+      const b = o.remove;
+      return (
+        <>
+          <b className="pe-opt-title">Remove · הסרה</b>
+          <Num label="Size" value={b.size} min={1} max={2500} unit="px" onChange={(v) => { b.size = Math.round(v); up(); }} />
+          <Check label="Sample All Layers" checked={b.allLayers} onChange={(v) => { b.allLayers = v; up(); }} title="דוגם מכל השכבות · מאפשר להסיר לתוך שכבה ריקה מעל התמונה" />
+          <Check label="Remove after each stroke" checked={b.auto} onChange={(v) => { b.auto = v; up(); }} title="כבוי = מסמנים כמה משיכות ומסירים ב-Enter" />
+          <span className="pe-opt-hint">{b.auto ? 'מורחים על מה שרוצים להעלים · הקפה סגורה מסביב = כל מה שבפנים' : 'מסמנים · Enter = הסרה · Esc = ביטול הסימון'} · [ ] = גודל · AI מקומי, שום דבר לא יוצא מהמחשב</span>
+        </>
+      );
+    }
     case 'heal': {
       const b = o.heal;
       return (

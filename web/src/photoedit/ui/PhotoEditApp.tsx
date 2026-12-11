@@ -81,6 +81,7 @@ function menus(ed: Editor, projectId: string | null): Array<{ title: string; ite
       { label: 'הדבקה', en: 'Paste', key: 'Ctrl+V', act: () => ed.toast('הדבקה: Ctrl+V על הקנבס') },
       { sep: true },
       { label: 'מילוי…', en: 'Fill', cmd: 'edit.fill', disabled: no },
+      { label: 'מחיקה ומילוי של הבחירה', en: 'Delete and Fill Selection', cmd: 'edit.deleteFill', disabled: !d?.selection },
       { label: '✨ מילוי גנרטיבי…', en: 'Generative Fill', cmd: 'edit.generativeFill', disabled: !d?.selection },
       { label: 'הגדרת דפוס', en: 'Define Pattern', cmd: 'edit.definePattern', disabled: no || !a },
       { label: 'Free Transform', en: '', cmd: 'edit.freeTransform', disabled: no },
@@ -377,13 +378,14 @@ const TOOL_BAR: Array<{ id: ToolId; icon: (ed: Editor) => string; name: string; 
     { label: 'Polygonal Lasso · לאסו מצולע', icon: 'poly', set: (ed) => { modeSwitch(ed, 'lasso'); ed.opts.lasso.mode = 'poly'; }, on: (ed) => ed.opts.lasso.mode === 'poly' },
     { label: 'Magnetic Lasso · לאסו מגנטי', icon: 'magnetic', set: (ed) => { modeSwitch(ed, 'lasso'); ed.opts.lasso.mode = 'magnetic'; }, on: (ed) => ed.opts.lasso.mode === 'magnetic' },
   ] },
-  { id: 'wand', icon: (ed) => (ed.opts.wand.mode === 'quick' ? 'quicksel' : 'wand'), name: 'Quick Selection / Magic Wand', flyout: [
+  { id: 'wand', icon: (ed) => ({ object: 'objsel', quick: 'quicksel', wand: 'wand' } as const)[ed.opts.wand.mode], name: 'Object Selection / Quick Selection / Magic Wand', flyout: [
+    { label: 'Object Selection · בחירת אובייקט', icon: 'objsel', set: (ed) => { modeSwitch(ed, 'wand'); ed.opts.wand.mode = 'object'; }, on: (ed) => ed.opts.wand.mode === 'object' },
     { label: 'Quick Selection · בחירה מהירה', icon: 'quicksel', set: (ed) => { modeSwitch(ed, 'wand'); ed.opts.wand.mode = 'quick'; }, on: (ed) => ed.opts.wand.mode === 'quick' },
     { label: 'Magic Wand · מטה קסם', icon: 'wand', set: (ed) => { modeSwitch(ed, 'wand'); ed.opts.wand.mode = 'wand'; }, on: (ed) => ed.opts.wand.mode === 'wand' },
   ] },
   { id: 'crop', icon: () => 'crop', name: 'Crop Tool' },
   group('eyedropper', 'Eyedropper / Color Sampler / Ruler', [['eyedropper', 'Eyedropper · דוגם צבע'], ['colorSampler', 'Color Sampler · דוגם צבע קבוע'], ['ruler', 'Ruler · סרגל']]),
-  group('spotHeal', 'Healing Tools', [['spotHeal', 'Spot Healing Brush · ריפוי נקודתי'], ['heal', 'Healing Brush · מברשת ריפוי'], ['patch', 'Patch · טלאי'], ['redEye', 'Red Eye · עיניים אדומות']]),
+  group('spotHeal', 'Healing Tools', [['spotHeal', 'Spot Healing Brush · ריפוי נקודתי'], ['remove', 'Remove · הסרה (AI)'], ['heal', 'Healing Brush · מברשת ריפוי'], ['patch', 'Patch · טלאי'], ['redEye', 'Red Eye · עיניים אדומות']]),
   group('brush', 'Brush / Pencil / Color Replacement', [['brush', 'Brush · מברשת'], ['pencil', 'Pencil · עיפרון'], ['colorReplace', 'Color Replacement · החלפת צבע']]),
   group('clone', 'Clone Stamp / Pattern Stamp', [['clone', 'Clone Stamp · חותמת שכפול'], ['patternStamp', 'Pattern Stamp · חותמת דוגמה']]),
   { id: 'historyBrush', icon: () => 'historyBrush', name: 'History Brush · מברשת היסטוריה' },
@@ -524,7 +526,20 @@ function OptionsBar({ ed }: { ed: Editor }) {
     );
   } else if (t === 'wand') {
     const q = o.quick;
-    body = o.wand.mode === 'quick' ? (
+    const ob = o.objsel;
+    body = o.wand.mode === 'object' ? (
+      <>
+        <b className="pe-opt-title">Object Selection · בחירת אובייקט</b>
+        <Seg value={ob.mode} onChange={(v) => { ob.mode = v; up(); }} options={[['new', 'New', 'בחירה חדשה'], ['add', 'Add', 'הוספה לבחירה'], ['sub', 'Subtract', 'חיסור מהבחירה'], ['int', 'Intersect', 'חיתוך עם הבחירה']]} />
+        <Check label="Object Finder" checked={ob.finder} onChange={(v) => { ob.finder = v; up(); }} title="מעבר עם העכבר מדגיש את האובייקט שמתחתיו" />
+        <span className="pe-lbl">Mode</span>
+        <Seg value={ob.shape} onChange={(v) => { ob.shape = v; up(); }} options={[['rect', 'Rectangle', 'גרירת מלבן סביב האובייקט'], ['lasso', 'Lasso', 'הקפה חופשית סביב האובייקט']]} />
+        <Check label="Sample All Layers" checked={ob.allLayers} onChange={(v) => { ob.allLayers = v; up(); }} />
+        <Check label="Hard Edge" checked={ob.hardEdge} onChange={(v) => { ob.hardEdge = v; up(); }} title="קצה חד בלי ריכוך" />
+        {refineBtn}
+        <span className="pe-opt-hint">לחיצה על אובייקט = בחירה · גרירה סביבו = בחירה מדויקת · Shift = הוספה · Alt = חיסור · Shift+Delete = מחיקה ומילוי</span>
+      </>
+    ) : o.wand.mode === 'quick' ? (
       <>
         <b className="pe-opt-title">Quick Selection · בחירה מהירה</b>
         <Seg value={q.mode} onChange={(v) => { q.mode = v; up(); }} options={[['new', 'New', 'בחירה חדשה'], ['add', 'Add', 'הוספה לבחירה'], ['sub', 'Subtract', 'חיסור מהבחירה']]} />
@@ -770,6 +785,7 @@ function Viewport({ ed }: { ed: Editor }) {
             { label: 'היפוך בחירה', en: 'Select Inverse', cmd: 'select.inverse', disabled: !ed.doc?.selection },
             { label: 'ריכוך…', en: 'Feather', cmd: 'select.feather', disabled: !ed.doc?.selection },
             { label: 'מילוי…', en: 'Fill', cmd: 'edit.fill' },
+            { label: 'מחיקה ומילוי של הבחירה', en: 'Delete and Fill Selection', cmd: 'edit.deleteFill', disabled: !ed.doc?.selection },
             { label: '✨ מילוי גנרטיבי…', en: 'Generative Fill', cmd: 'edit.generativeFill', disabled: !ed.doc?.selection },
             { label: '✨ בחירת נושא', en: 'Select Subject', cmd: 'select.subject' },
             { sep: true },

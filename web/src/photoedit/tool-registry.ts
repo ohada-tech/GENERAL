@@ -22,6 +22,10 @@ export interface ExtraOpts {
   burn: Brush & { range: ToneRange; exposure: number; protect: boolean };
   sponge: Brush & { mode: 'saturate' | 'desaturate'; flow: number; vibrance: boolean };
   spotHeal: Brush & { allLayers: boolean };
+  /** Remove Tool: auto = הסרה בכל שחרור (כמו Remove after each stroke בפוטושופ) */
+  remove: { size: number; auto: boolean; allLayers: boolean };
+  /** Object Selection: shape = מלבן או לאסו בגרירה; finder = הדגשת אובייקט במעבר עכבר */
+  objsel: { mode: 'new' | 'add' | 'sub' | 'int'; shape: 'rect' | 'lasso'; finder: boolean; allLayers: boolean; hardEdge: boolean };
   heal: Brush & { aligned: boolean; allLayers: boolean };
   redEye: { pupil: number; darken: number };
   patternStamp: Brush & { opacity: number; flow: number; aligned: boolean; pattern: string };
@@ -44,6 +48,8 @@ export const extraOpts = (): ExtraOpts => ({
   burn: { size: 60, hardness: 0.3, range: 'midtones', exposure: 0.5, protect: true },
   sponge: { size: 60, hardness: 0.3, mode: 'desaturate', flow: 0.5, vibrance: true },
   spotHeal: { size: 40, hardness: 0.8, allLayers: false },
+  remove: { size: 60, auto: true, allLayers: false },
+  objsel: { mode: 'new', shape: 'rect', finder: true, allLayers: true, hardEdge: false },
   heal: { size: 40, hardness: 0.8, aligned: true, allLayers: false },
   redEye: { pupil: 50, darken: 50 },
   patternStamp: { size: 80, hardness: 0.7, opacity: 1, flow: 1, aligned: true, pattern: 'checker' },
@@ -63,7 +69,7 @@ export const TOOL_GROUPS: Array<{ key: ToolId; members: ToolId[]; fixedKey?: boo
   { key: 'historyBrush', members: ['historyBrush'] },
   { key: 'blur', members: ['blur', 'sharpen', 'smudge'] },
   { key: 'dodge', members: ['dodge', 'burn', 'sponge'] },
-  { key: 'spotHeal', members: ['spotHeal', 'heal', 'patch', 'redEye'] },
+  { key: 'spotHeal', members: ['spotHeal', 'remove', 'heal', 'patch', 'redEye'] },
   { key: 'eyedropper', members: ['eyedropper', 'colorSampler', 'ruler'] },
   { key: 'text', members: ['text', 'vtext', 'htmask', 'vtmask'] },
   { key: 'hand', members: ['hand', 'rotateView'], fixedKey: true },
@@ -94,7 +100,7 @@ export const TOOL_NAMES: Partial<Record<ToolId, string>> = {
   historyBrush: 'History Brush Tool · מברשת היסטוריה',
   blur: 'Blur Tool · טשטוש', sharpen: 'Sharpen Tool · חידוד', smudge: 'Smudge Tool · מריחה',
   dodge: 'Dodge Tool · הבהרה', burn: 'Burn Tool · הכהיה', sponge: 'Sponge Tool · ספוג',
-  spotHeal: 'Spot Healing Brush Tool · ריפוי נקודתי', heal: 'Healing Brush Tool · מברשת ריפוי', patch: 'Patch Tool · טלאי', redEye: 'Red Eye Tool · עיניים אדומות',
+  spotHeal: 'Spot Healing Brush Tool · ריפוי נקודתי', heal: 'Healing Brush Tool · מברשת ריפוי', patch: 'Patch Tool · טלאי', remove: 'Remove Tool · הסרה', redEye: 'Red Eye Tool · עיניים אדומות',
   patternStamp: 'Pattern Stamp Tool · חותמת דוגמה',
   colorSampler: 'Color Sampler Tool · דוגם צבע קבוע', ruler: 'Ruler Tool · סרגל',
   rotateView: 'Rotate View Tool · סיבוב תצוגה',

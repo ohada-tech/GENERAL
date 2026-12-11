@@ -239,6 +239,8 @@ const P: Record<string, ReactNode> = {
   burn: <><path d="M5.8 17.2v-5a4.2 4.2 0 0 1 8.4 0v5" /><path d="M8 7.3a2.2 2.2 0 1 1 4 0" /><path d="M10 12.2v.1" /></>,
   sponge: <><rect x="3.2" y="5" width="13.6" height="10" rx="3" /><path d="M7.4 8.6v.1M12.4 8.2v.1M9.8 11.8v.1M13.6 12v.1" /></>,
   spotHeal: <><rect x="2.6" y="7.3" width="14.8" height="5.4" rx="2.7" transform="rotate(-45 10 10)" /><path d="M9.2 9.2v.1M10.8 10.8v.1M9.2 10.8v.1M10.8 9.2v.1" /><path d="M14.8 1.9a3.2 3.2 0 0 1 3.3 3.3" strokeDasharray="1.4 1.4" /></>,
+  objsel: <><rect x="2.5" y="2.5" width="11" height="11" rx="1" strokeDasharray="2 1.6" /><path d="M10.5 10.5l2.3 6.6 1.4-2.8 2.8-1.4z" /></>,
+  remove: <><path d="M16.9 3.1c.7.7-1.3 4-4.6 7.3l-1.6 1.4-2.5-2.5 1.4-1.6c3.3-3.3 6.6-5.3 7.3-4.6z" /><path d="M3 13.5l4 4M7 13.5l-4 4" /></>,
   heal: <><rect x="2.6" y="7.3" width="14.8" height="5.4" rx="2.7" transform="rotate(-45 10 10)" /><path d="M9.2 9.2v.1M10.8 10.8v.1M9.2 10.8v.1M10.8 9.2v.1" /></>,
   patch: <><rect x="3.5" y="5" width="13" height="10" rx="2.2" /><path d="M6.4 8.4h7.2M6.4 11.6h7.2" strokeDasharray="1.6 1.6" /></>,
   redEye: <><path d="M1.8 10c1.7-3.5 4.6-5.5 8.2-5.5s6.5 2 8.2 5.5c-1.7 3.5-4.6 5.5-8.2 5.5S3.5 13.5 1.8 10z" /><circle cx="10" cy="10" r="2.6" fill="currentColor" fillOpacity=".35" /><path d="M10 1.2v1.6M10 17.2v1.6" /></>,

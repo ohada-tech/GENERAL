@@ -25,6 +25,7 @@ import { antsSelection, paintSelectionOverlays } from './select-ops';
 import { runSelectCmd } from './select-cmds';
 import { runAiCmd } from './ai';
 import type { SelXf } from './tools-select';
+import { deleteAndFill } from './tools-remove';
 import { extraOpts, groupByKey, nextInGroup, OVERLAY_HOOKS, setGroupCurrent, groupCurrent, type ExtraOpts } from './tool-registry';
 import { runToolCmd } from './tool-cmds';
 import { abRect, artboardOf, artboardSnapTargets, artboardsOf, fitDocToArtboards, fitRect, hasArtboards, isArtboard, makeArtboard, offsetTree, paintArtboardBackdrop, paintArtboardFrames } from './artboards';
@@ -110,7 +111,7 @@ export interface ToolOpts {
   clone: { size: number; hardness: number; opacity: number; flow: number; aligned: boolean };
   marquee: { shape: 'rect' | 'ellipse' | 'row' | 'col'; feather: number; ratio: string };
   lasso: { mode: 'free' | 'poly' | 'magnetic'; feather: number; width: number; contrast: number; frequency: number };
-  wand: { mode: 'wand' | 'quick'; tolerance: number; contiguous: boolean; allLayers: boolean };
+  wand: { mode: 'wand' | 'quick' | 'object'; tolerance: number; contiguous: boolean; allLayers: boolean };
   quick: { size: number; mode: 'new' | 'add' | 'sub'; allLayers: boolean; autoEnhance: boolean };
   gradient: { mode: 'gradient' | 'bucket'; type: 'linear' | 'radial'; reverse: boolean; /** fgbg = קדמי→רקע, fgclear = קדמי→שקוף (כמו הפריסט של פוטושופ) */ preset: 'fgbg' | 'fgclear'; opacity: number; tolerance: number; contiguous: boolean };
   shape: { kind: ShapeKind; fill: Fill; strokeOn: boolean; strokeColor: string; strokeWidth: number; radius: number; sides: number };
@@ -1079,7 +1080,8 @@ export class Editor {
     const lassos: Array<ToolOpts['lasso']['mode']> = ['free', 'poly', 'magnetic'];
     if (id === 'marquee') this.opts.marquee.shape = shapes[(shapes.indexOf(this.opts.marquee.shape) + 1) % shapes.length];
     if (id === 'lasso') this.opts.lasso.mode = lassos[(lassos.indexOf(this.opts.lasso.mode) + 1) % lassos.length];
-    if (id === 'wand') this.opts.wand.mode = this.opts.wand.mode === 'quick' ? 'wand' : 'quick';
+    // כמו בפוטושופ: Object Selection → Quick Selection → Magic Wand
+    if (id === 'wand') this.opts.wand.mode = ({ object: 'quick', quick: 'wand', wand: 'object' } as const)[this.opts.wand.mode];
     if (id === 'gradient') this.opts.gradient.mode = this.opts.gradient.mode === 'gradient' ? 'bucket' : 'gradient';
     if (id === 'shape') { const k: ShapeKind[] = ['rect', 'ellipse', 'triangle', 'polygon', 'star', 'line', 'path']; this.opts.shape.kind = k[(k.indexOf(this.opts.shape.kind) + 1) % k.length]; }
     this.setTool(id);
@@ -1282,6 +1284,7 @@ export class Editor {
       case 'edit.fillFg': this.fill(this.fg); return;
       case 'edit.fillBg': this.fill(this.bg); return;
       case 'edit.clear': this.clear(); return;
+      case 'edit.deleteFill': void deleteAndFill(this); return;
       case 'edit.freeTransform': this.startFreeTransform(); return;
       case 'edit.flipH': this.flip(true); return;
       case 'edit.flipV': this.flip(false); return;

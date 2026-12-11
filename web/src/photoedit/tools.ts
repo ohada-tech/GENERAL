@@ -13,6 +13,8 @@ import { byMode, MagneticLassoTool, magneticActive, QuickSelectTool, RowColMarqu
 import { BgEraserTool, ColorReplaceTool, HistoryBrushTool, MagicEraserTool } from './tools-paint';
 import { BlurTool, BurnTool, DodgeTool, HealTool, PatchTool, RedEyeTool, SharpenTool, SmudgeTool, SpongeTool, SpotHealTool } from './tools-retouch';
 import { ColorSamplerTool, RotateViewTool, RulerTool } from './tools-measure';
+import { ObjectSelectTool } from './tools-objsel';
+import { RemoveTool } from './tools-remove';
 import { getPattern } from './patterns';
 import { ArtboardTool, artboardLabelAt, afterMoveToolDrag } from './tools-artboard';
 import { PEN_TOOLS, PEN_TOOL_IDS } from './tools-pen';
@@ -24,7 +26,7 @@ export type ToolId = 'move' | 'marquee' | 'lasso' | 'wand' | 'crop' | 'eyedroppe
   // ציור, רטוש ומדידה (tools-paint / tools-retouch / tools-measure)
   | 'pencil' | 'colorReplace' | 'bgEraser' | 'magicEraser' | 'historyBrush' | 'patternStamp'
   | 'blur' | 'sharpen' | 'smudge' | 'dodge' | 'burn' | 'sponge'
-  | 'spotHeal' | 'heal' | 'patch' | 'redEye'
+  | 'spotHeal' | 'heal' | 'patch' | 'redEye' | 'remove'
   | 'colorSampler' | 'ruler' | 'rotateView'
   | 'vtext' | 'htmask' | 'vtmask'
   // משטחי עבודה (tools-artboard)
@@ -1291,7 +1293,7 @@ export const TOOLS: Record<ToolId, Tool> = {
   move: MoveTool,
   marquee: byMode(MarqueeTool, RowColMarqueeTool, (ed) => ed.opts.marquee.shape === 'row' || ed.opts.marquee.shape === 'col'),
   lasso: byMode(LassoTool, MagneticLassoTool, (ed) => ed.opts.lasso.mode === 'magnetic'),
-  wand: byMode(WandTool, QuickSelectTool, (ed) => ed.opts.wand.mode === 'quick'),
+  wand: byMode(byMode(WandTool, QuickSelectTool, (ed) => ed.opts.wand.mode === 'quick'), ObjectSelectTool, (ed) => ed.opts.wand.mode === 'object'),
   crop: CropTool,
   eyedropper: EyedropperTool,
   brush: paintTool('brush'),
@@ -1319,6 +1321,7 @@ export const TOOLS: Record<ToolId, Tool> = {
   heal: HealTool,
   patch: PatchTool,
   redEye: RedEyeTool,
+  remove: RemoveTool,
   colorSampler: ColorSamplerTool,
   ruler: RulerTool,
   rotateView: RotateViewTool,

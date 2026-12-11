@@ -46,7 +46,7 @@ export function pixelsOf(c: HTMLCanvasElement): Uint8ClampedArray {
 
 let srcCache: { key: string; px: Uint8ClampedArray; grad: Float32Array | null; w: number; h: number } | null = null;
 
-function docKey(doc: Doc, allLayers: boolean, active: Layer | null) {
+export function docKey(doc: Doc, allLayers: boolean, active: Layer | null) {
   const revs: number[] = [];
   walk(doc.layers, (l) => revs.push(l.rev, l.visible ? 1 : 0));
   return `${doc.id}|${doc.width}x${doc.height}|${allLayers ? 'all' : active?.id ?? '-'}|${revs.join(',')}`;
