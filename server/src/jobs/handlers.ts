@@ -21,7 +21,7 @@ import { lockToTargets, scopeLabel, targetScenes } from '../workflow/revision-sc
 import { improveScript, type JsonCapableProvider } from '../providers/collab.js';
 import type { FeedbackReview } from '../services/client-feedback.js';
 import { runFeedbackReview, saveReview } from '../services/feedback-review.js';
-import { runCreativePipeline } from '../services/creative.js';
+import { runCreativePipeline, runFastScript } from '../services/creative.js';
 import { needsOwner, resolveAttention } from '../services/attention.js';
 import { saveScriptQuality } from '../services/script-calibrate.js';
 import { QA_STAGES, type QaReport } from '@apos/shared';
@@ -180,6 +180,9 @@ function scriptQualityReport(ctx: Ctx, scriptVersionId: string) {
   }
 }
 
+/** גרסה שנכתבה ב"⚡ מהיר": בלי סבבי QA — הבדיקה רצה כשפותחים אותה */
+const FAST_NOTE = ' · ⚡ מהיר, בלי סבבי QA';
+
 /** הערת הגרסה + עצירה ובקשת החלטה כשה-QA לא עבר אחרי סבבי התיקון */
 function qaNote(qa?: QaReport) {
   if (!qa) return '';
@@ -203,7 +206,7 @@ const scriptGenerate: JobHandler<ScriptRun> = {
     const pc = projectContext(ctx, job.projectId, 'script');
     const route = creativeRoute(ctx, job.projectId);
     if (route) {
-      const r = await runCreativePipeline(ctx, job.projectId, route);
+      const r = job.payload.fast === true ? await runFastScript(ctx, job.projectId) : await runCreativePipeline(ctx, job.projectId, route);
       return { draft: r.draft, isDemo: false, steps: r.steps };
     }
     const { provider, model } = textProviderFor(ctx, job.projectId);
@@ -214,7 +217,7 @@ const scriptGenerate: JobHandler<ScriptRun> = {
     const out = insertScriptVersion(ctx, job.projectId, r.draft, {
       source: 'ai',
       parentId: null,
-      changeNote: `טיוטה ראשונה מהאפיון${qaNote(r.draft.data.qa)}`,
+      changeNote: `טיוטה ראשונה מהאפיון${job.payload.fast === true ? FAST_NOTE : qaNote(r.draft.data.qa)}`,
       isDemo: r.isDemo,
     });
     scriptQualityReport(ctx, out.scriptVersionId);
@@ -233,7 +236,10 @@ const scriptRevise: JobHandler<ScriptRun & { baseId: string; feedback: string; t
     if (job.payload.mode === 'rewrite') {
       const route = creativeRoute(ctx, job.projectId);
       if (!route) throw new ProviderError('כתיבה מחדש דורשת ChatGPT מחובר (לא במצב הדגמה)', false, 'not_configured');
-      const r = await runCreativePipeline(ctx, job.projectId, { ...route, rewriteNotes: feedback });
+      const r =
+        job.payload.fast === true
+          ? await runFastScript(ctx, job.projectId, { rewriteNotes: feedback })
+          : await runCreativePipeline(ctx, job.projectId, { ...route, rewriteNotes: feedback });
       return { draft: r.draft, isDemo: false, baseId, feedback, targets: [], rewrite: true, steps: r.steps };
     }
     const improveBy = job.payload.improveBy as 'openai' | 'claude' | undefined;
@@ -272,7 +278,7 @@ const scriptRevise: JobHandler<ScriptRun & { baseId: string; feedback: string; t
       changeNote: fromClient
         ? `תיקון לפי הערות הלקוח (${Number(job.payload.feedbackCount) || ''} הערות) ל-v${base?.label ?? '?'}${scope ? ` (${scope})` : ''}`
         : r.rewrite
-          ? `כתיבה מחדש במקום v${base?.label ?? '?'}${qaNote(r.draft.data.qa)}`
+          ? `כתיבה מחדש במקום v${base?.label ?? '?'}${job.payload.fast === true ? FAST_NOTE : qaNote(r.draft.data.qa)}`
           : `${who ? `שיפור ${who}` : 'תיקון'} ל-v${base?.label ?? '?'}${scope ? ` (${scope})` : ''}`,
       isDemo: r.isDemo,
     });

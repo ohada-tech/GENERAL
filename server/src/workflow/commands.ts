@@ -234,13 +234,14 @@ function requireBriefComplete(ctx: Ctx, projectId: string) {
   return p;
 }
 
-/** הרצה (חוזרת) של יצירת תסריט — לא מוחקת גרסאות קודמות. */
-export function requestScriptGeneration(ctx: Ctx, projectId: string) {
+/** הרצה (חוזרת) של יצירת תסריט — לא מוחקת גרסאות קודמות. fast = "⚡ מהיר": שתי הודעות ל-ChatGPT, בלי סבבי QA */
+export function requestScriptGeneration(ctx: Ctx, projectId: string, opts: { fast?: boolean } = {}) {
   requireBriefComplete(ctx, projectId);
   return tx(ctx.db, () =>
     enqueueJob(ctx, {
       projectId,
       type: 'script.generate',
+      ...(opts.fast ? { payload: { fast: true } } : {}),
       idempotencyKey: `script.generate:manual:${uid()}`,
       actor: owner(ctx),
     }),
@@ -311,7 +312,7 @@ export function unmarkDelivered(ctx: Ctx, projectId: string) {
 }
 
 /** "כתוב מחדש": תסריט חדש מהעובדות ומהכיוון (עם QA), בלי לשמר את הנוסח והמבנה של הגרסה החלשה */
-export function requestScriptRewrite(ctx: Ctx, versionId: string, note: string) {
+export function requestScriptRewrite(ctx: Ctx, versionId: string, note: string, opts: { fast?: boolean } = {}) {
   const v = getScript(ctx.db, versionId);
   if (!v) throw new NotFoundError('גרסת תסריט');
   requireBriefComplete(ctx, v.projectId);
@@ -320,7 +321,7 @@ export function requestScriptRewrite(ctx: Ctx, versionId: string, note: string) 
     return enqueueJob(ctx, {
       projectId: v.projectId,
       type: 'script.revise',
-      payload: { baseVersionId: versionId, feedback: note.trim(), mode: 'rewrite' },
+      payload: { baseVersionId: versionId, feedback: note.trim(), mode: 'rewrite', ...(opts.fast ? { fast: true } : {}) },
       idempotencyKey: `script.rewrite:${versionId}:${uid()}`,
       actor: owner(ctx),
     });

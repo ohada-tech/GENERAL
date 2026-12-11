@@ -137,7 +137,9 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     const comments = Object.fromEntries(versions.map((v) => [v.id, listComments(ctx.db, 'script_version', v.id)]));
     return { versions, approvals, comments, deleted: listDeletedScripts(ctx.db, id).map((v) => ({ id: v.id, label: v.label, createdAt: v.createdAt, changeNote: v.changeNote })) };
   });
-  app.post('/api/projects/:id/scripts/generate', async (req) => cmd.requestScriptGeneration(ctx, (req.params as any).id));
+  app.post('/api/projects/:id/scripts/generate', async (req) =>
+    cmd.requestScriptGeneration(ctx, (req.params as any).id, { fast: ((req.body ?? {}) as { fast?: boolean }).fast === true }),
+  );
   app.post('/api/projects/:id/scripts', async (req, reply) => {
     const b = (req.body ?? {}) as Body;
     reply.code(201);
@@ -189,7 +191,9 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   // מחיקת פרויקט ריק בלבד (נפתח בטעות)
   app.delete('/api/projects/:id', async (req) => cmd.deleteEmptyProject(ctx, (req.params as any).id));
   app.post('/api/scripts/:vid/rewrite', async (req) =>
-    cmd.requestScriptRewrite(ctx, (req.params as any).vid, String(((req.body ?? {}) as { note?: string }).note ?? '')),
+    cmd.requestScriptRewrite(ctx, (req.params as any).vid, String(((req.body ?? {}) as { note?: string }).note ?? ''), {
+      fast: ((req.body ?? {}) as { fast?: boolean }).fast === true,
+    }),
   );
   app.post('/api/scripts/:vid/revise', async (req) =>
     cmd.requestScriptRevision(ctx, (req.params as any).vid, ((req.body ?? {}) as Body).feedback),

@@ -334,3 +334,51 @@ describe('סטורי בורד: Claude בלבד', () => {
     expect(off.job.lastError).toContain('Claude בלבד');
   });
 });
+
+describe('"⚡ מהיר": שתי הודעות ל-ChatGPT, בלי סבבי QA (אוהד 8.12: "למה פה כמה דקות?")', () => {
+  it('טיוטה חדשה מהירה: רק כתיבה, בלי QA ובלי Claude ויזואל; ההתראה הקודמת נסגרת', async () => {
+    const { ctx, gpt, p } = setup('booking', { qa: [qaFail('writing'), qaFail('writing'), qaFail('writing')] });
+    const claude = fakeClaude();
+    (ctx.providers.text as any).claude = claude;
+    cmd.completeBrief(ctx, p.id);
+    await drain(ctx);
+    const openAlerts = () => ctx.db.prepare("SELECT body FROM notifications WHERE dedupe_key LIKE 'attention:%' AND read_at IS NULL").all() as any[];
+    expect(openAlerts()).toHaveLength(1);
+    const before = gpt.calls.length;
+    cmd.requestScriptGeneration(ctx, p.id, { fast: true });
+    await drain(ctx);
+    const fastCalls = gpt.calls.slice(before).map((c) => c.name);
+    // כיוון והבנת מוצר כבר קיימים: רק שלבי הכתיבה (טקסט + המרה לסצנות), בלי שופט
+    expect(fastCalls).toEqual(['text', 'script']);
+    const [v] = listScripts(ctx.db, p.id);
+    expect(v.changeNote).toContain('⚡ מהיר');
+    expect(v.content.qa).toBeUndefined();
+    expect(v.content.scenes.map((s) => s.narration)).toEqual(TIGHT_SCRIPT.scenes.map((s) => s.narration));
+    expect(openAlerts()).toHaveLength(0);
+  });
+
+  it('כתוב מחדש מהיר דרך ה-API: ההערה של אוהד מגיעה ל-ChatGPT, בלי QA; בלי fast — התהליך המלא כרגיל', async () => {
+    const { ctx, gpt, p } = setup('booking');
+    cmd.completeBrief(ctx, p.id);
+    await drain(ctx);
+    const [v1] = listScripts(ctx.db, p.id);
+    const { buildApp } = await import('../src/app.js');
+    const app = await buildApp(ctx);
+    const before = gpt.calls.length;
+    const res = await app.inject({ method: 'POST', url: `/api/scripts/${v1.id}/rewrite`, payload: { note: 'כמה יתרונות, לא אחד', fast: true } });
+    expect(res.statusCode).toBe(200);
+    await drain(ctx);
+    // "lessons" = לימוד הכלל מההערה (משימה נפרדת, קיימת גם בתהליך המלא) — לא חלק מהכתיבה
+    const calls = gpt.calls.slice(before).filter((c) => c.name !== 'lessons');
+    expect(calls.map((c) => c.name)).toEqual(['text', 'script']);
+    expect(calls[0].user).toContain('כמה יתרונות, לא אחד');
+    const v2 = listScripts(ctx.db, p.id).find((v) => v.parentId === v1.id)!;
+    expect(v2.changeNote).toContain('כתיבה מחדש');
+    expect(v2.changeNote).toContain('⚡ מהיר');
+    // ברירת המחדל לא השתנתה: טיוטה בלי fast עוברת שופט
+    const mid = gpt.calls.length;
+    await app.inject({ method: 'POST', url: `/api/projects/${p.id}/scripts/generate`, payload: {} });
+    await drain(ctx);
+    expect(gpt.calls.slice(mid).map((c) => c.name)).toContain('script_qa');
+  });
+});
