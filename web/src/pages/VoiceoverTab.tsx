@@ -80,7 +80,7 @@ export function VoiceoverTab({ detail, reload }: TabProps) {
               הקריינות של התסריט בקול מ-ElevenLabs (החשבון שלך, כולל קולות משובטים). אפשר להפיק אותה מיד אחרי התסריט — היא בסיס התזמון לעריכה. הטייק המאושר נכנס לשלב הסאונד ולעריכה.
             </p>
           </div>
-          <Link className="btn btn-sm btn-ghost" to={`/projects/${project.id}/production`}>
+          <Link className="btn btn-sm btn-ghost" to={`/projects/${project.id}/audio`}>
             מוזיקה ושלב הסאונד ←
           </Link>
         </div>

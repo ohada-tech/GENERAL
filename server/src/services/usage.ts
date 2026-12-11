@@ -29,13 +29,14 @@ export function syncUsage(ctx: Ctx, body: unknown) {
   tx(ctx.db, () => {
     ctx.db.prepare('DELETE FROM project_usage').run();
     const ins = ctx.db.prepare(
-      `INSERT INTO project_usage (project_id, hf_credits, kie_credits, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, week_weight, sessions, activity, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO project_usage (project_id, hf_credits, kie_credits, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, week_weight, sessions, activity, human_activity, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const p of r.data.projects) {
       if (!known.has(p.projectId)) continue;
       const activity = JSON.stringify(p.activity.filter(([a, b]) => b >= a));
-      ins.run(p.projectId, p.hfCredits, p.kieCredits, p.tokens.input, p.tokens.output, p.tokens.cacheRead, p.tokens.cacheWrite, p.weekWeight, p.sessions, activity, now);
+      const human = JSON.stringify(p.humanActivity.filter(([a, b]) => b >= a));
+      ins.run(p.projectId, p.hfCredits, p.kieCredits, p.tokens.input, p.tokens.output, p.tokens.cacheRead, p.tokens.cacheWrite, p.weekWeight, p.sessions, activity, human, now);
       saved++;
     }
     setMeta(ctx, 'usage_week_total', JSON.stringify({ weekWeightTotal: r.data.weekWeightTotal, at: now }));
@@ -57,16 +58,19 @@ export function planUsage(ctx: Ctx): PlanUsage | null {
 }
 
 /** רצפי העבודה בסשנים של הפרויקט מהסנכרון האחרון. null = אין נתוני סשנים לפרויקט */
-export function sessionActivity(ctx: Ctx, projectId: string): { intervals: Array<[number, number]>; at: string } | null {
-  const row = ctx.db.prepare('SELECT activity, updated_at FROM project_usage WHERE project_id = ?').get(projectId) as
-    | { activity: string; updated_at: string }
+export function sessionActivity(ctx: Ctx, projectId: string): { intervals: Array<[number, number]>; human: Array<[number, number]>; at: string } | null {
+  const row = ctx.db.prepare('SELECT activity, human_activity, updated_at FROM project_usage WHERE project_id = ?').get(projectId) as
+    | { activity: string; human_activity: string; updated_at: string }
     | undefined;
   if (!row) return null;
-  let intervals: Array<[number, number]> = [];
-  try {
-    intervals = JSON.parse(row.activity || '[]');
-  } catch {}
-  return { intervals, at: row.updated_at };
+  const parse = (v: string) => {
+    try {
+      return JSON.parse(v || '[]') as Array<[number, number]>;
+    } catch {
+      return [];
+    }
+  };
+  return { intervals: parse(row.activity), human: parse(row.human_activity), at: row.updated_at };
 }
 
 export function usageFor(ctx: Ctx, projectId: string): ProjectUsage | null {

@@ -1,6 +1,7 @@
 import {
   resumeStage,
   STAGE_BY_KEY,
+  STAGE_KEYS,
   STAGES,
   STATUS_LABELS,
   type Approval,
@@ -12,7 +13,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { Health } from '../App';
-import { ProjectHero, StageRail } from '../components/ProjectHero';
+import { ProjectHero, StageNav, StageRail } from '../components/ProjectHero';
 import { ProjectTimerButton } from '../components/TimerWidget';
 import { ErrorBox, Field, InlineError, Loading, ModeTag, Modal, Progress, rowLink, StatusBadge } from '../components/ui';
 import { api, isCloud, useAction, useApi } from '../lib/api';
@@ -56,8 +57,13 @@ const TABS: Array<{ key: string; label: string }> = [
   { key: 'brief', label: '01 אפיון' },
   { key: 'script', label: '02 תסריט' },
   { key: 'voiceover', label: '🎙 קריינות' },
-  { key: 'storyboard', label: '03–05 סטורי בורד ותמונות' },
-  { key: 'production', label: '06–09 הפקה' },
+  { key: 'storyboard', label: '03 סטורי בורד' },
+  { key: 'references', label: '04 רפרנסים' },
+  { key: 'images', label: '05 תמונות' },
+  { key: 'animation', label: '06 הנפשה' },
+  { key: 'audio', label: '07 קריינות' },
+  { key: 'editing', label: '08 עריכה' },
+  { key: 'delivery', label: '09 מסירה' },
   { key: 'review', label: '🎬 חדר תיקונים' },
   { key: 'autopilot', label: 'טייס' },
   { key: 'time', label: 'זמן עבודה' },
@@ -77,19 +83,14 @@ const EXTRA_TABS: Array<{ key: string; label: string; icon: string }> = [
   { key: 'settings', label: 'הגדרות', icon: 'sliders' },
 ];
 
-const STAGE_TAB: Partial<Record<StageKey, string>> = {
-  brief: 'brief',
-  script: 'script',
-  storyboard: 'storyboard',
-  references: 'storyboard',
-  images: 'storyboard',
-  animation: 'production',
-  audio: 'production',
-  editing: 'production',
-  delivery: 'production',
-};
-/** שלבים שמוצגים ככרטיס (id="stage-<key>") באמצע לשונית משותפת */
-const SCROLL_STAGES = new Set<StageKey>(['images', 'animation', 'audio', 'editing', 'delivery']);
+/** כל שלב — עמוד משלו (אוהד 11.12: לחיצה על "הנפשה" סימנה גם את שלושת השלבים שאחריה, כי כולם חלקו לשונית אחת) */
+const STAGE_TAB: Partial<Record<StageKey, string>> = Object.fromEntries(STAGE_KEYS.map((k) => [k, k]));
+/** שלבי ההפקה — כל אחד מהם עמוד של כרטיס שלב יחיד */
+const PROD_STAGES = ['animation', 'audio', 'editing', 'delivery'] as const;
+type ProdStage = (typeof PROD_STAGES)[number];
+const isProdStage = (t: string): t is ProdStage => (PROD_STAGES as readonly string[]).includes(t);
+/** שלבים שחיים בתוך הסטורי בורד (רפרנסים ותמונות לכל שוט) — אותו מסך, גלילה לחלק של השלב */
+const SB_STAGES = new Set(['storyboard', 'references', 'images']);
 
 export function ProjectPage({ health }: { health: Health | null }) {
   const { id, tab: tabParam } = useParams();
@@ -104,7 +105,7 @@ export function ProjectPage({ health }: { health: Health | null }) {
   // ?at=<שלב>: אחרי הפתיחה גוללים לכרטיס של השלב שבו הפרויקט עומד (הנפשה / סאונד / עריכה / מסירה / תמונות),
   // כי כמה שלבים חולקים לשונית אחת. גוללים פעם אחת ומורידים את הפרמטר, כדי שהרענון לא יקפיץ שוב.
   const [search, setSearch] = useSearchParams();
-  const at = search.get('at');
+  const at = search.get('at') ?? (tab === 'references' || tab === 'images' ? tab : null);
   useEffect(() => {
     if (!at) return;
     let tries = 0;
@@ -113,6 +114,7 @@ export function ProjectPage({ health }: { health: Health | null }) {
       if (!el && ++tries < 50) return;
       clearInterval(t);
       el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (!search.has('at')) return;
       setSearch(
         (s) => {
           s.delete('at');
@@ -137,10 +139,13 @@ export function ProjectPage({ health }: { health: Health | null }) {
   if (!tabParam) {
     if ((data.revisions ?? []).some((r) => !r.closedAt)) return <Navigate replace to={`/projects/${project.id}/overview`} />;
     const stage = resumeStage(state.stages);
-    const here = STAGE_TAB[stage] ?? 'overview';
-    // שלבים שיש להם כרטיס משלהם בתוך הלשונית — פותחים ישר עליו ולא בראש העמוד
-    const scroll = SCROLL_STAGES.has(stage) ? `?at=${stage}` : '';
-    return <Navigate replace to={`/projects/${project.id}/${here}${scroll}`} />;
+    return <Navigate replace to={`/projects/${project.id}/${STAGE_TAB[stage] ?? 'overview'}`} />;
+  }
+  // קישורים ישנים ל"הפקה" (התראות, טייס, דשבורד): לשלב ההפקה שביקשו (?at=) או לזה שהפרויקט עומד בו
+  if (tab === 'production') {
+    const want = at && STAGE_TAB[at as StageKey] ? at : resumeStage(state.stages);
+    const to = isProdStage(want) || want === 'images' || want === 'references' ? want : 'animation';
+    return <Navigate replace to={`/projects/${project.id}/${to}`} />;
   }
 
   const setPipeline = async (action: 'pause' | 'resume' | 'stop') => {
@@ -277,13 +282,14 @@ export function ProjectPage({ health }: { health: Health | null }) {
       <div className="proj-layout">
         <StageRail id={project.id} state={state} tab={tab} stageTab={STAGE_TAB} extra={EXTRA_TABS} />
         <div className="proj-content">
+      {STAGE_TAB[tab as StageKey] && <StageNav id={project.id} state={state} stage={tab as StageKey} />}
       <div className="tab-body">
         {tab === 'overview' && <OverviewTab {...props} />}
         {tab === 'brief' && <BriefTab {...props} />}
         {tab === 'script' && <ScriptTab {...props} />}
         {tab === 'voiceover' && <VoiceoverTab {...props} />}
-        {tab === 'storyboard' && <StoryboardTab {...props} />}
-        {tab === 'production' && <ProductionTab {...props} />}
+        {SB_STAGES.has(tab) && <StoryboardTab {...props} />}
+        {isProdStage(tab) && <ProductionTab {...props} only={tab} />}
         {tab === 'review' && <ReviewTab {...props} />}
         {tab === 'autopilot' && <AutopilotTab {...props} />}
         {tab === 'time' && <TimeTab {...props} />}

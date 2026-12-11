@@ -161,7 +161,7 @@ export function ShotFrameControls({ p, shotId }: { p: Production; shotId: string
   );
 }
 
-export function ProductionTab({ detail, reload }: TabProps) {
+export function ProductionTab({ detail, reload, only }: TabProps & { only?: 'animation' | 'audio' | 'editing' | 'delivery' }) {
   const { project } = detail;
   const p = useProduction(detail, reload);
   const { data, error, loading, reload: reloadProd } = p.prod;
@@ -178,7 +178,7 @@ export function ProductionTab({ detail, reload }: TabProps) {
       <section className="card prod-head">
         <div className="row between wrap gap-s">
           <div>
-            <h2>הפקה אוטומטית</h2>
+            {!only && <h2>הפקה אוטומטית</h2>}
             <p className="small muted">
               כל שלב רץ לבד ומחכה לאישור שלך. {o.autoAdvance ? 'אישור שלב מפעיל מיד את השלב הבא — העלות מוצגת על כפתור האישור.' : 'המשך אוטומטי כבוי — כל שלב מופעל בלחיצה.'}{' '}
               פורמט: {o.aspect.image} · סרטון סופי {o.aspect.out.w}×{o.aspect.out.h}
@@ -212,7 +212,7 @@ export function ProductionTab({ detail, reload }: TabProps) {
       </section>
 
       {/* שלב 05 (יצירת תמונות) עבר לסטורי בורד: כל תמונה ופעולותיה מתחת לשוט שלה */}
-      <section className={`card prod-stage ${imagesView?.gate?.approvedAt ? 'prod-done' : ''}`}>
+      {!only && <section className={`card prod-stage ${imagesView?.gate?.approvedAt ? 'prod-done' : ''}`}>
         <div className="row between wrap gap-s">
           <div>
             <h2>
@@ -224,9 +224,9 @@ export function ProductionTab({ detail, reload }: TabProps) {
             <Icon n="image" /> לתמונות בסטורי בורד
           </Link>
         </div>
-      </section>
+      </section>}
 
-      {(['animation', 'audio', 'editing', 'delivery'] as Stage[]).map((st) => (
+      {(only ? [only] : (['animation', 'audio', 'editing', 'delivery'] as Stage[])).map((st) => (
         <StageCard key={st} {...stageCardProps(st, o, p, detail)} />
       ))}
     </div>

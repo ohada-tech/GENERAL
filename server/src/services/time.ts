@@ -200,6 +200,7 @@ export function timeSummary(ctx: Ctx, projectId: string): TimeSummary {
   // עבודה בסשנים של Claude (צ'אט) — מסונכרן מהמחשב של אוהד
   const session = sessionActivity(ctx, projectId);
   const sessionPts = session ? intervalPoints(session.intervals) : [];
+  const humanPts = session ? intervalPoints(session.human) : [];
   // טיימר וידני כרצפים, כדי שהסה"כ לא יספור פעמיים זמן שחופף לפעולות במערכת או לסשן
   const trackedPts = intervalPoints(
     entries.map((e) => {
@@ -212,7 +213,9 @@ export function timeSummary(ctx: Ctx, projectId: string): TimeSummary {
     byStage,
     estimatedActiveSec: estimateActiveSeconds(actionTimes),
     sessionActiveSec: session ? estimateActiveSeconds(sessionPts) : null,
+    sessionHumanSec: session ? estimateActiveSeconds(humanPts) : null,
     sessionSyncedAt: session?.at ?? null,
+    yourActiveSec: estimateActiveSeconds([...actionTimes, ...humanPts, ...trackedPts]),
     totalActiveSec: estimateActiveSeconds([...actionTimes, ...sessionPts, ...trackedPts]),
     running: entries.find((e) => !e.endedAt) ?? null,
     entryCount: entries.length,
