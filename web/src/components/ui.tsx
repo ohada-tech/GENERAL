@@ -207,3 +207,30 @@ export function rowLink(go: (to: string) => void, to: string | null | undefined)
     },
   };
 }
+
+/**
+ * "⋯" — פעולות משניות ונדירות (בטל אישור, פרומפט, וריאציות...) בתפריט קטן, כדי שבכרטיס יישארו רק הסטטוס והפעולה הראשית.
+ * נסגר בלחיצה מחוץ לתפריט.
+ */
+export function MoreMenu({ children, label = 'עוד פעולות' }: { children: ReactNode; label?: string }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: MouseEvent) => {
+      const d = ref.current;
+      if (d?.open && !d.contains(e.target as Node)) d.open = false;
+    };
+    document.addEventListener('click', close);
+    return () => document.removeEventListener('click', close);
+  }, []);
+  return (
+    <details className="more-menu" ref={ref}>
+      <summary className="btn btn-sm" title={label} aria-label={label}>
+        ⋯
+      </summary>
+      {/* לא נסגר בלחיצה על פריט: פעולה בתשלום (וריאציות) צריכה לחיצה שנייה לאישור. נסגר בלחיצה מחוץ לתפריט */}
+      <div className="more-pop">
+        {children}
+      </div>
+    </details>
+  );
+}

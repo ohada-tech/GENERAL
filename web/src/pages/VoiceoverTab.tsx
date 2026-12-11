@@ -2,7 +2,7 @@ import type { Media } from '@apos/shared';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/Icon';
-import { ConfirmButton, ErrorBox, Field, InlineError, Loading, Tag } from '../components/ui';
+import { ConfirmButton, ErrorBox, Field, InlineError, Loading, MoreMenu, Tag } from '../components/ui';
 import { api, useAction, useApi } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
 import type { TabProps } from './ProjectPage';
@@ -220,11 +220,11 @@ export function VoiceoverTab({ detail, reload }: TabProps) {
                     </a>
                   )}
                   {t.status === 'approved' && (
-                    <span className="act-bar-end">
-                      <button className="btn-link small" disabled={act.busy} onClick={() => run(() => api.post(`/api/media/${t.id}/unapprove`))}>
+                    <MoreMenu>
+                      <button className="btn danger" disabled={act.busy} onClick={() => run(() => api.post(`/api/media/${t.id}/unapprove`))}>
                         בטל אישור
                       </button>
-                    </span>
+                    </MoreMenu>
                   )}
                 </div>
               </div>

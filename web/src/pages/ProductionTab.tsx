@@ -1,7 +1,7 @@
 import { hfCostLabel, mediaEngine, type CostEstimate, type Media, type MediaKind, type Shot } from '@apos/shared';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ConfirmButton, Empty, ErrorBox, InlineError, Loading, Modal, Tag } from '../components/ui';
+import { ConfirmButton, Empty, ErrorBox, InlineError, Loading, Modal, MoreMenu, Tag } from '../components/ui';
 import { api, thumbUrl, useAction, useApi } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
 import type { TabProps } from './ProjectPage';
@@ -557,7 +557,7 @@ function MediaControls({
       </div>
       {m.note && <div className="small media-note">{m.note}</div>}
       {showPrompt && <pre className="prompt-box" dir="ltr">{m.prompt}</pre>}
-      {/* שורת פעולות אחת: סטטוס, ואחריו כל מה שאפשר לעשות עם התוצר — צמוד, באותו גובה, בלי פיזור */}
+      {/* שורת פעולות אחת: סטטוס ← הפעולה הראשית ← "⋯" עם כל השאר. צמוד, באותו גובה, בלי פיזור */}
       <div className="act-bar">
         {lead}
         {!locked && m.status === 'ready' && (
@@ -566,29 +566,16 @@ function MediaControls({
           </button>
         )}
         {!locked && m.status !== 'generating' && m.status !== 'rejected' && (
-          <>
-            <button
-              className="btn btn-sm"
-              disabled={busy}
-              onClick={() => {
-                if (!redo && hfItem && qaNote && !feedback) setFeedback(qaNote);
-                setRedo(!redo);
-              }}
-            >
-              ↻ {hfItem ? 'תקן' : m.provider === 'manual' ? 'גרסה חדשה' : 'צור מחדש'}
-            </button>
-            {hfItem && (
-              <ConfirmButton className="btn btn-sm" disabled={busy} onConfirm={() => onItem(`/api/media/${m.id}/variants`, { count: 3 })} confirmLabel="לחץ שוב · 3 טייקים">
-                ✦ 3 וריאציות
-              </ConfirmButton>
-            )}
-            {hfItem && m.version > 1 && (
-              <button className="btn btn-sm" onClick={() => setComparing(true)}>
-                ⇆ השווה
-              </button>
-            )}
-            {onUpload && <UploadButton kind={m.kind} onFile={onUpload} />}
-          </>
+          <button
+            className="btn btn-sm"
+            disabled={busy}
+            onClick={() => {
+              if (!redo && hfItem && qaNote && !feedback) setFeedback(qaNote);
+              setRedo(!redo);
+            }}
+          >
+            ↻ {hfItem ? 'תקן' : m.provider === 'manual' ? 'גרסה חדשה' : 'צור מחדש'}
+          </button>
         )}
         {!locked && m.status === 'rejected' && onUpload && <UploadButton kind={m.kind} onFile={onUpload} />}
         {m.kind === 'final' && hasFile && (
@@ -596,18 +583,34 @@ function MediaControls({
             <Icon n="download" /> הורד
           </a>
         )}
-        <span className="act-bar-end">
-          {m.prompt && (
-            <button className="btn-link small" onClick={() => setShowPrompt(!showPrompt)}>
-              {showPrompt ? 'הסתר' : m.kind === 'voiceover' ? 'טקסט' : 'פרומפט'}
-            </button>
-          )}
-          {!locked && m.status === 'approved' && (
-            <button className="btn-link small act-undo" disabled={busy} onClick={() => onItem(`/api/media/${m.id}/unapprove`)} title="מחזיר את התוצר לממתין לאישור">
-              בטל אישור
-            </button>
-          )}
-        </span>
+        {(() => {
+          const live = !locked && m.status !== 'generating' && m.status !== 'rejected';
+          const items = [
+            live && hfItem && (
+              <ConfirmButton key="var" className="btn" disabled={busy} onConfirm={() => onItem(`/api/media/${m.id}/variants`, { count: 3 })} confirmLabel="לחץ שוב · 3 טייקים">
+                ✦ 3 וריאציות
+              </ConfirmButton>
+            ),
+            live && hfItem && m.version > 1 && (
+              <button key="cmp" className="btn" onClick={() => setComparing(true)}>
+                ⇆ השווה טייקים
+              </button>
+            ),
+            live && onUpload && <UploadButton key="up" kind={m.kind} onFile={onUpload} />,
+            m.prompt && (
+              <button key="pr" className="btn" onClick={() => setShowPrompt(!showPrompt)}>
+                {showPrompt ? 'הסתר ' : 'הצג '}
+                {m.kind === 'voiceover' ? 'טקסט' : 'פרומפט'}
+              </button>
+            ),
+            !locked && m.status === 'approved' && (
+              <button key="un" className="btn danger" disabled={busy} onClick={() => onItem(`/api/media/${m.id}/unapprove`)} title="מחזיר את התוצר לממתין לאישור">
+                בטל אישור
+              </button>
+            ),
+          ].filter(Boolean);
+          return items.length ? <MoreMenu>{items}</MoreMenu> : null;
+        })()}
       </div>
       {redo && (
         <form

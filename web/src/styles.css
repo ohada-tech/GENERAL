@@ -292,6 +292,18 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .act-bar-end .btn-link { color: var(--muted); padding: 4px 6px; }
 .act-bar-end .btn-link:hover:not(:disabled) { color: var(--text); text-decoration: underline; }
 .media-note { color: var(--text-2); line-height: 1.5; }
+/* תפריט "⋯": פעולות משניות */
+.more-menu { position: relative; display: inline-block; }
+.more-menu > summary { list-style: none; min-width: 32px; padding-inline: 8px; font-size: 15px; line-height: 1; letter-spacing: 1px; }
+.more-menu > summary::-webkit-details-marker { display: none; }
+.more-menu[open] > summary { border-color: var(--border-strong); background: var(--surface-2); }
+.more-pop { position: absolute; z-index: 30; inset-inline-end: 0; top: calc(100% + 6px); min-width: 180px; display: flex; flex-direction: column; padding: 6px; gap: 2px; background: var(--raised); border: 1px solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow); }
+.more-pop > *, .more-pop .btn, .more-pop .btn-link { justify-content: flex-start; text-align: start; width: 100%; border: 0; background: transparent; color: var(--text); padding: 7px 10px; border-radius: 8px; font-size: 13px; min-height: 0; }
+.more-pop > *:hover, .more-pop .btn:hover:not(:disabled), .more-pop .btn-link:hover:not(:disabled) { background: var(--surface-2); text-decoration: none; }
+.more-pop .danger { color: var(--danger); }
+/* בכרטיס שוט (overflow: hidden) התפריט נפתח למעלה, כדי שלא ייחתך בתחתית הכרטיס */
+.shot-card .more-pop, .media-card .more-pop { top: auto; bottom: calc(100% + 6px); }
+.more-pop label.btn { cursor: pointer; }
 .btn-link { background: none; border: none; cursor: pointer; color: var(--link); font: inherit; padding: 2px 4px; }
 .btn-link:disabled { color: var(--faint); cursor: default; }
 .icon-btn { width: 36px; height: 36px; padding: 0; font-size: 16px; }
