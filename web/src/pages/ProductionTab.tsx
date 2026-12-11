@@ -122,7 +122,8 @@ export function ImagesStageBar({ p, detail }: { p: Production; detail: TabProps[
 }
 
 /** מתחת לתמונה של כל שוט בסטורי בורד: סטטוס התמונה וכל הפעולות עליה (אשר, תקן, וריאציות, השוואה, העלאה) */
-export function ShotFrameControls({ p, shotId }: { p: Production; shotId: string }) {
+/** shotApproved: השוט כבר מסומן "מאושר" בכותרת הכרטיס — אז תמונה מאושרת לא מציגה "מאושר" שני, רק סטטוס שונה (ממתין, נכשל...) */
+export function ShotFrameControls({ p, shotId, shotApproved }: { p: Production; shotId: string; shotApproved?: boolean }) {
   const o = p.prod.data;
   const view = o?.stages.find((s) => s.stage === 'images');
   const it = view?.items.find((i) => i.shotId === shotId);
@@ -153,7 +154,7 @@ export function ShotFrameControls({ p, shotId }: { p: Production; shotId: string
         busy={p.act.busy}
         onItem={(path, body) => void p.onItem(path, body)}
         onUpload={canUpload ? (f) => void p.upload('frame', shotId, f) : undefined}
-        lead={<Tag tone={tone}>{text}</Tag>}
+        lead={shotApproved && m.status === 'approved' ? undefined : <Tag tone={tone}>{text === 'מאושר ✓' ? 'תמונה מאושרת ✓' : text}</Tag>}
       />
     </div>
   );

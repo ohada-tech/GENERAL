@@ -400,24 +400,27 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                   )}
                 </div>
                 <div className="shot-meta">
-                  <div className="row between">
-                    <strong>
-                      #{s.number} · סצנה {s.sceneIndex + 1}
-                    </strong>
-                    <span className="small muted">{s.durationSec}ש׳</span>
+                  {/* כותרת השוט: מספר וסצנה, ומיד לידם סטטוס האישור של השוט — לא בשורה נפרדת מתחת לקריינות */}
+                  <div className="row between gap-s">
+                    <span className="row gap-s shot-head">
+                      <strong>
+                        #{s.number} · סצנה {s.sceneIndex + 1}
+                      </strong>
+                      <StatusBadge status={approvalTone(s.approval)} label={SHOT_APPROVAL_LABELS[s.approval]} />
+                    </span>
+                    <span className="small muted">
+                      {r.length > 0 && (
+                        <span title="רפרנסים מאושרים / סה״כ">
+                          <Icon n="image" /> {r.filter((x) => x.status === 'approved').length}/{r.length} ·{' '}
+                        </span>
+                      )}
+                      {s.durationSec}ש׳
+                    </span>
                   </div>
                   <div className="small">{[s.shotType, s.cameraAngle].filter(Boolean).join(' · ') || <span className="muted">ללא סוג שוט</span>}</div>
                   {s.action && <div className="small muted clamp-2">{s.action}</div>}
                   <div className={`shot-vo small${s.narration?.trim() ? '' : ' muted'}`} title={s.narration?.trim() ? `קריינות לשוט הזה:\n${s.narration.trim()}` : 'קריינות לשוט הזה'}>
                     <span aria-hidden>🎙</span> {s.narration?.trim() || 'ללא קריינות בשוט הזה'}
-                  </div>
-                  <div className="row between">
-                    <StatusBadge status={approvalTone(s.approval)} label={SHOT_APPROVAL_LABELS[s.approval]} />
-                    {r.length > 0 && (
-                      <span className="small muted" title="רפרנסים מאושרים / סה״כ">
-                        <Icon n="image" /> {r.filter((x) => x.status === 'approved').length}/{r.length}
-                      </span>
-                    )}
                   </div>
                   {!s.imagePrompt && <div className="small warn-text">חסר פרומפט תמונה</div>}
                 </div>
@@ -438,7 +441,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                     });
                   }}
                 />
-                {sb.status !== 'superseded' && <ShotFrameControls p={prod} shotId={s.id} />}
+                {sb.status !== 'superseded' && <ShotFrameControls p={prod} shotId={s.id} shotApproved={s.approval === 'approved'} />}
                 <ShotFixBox shot={s} fixing={fixing.has(s.id)} readOnly={readOnly} onChanged={refresh} />
                 {sb.status !== 'superseded' && (
                   <div className="row end shot-del">
