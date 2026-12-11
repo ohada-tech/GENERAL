@@ -636,3 +636,9 @@ body.pe-resizing-v, body.pe-resizing-v * { cursor: row-resize !important; user-s
 .pe-app.pe-vector .pe-mode-switch button.on { background: #cc5500; box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 1px 4px rgba(204,85,0,.5); }
 .pe-app.pe-vector .pe-btn.primary { background: linear-gradient(180deg, #e06a14, #b84c00); box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 1px 3px rgba(120,45,0,.5); }
 .pe-app.pe-vector .pe-btn.primary:hover:not(:disabled) { background: linear-gradient(180deg, #ee7a24, #cc5500); }
+
+/* באפליקציה המותקנת (window-controls-overlay) כפתורי החלון של Windows צפים מעל הפינה הימנית של סרגל התפריטים
+   והסתירו את מתג פוטו/וקטור. שומרים בדיוק את הרוחב שלהם; בדפדפן רגיל החישוב יוצא 8px כמו קודם (אוהד, 11.12.2026) */
+.pe-menubar {
+  padding-inline-end: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 8px);
+}
