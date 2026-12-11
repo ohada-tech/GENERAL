@@ -15,6 +15,7 @@ export interface Snap {
   channels: NonNullable<Doc['channels']>;
   /** נתיבים (פאנל Paths) — נתונים קטנים, שכפול עמוק */
   paths: NonNullable<Doc['paths']>;
+  swatches?: Doc['swatches'];
   guides: { v: number[]; h: number[] };
   selected: string[];
   time: number;
@@ -34,6 +35,7 @@ export class History {
       selection: doc.selection,
       channels: [...(doc.channels ?? [])],
       paths: clonePaths(doc.paths ?? []),
+      swatches: doc.swatches ? doc.swatches.map((x) => ({ ...x })) : undefined,
       guides: { v: [...doc.guides.v], h: [...doc.guides.h] },
       selected: [...selected],
       time: Date.now(),
@@ -57,6 +59,7 @@ export class History {
     doc.selection = s.selection;
     doc.channels = [...s.channels];
     doc.paths = clonePaths(s.paths ?? []);
+    doc.swatches = s.swatches ? s.swatches.map((x) => ({ ...x })) : undefined;
     doc.guides = { v: [...s.guides.v], h: [...s.guides.h] };
     return [...s.selected];
   }

@@ -195,6 +195,8 @@ export interface Doc {
   channels?: Channel[];
   /** פאנל Paths: Work Path ונתיבים שמורים, במרחב המסמך */
   paths?: SavedPath[];
+  /** צבעי מותג (מצב וקטור, פאנל Brand Colors) — נשמרים עם המסמך */
+  swatches?: Array<{ color: string; name?: string }>;
   fonts: Array<{ family: string; data: string }>;
   projectId: string | null;
   serverId: string | null;

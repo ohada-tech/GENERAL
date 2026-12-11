@@ -333,6 +333,10 @@ function generateBezier(pts: P2[], first: number, last: number, u: number[], t1:
   if (Math.abs(det) > 1e-12) { aL = (x0 * c11 - c01 * x1) / det; aR = (c00 * x1 - x0 * c01) / det; }
   const segLen = dist(p0, p3), eps = 1e-6 * segLen;
   if (aL < eps || aR < eps) { aL = aR = segLen / 3; }
+  // ידיות שההיטל שלהן על המיתר עובר זו את זו: העקומה יוצאת הרחק מעבר לקצה וחוזרת (לולאה), ו-maxError לא רואה את זה
+  // כי הוא בודק רק את הנקודות שמותאמות. כמו ב-paper.js — חוזרים לידיות של שליש מיתר
+  const line = sub2(p3, p0);
+  if (dot2(mul2(t1, aL), line) - dot2(mul2(t2, aR), line) > segLen * segLen) { aL = aR = segLen / 3; }
   return [p0, add2(p0, mul2(t1, aL)), add2(p3, mul2(t2, aR)), p3];
 }
 
@@ -506,10 +510,31 @@ export function traceMask(alpha: ArrayLike<number>, w: number, h: number, thresh
   return loops;
 }
 
+/** משיק בקצה של רצף נקודות: הכיוון לנקודה הראשונה שרחוקה לפחות R (רבע מאורך הרצף, עד 10px) */
+function spanTangent(span: P2[], fromEnd: boolean): P2 {
+  let len = 0;
+  for (let i = 1; i < span.length; i++) len += dist(span[i], span[i - 1]);
+  const R = Math.max(0.5, Math.min(10, len / 4));
+  const n = span.length, o = fromEnd ? span[n - 1] : span[0];
+  let i = fromEnd ? n - 2 : 1;
+  while (i > 0 && i < n - 1 && dist(span[i], o) < R) i += fromEnd ? -1 : 1;
+  const t = norm2(sub2(span[Math.max(0, Math.min(n - 1, i))], o));
+  return t.x || t.y ? t : norm2(sub2(fromEnd ? span[n - 2] : span[1], o));
+}
+
 /** לולאה סגורה → תת-נתיב בזייה: פינות חדות נשמרות, השאר מותאם בסבולת tol */
-export function fitClosedLoop(loop: P2[], tol: number): SubPath | null {
+export function fitClosedLoop(loop0: P2[], tol: number): SubPath | null {
+  if (loop0.length < 3) return null;
+  // traceMask מחזיר רק את פינות המדרגות: צלע ישרה ארוכה מגיעה כשתי נקודות, וההתאמה לא רואה בליטה ביניהן.
+  // מצפפים לנקודה כל 2 פיקסלים, כדי ש-maxError יבדוק לאורך כל הצלע
+  const loop: P2[] = [];
+  for (let i = 0; i < loop0.length; i++) {
+    const a = loop0[i], b = loop0[(i + 1) % loop0.length];
+    loop.push(a);
+    const L = dist(a, b), k = Math.floor(L / 2);
+    for (let j = 1; j < k; j++) loop.push({ x: a.x + ((b.x - a.x) * j) / k, y: a.y + ((b.y - a.y) * j) / k });
+  }
   const n = loop.length;
-  if (n < 3) return null;
   // אורך קשת מצטבר — לזיהוי פינות בחלון של כמה פיקסלים
   const cum = [0];
   for (let i = 1; i <= n; i++) cum.push(cum[i - 1] + dist(loop[i % n], loop[i - 1]));
@@ -555,6 +580,11 @@ export function fitClosedLoop(loop: P2[], tol: number): SubPath | null {
     if (smoothJoin) {
       t1 = norm2(sub2(at(s + 1), at(s - 1)));
       t2 = norm2(sub2(at(e - 1), at(e + 1)));
+    } else {
+      // משיק בקצה לפי חלון קצר ולא לפי השכנה: מדרגה של פיקסל אחד בסוף צלע ארוכה הפכה את המשיק לאופקי,
+      // והידית (שליש מהצלע) יצאה מהגליף וציירה קו (החור של "ם")
+      t1 = spanTangent(span, false);
+      t2 = spanTangent(span, true);
     }
     const an = beziersToAnchors(fitBeziers(span, tol, t1, t2));
     if (an.length < 2) continue;

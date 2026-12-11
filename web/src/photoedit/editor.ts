@@ -2,6 +2,7 @@
  * PHOTOEDIT — ליבת העורך. מחזיק את המסמכים הפתוחים (טאבים), התצוגה, הכלים, הפקודות, ההיסטוריה והשמירה.
  * הממשק (React) רק קורא מצב ומפעיל פקודות; כל הציור על הקנבס נעשה כאן, מחוץ ל-React, כדי שיהיה מהיר.
  */
+import { initialMode, VECTOR_TOOLS, type EditorMode } from './vector-mode';
 import { applyAdjust, applyFilter, adjustDef, type FilterDef, FILTERS } from './adjust';
 import { History } from './history';
 import { forgiveBorn, healed, isGone, isLost, onPixelLoss } from './gpu-loss';
@@ -26,7 +27,7 @@ import { runSelectCmd } from './select-cmds';
 import { runAiCmd } from './ai';
 import type { SelXf } from './tools-select';
 import { deleteAndFill } from './tools-remove';
-import { extraOpts, groupByKey, nextInGroup, OVERLAY_HOOKS, setGroupCurrent, groupCurrent, type ExtraOpts } from './tool-registry';
+import { extraOpts, groupByKey, nextInGroup, OVERLAY_HOOKS, setGroupCurrent, groupCurrent, TOOL_NAMES, type ExtraOpts } from './tool-registry';
 import { runToolCmd } from './tool-cmds';
 import { abRect, artboardOf, artboardSnapTargets, artboardsOf, fitDocToArtboards, fitRect, hasArtboards, isArtboard, makeArtboard, offsetTree, paintArtboardBackdrop, paintArtboardFrames } from './artboards';
 import { autoNest, exportDoc, nudgeArtboards } from './artboard-ops';
@@ -38,7 +39,7 @@ import { deformOutline, isDeformed, pointInPoly } from './deform';
 const snapOrigin = new WeakMap<object, { x: number; y: number }>();
 
 /* ---------- סביבת עבודה (Window > Workspace) ---------- */
-export const ALL_PANELS = ['Color', 'Swatches', 'Info', 'Properties', 'Adjustments', 'Character', 'Paragraph', 'Align', 'Transform', 'Layers', 'History', 'Paths'];
+export const ALL_PANELS = ['Color', 'Swatches', 'Info', 'Properties', 'Adjustments', 'Character', 'Paragraph', 'Align', 'Transform', 'Layers', 'History', 'Paths', 'Pathfinder', 'Brand Colors'];
 /** h = גובה בפיקסלים שהמשתמש קבע (משמש כמשקל); null = ברירת המחדל */
 export interface WsGroup { id: string; names: string[]; tab: string; h: number | null; collapsed: boolean }
 /** קבוצה צפה: חלון מעל הקנבס (x,y,w,h בפיקסלים של החלון) */
@@ -55,6 +56,19 @@ export function defaultWorkspace(): Workspace {
       { id: 'top', names: ['Color', 'Swatches', 'Info'], tab: 'Color', h: null, collapsed: false },
       { id: 'mid', names: ['Properties', 'Adjustments', 'Character', 'Paragraph', 'Align', 'Transform'], tab: 'Properties', h: null, collapsed: false },
       { id: 'bottom', names: ['Layers', 'History', 'Paths'], tab: 'Layers', h: null, collapsed: false },
+    ],
+  };
+}
+/** מצב וקטור: פאנלים של עיצוב לוגו — מאפיינים וטקסט, Pathfinder/יישור/צבעי מותג, שכבות ונתיבים */
+export function vectorWorkspace(): Workspace {
+  return {
+    width: 300,
+    side: 'right',
+    floats: [],
+    groups: [
+      { id: 'vtop', names: ['Brand Colors', 'Color', 'Swatches'], tab: 'Brand Colors', h: null, collapsed: false },
+      { id: 'vmid', names: ['Properties', 'Pathfinder', 'Align', 'Character', 'Paragraph', 'Transform'], tab: 'Pathfinder', h: null, collapsed: false },
+      { id: 'vbottom', names: ['Layers', 'Paths', 'History'], tab: 'Layers', h: null, collapsed: false },
     ],
   };
 }
@@ -235,6 +249,8 @@ export class Editor {
   /** כרטיס המסך נפל ותמונות משוחזרות: העורך נעול לרגע, כדי שפעולה לא תעתיק תמונה ריקה */
   healing = false;
   constructor() {
+    // נפתח במצב וקטור (נשמר מהפעם הקודמת): העט מצייר צורה
+    if (this.mode === 'vector') this.opts.pen.mode = 'shape';
     onPixelLoss(() => {
       this.healing = true;
       abortPointer(this);
@@ -1060,6 +1076,8 @@ export class Editor {
 
   setTool(id: ToolId) {
     if (this.tool === id && !this.springTool) return;
+    // מצב וקטור: כלי פיקסלים מוסתרים, וגם הקיצור שלהם לא בוחר אותם
+    if (this.mode === 'vector' && !VECTOR_TOOLS.has(id)) { this.toast(`${TOOL_NAMES[id]?.split(' · ')[0] ?? id} זמין במצב פוטו`); return; }
     if (this.live.textEdit && id !== 'text') this.commitTextEdit();
     this.activeTool().deactivate?.(this);
     this.tool = id;
@@ -1098,9 +1116,13 @@ export class Editor {
   }
 
   /** סביבת העבודה: רוחב הדוק, הקבוצות, הטאבים שבהן, הגובה והכיווץ — נשמרת בדפדפן */
+  /** פוטו / וקטור (vector-mode.ts): מחליף סרגל כלים, פאנלים וברירות מחדל — לא את המסמך */
+  mode: EditorMode = initialMode();
   ws: Workspace = loadWorkspace();
+  modeWorkspace(): Workspace { return this.mode === 'vector' ? vectorWorkspace() : defaultWorkspace(); }
+  parseWs(raw: unknown): Workspace | null { return parseWorkspace(raw); }
   saveWorkspace() { try { localStorage.setItem(WS_KEY, JSON.stringify(this.ws)); } catch { /* מצב פרטי */ } }
-  resetWorkspace() { this.ws = defaultWorkspace(); this.view.panels = true; this.saveWorkspace(); this.emit(); }
+  resetWorkspace() { this.ws = this.modeWorkspace(); this.view.panels = true; this.saveWorkspace(); this.emit(); }
   /** פתיחת פאנל (Window): מביא אותו לקדמת הקבוצה שלו, ואם נסגר — מחזיר אותו בקבוצה חדשה בתחתית */
   openPanel(name: string) {
     let g: WsGroup | undefined = this.findPanel(name);

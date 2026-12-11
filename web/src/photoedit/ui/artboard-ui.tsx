@@ -78,16 +78,17 @@ function ArtboardsExportDialog({ ed }: { ed: Editor }) {
   const d = ed.doc!;
   const all = artboardsOf(d);
   const [ids, setIds] = useState<string[]>(all.filter((a) => a.visible).map((a) => a.id));
-  const [format, setFormat] = useState<'png' | 'jpg' | 'webp' | 'svg'>('png');
+  const [format, setFormat] = useState<'png' | 'jpg' | 'webp' | 'svg'>(ed.mode === 'vector' ? 'svg' : 'png');
   const [quality, setQuality] = useState(92);
   const [scale, setScale] = useState(1);
   const [transparent, setTransparent] = useState(true);
   const [bg, setBg] = useState('#ffffff');
+  const [outlineText, setOutlineText] = useState(ed.mode === 'vector');
   const [pid, setPid] = useState<string>(d.projectId ?? '');
   const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([]);
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => { cloud.projects().then(setProjects, () => setProjects([])); }, []);
-  const opts: ExportOpts = { format, quality: quality / 100, scale, transparent, bg };
+  const opts: ExportOpts = { format, quality: quality / 100, scale, transparent, bg, outlineText };
   const ext = format === 'jpg' ? 'jpg' : format;
   const go = async (toProject: boolean) => {
     setBusy('מייצא…');
@@ -124,6 +125,7 @@ function ArtboardsExportDialog({ ed }: { ed: Editor }) {
           <button type="button" className="pe-small-btn" onClick={() => setScale(2)}>2x</button>
         </div>
       )}
+      {format === 'svg' && <Check label="טקסט לקווי מתאר (הלוגו ייראה זהה גם בלי הפונט)" checked={outlineText} onChange={setOutlineText} />}
       {format !== 'jpg' && <Check label="רקע שקוף (למשטח עם רקע Transparent)" checked={transparent} onChange={setTransparent} />}
       {(format === 'jpg' || !transparent) && <div className="pe-row"><span className="pe-lbl">צבע רקע</span><ColorField value={bg} onChange={setBg} /></div>}
       <label className="pe-field">פרויקט לשליחה

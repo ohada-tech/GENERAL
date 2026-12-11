@@ -206,23 +206,25 @@ function ExportDialog({ ed }: { ed: Editor }) {
   // עם משטחי עבודה: מייצאים את המשטח הפעיל (מסמך זמני בגודל המשטח)
   const abDoc = useMemo(() => (hasArtboards(ed.doc) ? exportDoc(ed) : null), [ed]);
   const d = abDoc ?? ed.doc!;
-  const [format, setFormat] = useState<'png' | 'jpg' | 'webp' | 'svg'>('png');
+  // מצב וקטור: ברירת המחדל היא SVG עם טקסט כקווי מתאר
+  const [format, setFormat] = useState<'png' | 'jpg' | 'webp' | 'svg'>(ed.mode === 'vector' ? 'svg' : 'png');
   const [quality, setQuality] = useState(92);
   const [scale, setScale] = useState(1);
   const [transparent, setTransparent] = useState(true);
   const [bg, setBg] = useState('#ffffff');
+  const [outlineText, setOutlineText] = useState(ed.mode === 'vector');
   const [name, setName] = useState(d.name);
   const [pid, setPid] = useState<string>(d.projectId ?? '');
   const [busy, setBusy] = useState(false);
   const [size, setSize] = useState<number | null>(null);
   const projects = useProjects();
-  const opts = { format, quality: quality / 100, scale, transparent, bg };
+  const opts = { format, quality: quality / 100, scale, transparent, bg, outlineText };
   useEffect(() => {
     let live = true;
     setSize(null);
     const t = window.setTimeout(() => { exportBlob(d, opts).then((b) => live && setSize(b.size), () => undefined); }, 250);
     return () => { live = false; window.clearTimeout(t); };
-  }, [format, quality, scale, transparent, bg]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [format, quality, scale, transparent, bg, outlineText]); // eslint-disable-line react-hooks/exhaustive-deps
   const go = async (toProject: boolean) => {
     setBusy(true);
     try { await ed.exportAs(opts, name, toProject ? pid : null); ed.closeDialog(); }
@@ -248,6 +250,7 @@ function ExportDialog({ ed }: { ed: Editor }) {
           <button type="button" className="pe-small-btn" onClick={() => setScale(2)}>2x</button>
         </div>
       )}
+      {format === 'svg' && <Check label="טקסט לקווי מתאר (הלוגו ייראה זהה גם בלי הפונט)" checked={outlineText} onChange={setOutlineText} />}
       {format !== 'jpg' && <Check label="רקע שקוף" checked={transparent} onChange={setTransparent} />}
       {(format === 'jpg' || !transparent) && <div className="pe-row"><span className="pe-lbl">צבע רקע</span><ColorField value={bg} onChange={setBg} /></div>}
       <label className="pe-field">פרויקט לשליחה

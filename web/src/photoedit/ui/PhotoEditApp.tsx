@@ -2,6 +2,8 @@
  * PHOTOEDIT — מסך העורך המלא בתוך AI Production AP (נתיב /photoedit).
  * ?project=<id> מקשר מסמכים חדשים לפרויקט ומציג את התמונות שלו; ?doc=<id> פותח מסמך שמור; ?image=<url> פותח תמונה כמסמך.
  */
+import { BrandColorsPanel, ModeSwitch, PathfinderPanel } from './vector-panels';
+import { VECTOR_BAR } from '../vector-mode';
 import { canPromptInstall, isInstalledApp, onInstallChange, promptInstall } from '../../lib/install';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -197,6 +199,7 @@ function menus(ed: Editor, projectId: string | null): Array<{ title: string; ite
       { label: 'כיוון: משמאל לימין', en: 'LTR', act: () => applyTextStyle(ed, { dir: 'ltr', align: 'left' }) },
       { label: 'העלאת פונט…', en: 'Upload Font', act: () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.ttf,.otf,.woff,.woff2'; i.onchange = () => { const f = i.files?.[0]; if (f) void ed.uploadFont(f); }; i.click(); } },
       { label: 'Rasterize Type Layer', en: '', cmd: 'layer.rasterize', disabled: a?.type !== 'text' },
+      { label: 'טקסט לקווי מתאר', en: 'Create Outlines', cmd: 'type.createOutlines', disabled: !ed.topSelected().some((l) => l.type === 'text') },
     ] },
     { title: 'Select', items: [
       { label: 'בחירת הכול', en: 'All', cmd: 'select.all', disabled: no },
@@ -258,7 +261,7 @@ function menus(ed: Editor, projectId: string | null): Array<{ title: string; ite
     ] },
     { title: 'Window', items: [
       // כמו בפוטושופ: ✓ = הפאנל פתוח; לחיצה על פאנל שכבר מוצג בקדמת הקבוצה סוגרת אותו
-      ...['Layers', 'Properties', 'Adjustments', 'History', 'Paths', 'Color', 'Swatches', 'Info', 'Character', 'Paragraph', 'Align', 'Transform'].map((p) => {
+      ...['Layers', 'Properties', 'Adjustments', 'History', 'Paths', 'Color', 'Swatches', 'Info', 'Character', 'Paragraph', 'Align', 'Transform', 'Pathfinder', 'Brand Colors'].map((p) => {
         const g = ed.findPanel(p);
         return { label: p, en: '', checked: !!g, act: () => (g && g.tab === p && !g.collapsed && ed.view.panels ? ed.closePanel(p) : ed.openPanel(p)) };
       }),
@@ -333,6 +336,7 @@ function MenuBar({ ed, projectId, projectName }: { ed: Editor; projectId: string
         </div>
       ))}
       <div className="pe-menubar-side">
+        <ModeSwitch ed={ed} />
         {projectName && <Link to={`/projects/${projectId}`} className="pe-proj-chip" title="חזרה לפרויקט">↩ {projectName}</Link>}
         {st && <span className={`pe-save-state ${st.saveError ? 'err' : ''}`}>{st.saving ? 'שומר…' : st.saveError ? 'השמירה נכשלה' : ed.isDirty(st) ? (st.doc.serverId ? 'שינויים לא שמורים' : 'לא נשמר עדיין · Ctrl+S') : 'נשמר בענן ✓'}</span>}
         {ed.cloudOk === false && <span className="pe-save-state err" title="אין חיבור לשרת המערכת — העבודה נשמרת רק בדפדפן">מצב מקומי</span>}
@@ -415,7 +419,7 @@ function Toolbar({ ed }: { ed: Editor }) {
   const cur = ed.springTool ?? ed.tool;
   return (
     <div className="pe-toolbar" onMouseLeave={() => setFly(null)}>
-      {TOOL_BAR.map((t) => {
+      {TOOL_BAR.filter((t) => ed.mode !== 'vector' || VECTOR_BAR.has(t.id)).map((t) => {
         const on = t.members ? t.members.includes(cur) : cur === t.id;
         const shown = t.members ? groupCurrent(t.id) : t.id;
         const key = ed.shortcuts.label(`tool.${shown}`) || ed.shortcuts.label(`tool.${t.id}`);
@@ -444,11 +448,11 @@ function Toolbar({ ed }: { ed: Editor }) {
         <button type="button" className="pe-swapc" title="החלפה (X)" onClick={() => ed.run('colors.swap')}><Ico n="swap" size={11} /></button>
         <button type="button" className="pe-defc" title="ברירת מחדל (D)" onClick={() => ed.run('colors.default')} />
       </div>
-      <button type="button" className={`pe-qmask-btn ${ed.st?.qmask ? 'on' : ''}`} disabled={!ed.doc} aria-pressed={!!ed.st?.qmask}
+      {ed.mode !== 'vector' && <button type="button" className={`pe-qmask-btn ${ed.st?.qmask ? 'on' : ''}`} disabled={!ed.doc} aria-pressed={!!ed.st?.qmask}
         title={`Quick Mask · מסכה מהירה (${ed.shortcuts.label('select.quickMask')})${ed.st?.qmask ? ' — פעיל: מברשת שחורה מסירה מהבחירה, לבנה מוסיפה' : ''}`}
         onClick={() => ed.run('select.quickMask')}>
         <Ico n="qmask" size={16} />
-      </button>
+      </button>}
     </div>
   );
 }
@@ -855,6 +859,8 @@ function PanelBody({ ed, name }: { ed: Editor; name: string }) {
     case 'Layers': return <LayersPanel ed={ed} />;
     case 'History': return <HistoryPanel ed={ed} />;
     case 'Paths': return <PathsPanel ed={ed} />;
+    case 'Pathfinder': return <PathfinderPanel ed={ed} />;
+    case 'Brand Colors': return <BrandColorsPanel ed={ed} />;
     default: return null;
   }
 }
@@ -1193,7 +1199,7 @@ export default function PhotoEditApp() {
   }, [projectId]);
 
   return (
-    <div className="pe-app" dir="ltr" inert={ed.healing}>
+    <div className={`pe-app${ed.mode === 'vector' ? ' pe-vector' : ''}`} dir="ltr" inert={ed.healing}>
       <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" precedence="default" />
       <MenuBar ed={ed} projectId={projectId} projectName={projectName} />
       <OptionsBar ed={ed} />

@@ -17,6 +17,7 @@
     "ag-psd": "^34.2.3",
     "onnxruntime-web": "^1.21.0",
     "ort-next": "npm:onnxruntime-web@^1.31.1",
+    "paper": "^0.12.20",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "react-router-dom": "^7.18.4",

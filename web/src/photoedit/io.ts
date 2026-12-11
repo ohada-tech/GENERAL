@@ -12,6 +12,7 @@ import { isStyled, sanitizeFx } from './model';
 import { sanitizeRuns, splitRuns, styleAt } from './runs';
 import { thumbSource } from './artboards';
 import { sanitizeSubs, toSvgD } from './paths';
+import { textOutlines } from './outlines';
 
 export const FORMAT = 'photoedit';
 export const VERSION = 1;
@@ -196,6 +197,7 @@ export async function serialize(doc: Doc, enc: Enc = encodeCanvas) {
     layers: await Promise.all(doc.layers.map((l) => serLayer(l, enc))),
     channels: await Promise.all((doc.channels ?? []).map(async (c) => ({ id: c.id, name: c.name, png: await enc(c.canvas) }))),
     paths: (doc.paths ?? []).map((p) => ({ id: p.id, name: p.name, subs: p.subs, ...(p.work ? { work: true } : {}) })),
+    ...(doc.swatches?.length ? { swatches: doc.swatches } : {}),
   };
 }
 
@@ -242,6 +244,8 @@ export async function deserialize(j: any): Promise<Doc> {
     channels: await Promise.all((Array.isArray(j.channels) ? j.channels : []).filter((c: any) => c && typeof c.png === 'string').map(async (c: any) => ({ id: c.id || uid(), name: c.name || 'Alpha', canvas: await decodeCanvas(c.png) }))),
     // פאנל Paths (נוסף אחר כך) — קובץ בלי השדה נפתח בלי נתיבים
     paths: (Array.isArray(j.paths) ? j.paths : []).filter((p: any) => p && typeof p === 'object').map((p: any) => ({ id: typeof p.id === 'string' ? p.id : uid(), name: typeof p.name === 'string' ? p.name : 'Path', subs: sanitizeSubs(p.subs), ...(p.work ? { work: true } : {}) })),
+    // צבעי מותג (מצב וקטור) — רק hex תקין
+    swatches: (Array.isArray(j.swatches) ? j.swatches : []).filter((s: any) => s && typeof s.color === 'string' && /^#[0-9a-f]{6}$/i.test(s.color)).map((s: any) => (typeof s.name === 'string' && s.name ? { color: s.color, name: s.name.slice(0, 60) } : { color: s.color })),
   };
 }
 
@@ -257,7 +261,7 @@ export async function registerFont(family: string, dataUrl: string) {
 
 /* ---------- ייצוא ---------- */
 
-export interface ExportOpts { format: 'png' | 'jpg' | 'webp' | 'svg'; quality: number; scale: number; transparent: boolean; bg: string }
+export interface ExportOpts { format: 'png' | 'jpg' | 'webp' | 'svg'; quality: number; scale: number; transparent: boolean; bg: string; /** SVG: טקסט נכתב כקווי מתאר (נראה זהה בכל מחשב, גם בלי הפונט) */ outlineText?: boolean }
 
 export function exportCanvas(doc: Doc, o: Pick<ExportOpts, 'scale' | 'transparent' | 'bg' | 'format'>): HTMLCanvasElement {
   const comp = renderDoc(doc, { scale: o.scale });
@@ -288,7 +292,7 @@ async function exportOnce(doc: Doc, o: ExportOpts): Promise<Blob> {
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** SVG: טקסט וצורות נשארים וקטוריים; פיקסלים, אפקטים, מסכות ושכבות התאמה נכנסים כתמונה */
-export async function exportSvg(doc: Doc, o: Pick<ExportOpts, 'transparent' | 'bg'>): Promise<string> {
+export async function exportSvg(doc: Doc, o: Pick<ExportOpts, 'transparent' | 'bg' | 'outlineText'>): Promise<string> {
   const parts: string[] = [];
   if (!o.transparent) parts.push(`<rect width="${doc.width}" height="${doc.height}" fill="${o.bg || '#fff'}"/>`);
   // שכבה מעוותת (Distort/Warp) אין לה מקבילה וקטורית ב-SVG — היא מרונדרת לתמונה
@@ -307,7 +311,7 @@ export async function exportSvg(doc: Doc, o: Pick<ExportOpts, 'transparent' | 'b
           parts.push(`${vclipDefs(l)}<g${op}${blend}${vclipAttr(l)}>`);
           await emit(l.children);
           parts.push('</g>');
-        } else if (simple(l)) parts.push(l.vmask?.enabled ? `${vclipDefs(l)}<g${vclipAttr(l)}>${await svgLayer(l as XfLayer, op + blend)}</g>` : await svgLayer(l as XfLayer, op + blend));
+        } else if (simple(l)) parts.push(l.vmask?.enabled ? `${vclipDefs(l)}<g${vclipAttr(l)}>${await svgLayer(l as XfLayer, op + blend, o.outlineText)}</g>` : await svgLayer(l as XfLayer, op + blend, o.outlineText));
         else parts.push(`<image width="${doc.width}" height="${doc.height}"${op}${blend} href="${await encodeCanvas(renderSingle(l, doc))}"/>`);
       }
     };
@@ -316,7 +320,12 @@ export async function exportSvg(doc: Doc, o: Pick<ExportOpts, 'transparent' | 'b
   return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${doc.width}" height="${doc.height}" viewBox="0 0 ${doc.width} ${doc.height}">\n${parts.join('\n')}\n</svg>\n`;
 }
 
-async function svgLayer(l: XfLayer, attrs: string): Promise<string> {
+async function svgLayer(l: XfLayer, attrs: string, outlineText = false): Promise<string> {
+  if (l.type === 'text' && outlineText) {
+    // קווי מתאר במרחב המסמך — בלי transform; צבע לכל חלק (עיצוב חלקי)
+    const parts = textOutlines(l);
+    return `<g${attrs}>${parts.map((p) => `<path d="${toSvgD(p.subs)}" fill="${p.color}"/>`).join('')}</g>`;
+  }
   const m = layerMatrix(l);
   const tf = `transform="matrix(${m.a} ${m.b} ${m.c} ${m.d} ${m.e} ${m.f})"`;
   if (l.type === 'raster') return `<image ${tf}${attrs} width="${l.canvas.width}" height="${l.canvas.height}" href="${await encodeCanvas(l.canvas)}"/>`;
