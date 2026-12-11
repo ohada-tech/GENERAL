@@ -179,3 +179,42 @@ export function StageRail({
     </nav>
   );
 }
+
+/** בראש עמוד של שלב: איפה אני, מה המצב, ומעבר לשלב הקודם / הבא — כל שלב עמוד נפרד */
+export function StageNav({ id, state, stage }: { id: string; state: ProjectState; stage: StageKey }) {
+  const i = state.stages.findIndex((s) => s.key === stage);
+  if (i < 0) return null;
+  const cur = state.stages[i];
+  const def = STAGE_BY_KEY[stage];
+  const prev = state.stages[i - 1];
+  const next = state.stages[i + 1];
+  const now = resumeStage(state.stages);
+  const step = (s: (typeof state.stages)[number] | undefined, dir: 'prev' | 'next') =>
+    s ? (
+      <Link to={`/projects/${id}/${s.key}`} className={`stage-nav-step rs-${s.status}`} title={`${STAGE_BY_KEY[s.key].label} — ${STATUS_LABELS[s.status].he}`}>
+        {dir === 'prev' ? '→ ' : ''}
+        <span className="muted">{STAGE_BY_KEY[s.key].number}</span> {STAGE_BY_KEY[s.key].label}
+        {dir === 'next' ? ' ←' : ''}
+      </Link>
+    ) : (
+      <span />
+    );
+  return (
+    <div className="stage-nav" dir="rtl">
+      {step(prev, 'prev')}
+      <div className="stage-nav-here">
+        <strong>
+          <span className="muted">{def.number}</span> {def.label}
+        </strong>
+        <span className={`stage-nav-status rs-${cur.status}`}>{STATUS_LABELS[cur.status].he}</span>
+        {cur.detail && <span className="small muted">{cur.detail}</span>}
+        {now !== stage && (
+          <Link className="small" to={`/projects/${id}/${now}`}>
+            הפרויקט עומד ב{STAGE_BY_KEY[now].label}
+          </Link>
+        )}
+      </div>
+      {step(next, 'next')}
+    </div>
+  );
+}

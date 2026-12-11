@@ -1,7 +1,7 @@
 import { hfCostLabel, mediaEngine, type CostEstimate, type Media, type MediaKind, type Shot } from '@apos/shared';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ConfirmButton, Empty, ErrorBox, InlineError, Loading, Modal, Tag } from '../components/ui';
+import { ConfirmButton, Empty, ErrorBox, InlineError, Loading, Modal, MoreMenu, Tag } from '../components/ui';
 import { api, thumbUrl, useAction, useApi } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
 import type { TabProps } from './ProjectPage';
@@ -141,12 +141,9 @@ export function ShotFrameControls({ p, shotId }: { p: Production; shotId: string
   const [tone, text] = STATUS[m.status];
   return (
     <div className={`shot-frame st-${m.status}`}>
-      <div className="row between gap-s">
-        <strong className="small">
-          תמונה <span className="muted">v{m.version}</span>
-        </strong>
-        <Tag tone={tone}>{text}</Tag>
-      </div>
+      <strong className="small">
+        תמונה <span className="muted">v{m.version}</span>
+      </strong>
       {m.status === 'failed' && <div className="small error-text">{m.error}</div>}
       <QaBadge qa={(m.params as { qa?: { verdict: 'pass' | 'fail'; note: string } } | undefined)?.qa} />
       <MediaControls
@@ -156,12 +153,13 @@ export function ShotFrameControls({ p, shotId }: { p: Production; shotId: string
         busy={p.act.busy}
         onItem={(path, body) => void p.onItem(path, body)}
         onUpload={canUpload ? (f) => void p.upload('frame', shotId, f) : undefined}
+        lead={<Tag tone={tone}>{text}</Tag>}
       />
     </div>
   );
 }
 
-export function ProductionTab({ detail, reload }: TabProps) {
+export function ProductionTab({ detail, reload, only }: TabProps & { only?: 'animation' | 'audio' | 'editing' | 'delivery' }) {
   const { project } = detail;
   const p = useProduction(detail, reload);
   const { data, error, loading, reload: reloadProd } = p.prod;
@@ -178,7 +176,7 @@ export function ProductionTab({ detail, reload }: TabProps) {
       <section className="card prod-head">
         <div className="row between wrap gap-s">
           <div>
-            <h2>הפקה אוטומטית</h2>
+            {!only && <h2>הפקה אוטומטית</h2>}
             <p className="small muted">
               כל שלב רץ לבד ומחכה לאישור שלך. {o.autoAdvance ? 'אישור שלב מפעיל מיד את השלב הבא — העלות מוצגת על כפתור האישור.' : 'המשך אוטומטי כבוי — כל שלב מופעל בלחיצה.'}{' '}
               פורמט: {o.aspect.image} · סרטון סופי {o.aspect.out.w}×{o.aspect.out.h}
@@ -212,7 +210,7 @@ export function ProductionTab({ detail, reload }: TabProps) {
       </section>
 
       {/* שלב 05 (יצירת תמונות) עבר לסטורי בורד: כל תמונה ופעולותיה מתחת לשוט שלה */}
-      <section className={`card prod-stage ${imagesView?.gate?.approvedAt ? 'prod-done' : ''}`}>
+      {!only && <section className={`card prod-stage ${imagesView?.gate?.approvedAt ? 'prod-done' : ''}`}>
         <div className="row between wrap gap-s">
           <div>
             <h2>
@@ -224,9 +222,9 @@ export function ProductionTab({ detail, reload }: TabProps) {
             <Icon n="image" /> לתמונות בסטורי בורד
           </Link>
         </div>
-      </section>
+      </section>}
 
-      {(['animation', 'audio', 'editing', 'delivery'] as Stage[]).map((st) => (
+      {(only ? [only] : (['animation', 'audio', 'editing', 'delivery'] as Stage[])).map((st) => (
         <StageCard key={st} {...stageCardProps(st, o, p, detail)} />
       ))}
     </div>
@@ -528,6 +526,7 @@ function MediaControls({
   busy,
   onItem,
   onUpload,
+  lead,
 }: {
   m: Media;
   aspect: string;
@@ -535,6 +534,8 @@ function MediaControls({
   busy: boolean;
   onItem: (p: string, b?: unknown) => void;
   onUpload?: (f: File) => void;
+  /** בראש שורת הפעולות: הסטטוס, כדי שהמצב והפעולות עליו יהיו במקום אחד */
+  lead?: ReactNode;
 }) {
   const [redo, setRedo] = useState(false);
   const [feedback, setFeedback] = useState('');
@@ -554,54 +555,63 @@ function MediaControls({
         {m.costCredits != null ? ` · ${m.costCredits} קרדיטים (~$${(m.costCredits * 0.005).toFixed(2)})` : ''}
         {m.provider === 'higgsfield' ? (m.params.hfCredits ? ` · ${String(m.params.hfCredits)} קרדיטים ב-Higgsfield` : ' · ללא עלות') : ''}
       </div>
-      {m.note && <div className="small">הערה: {m.note}</div>}
-      {m.prompt && (
-        <button className="btn-link small" onClick={() => setShowPrompt(!showPrompt)}>
-          {showPrompt ? 'הסתר פרומפט' : m.kind === 'voiceover' ? 'הצג טקסט' : 'הצג פרומפט'}
-        </button>
-      )}
+      {m.note && <div className="small media-note">{m.note}</div>}
       {showPrompt && <pre className="prompt-box" dir="ltr">{m.prompt}</pre>}
-      {m.kind === 'final' && hasFile && (
-        <a className="btn btn-sm" href={`${fileUrl(m)}?download=1`}>
-          <Icon n="download" /> הורד
-        </a>
-      )}
-      {!locked && m.status !== 'generating' && m.status !== 'rejected' && (
-        <div className="row gap-s wrap">
-          {m.status === 'ready' && (
-            <button className="btn btn-sm" disabled={busy} onClick={() => onItem(`/api/media/${m.id}/approve`)}>
-              ✓ אשר
-            </button>
-          )}
-          {m.status === 'approved' && (
-            <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => onItem(`/api/media/${m.id}/unapprove`)}>
-              בטל אישור
-            </button>
-          )}
+      {/* שורת פעולות אחת: סטטוס ← הפעולה הראשית ← "⋯" עם כל השאר. צמוד, באותו גובה, בלי פיזור */}
+      <div className="act-bar">
+        {lead}
+        {!locked && m.status === 'ready' && (
+          <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => onItem(`/api/media/${m.id}/approve`)}>
+            ✓ אשר
+          </button>
+        )}
+        {!locked && m.status !== 'generating' && m.status !== 'rejected' && (
           <button
-            className="btn btn-sm btn-ghost"
+            className="btn btn-sm"
             disabled={busy}
             onClick={() => {
               if (!redo && hfItem && qaNote && !feedback) setFeedback(qaNote);
               setRedo(!redo);
             }}
           >
-            ↻ {hfItem ? 'תקן' : m.provider === 'manual' ? 'בקש גרסה חדשה' : 'צור מחדש'}
+            ↻ תקן
           </button>
-          {hfItem && (
-            <ConfirmButton className="btn btn-sm btn-ghost" disabled={busy} onConfirm={() => onItem(`/api/media/${m.id}/variants`, { count: 3 })} confirmLabel="לחץ שוב · 3 טייקים">
-              ✦ 3 וריאציות
-            </ConfirmButton>
-          )}
-          {hfItem && m.version > 1 && (
-            <button className="btn btn-sm btn-ghost" onClick={() => setComparing(true)}>
-              ⇆ השווה טייקים
-            </button>
-          )}
-          {onUpload && <UploadButton kind={m.kind} onFile={onUpload} />}
-        </div>
-      )}
-      {!locked && m.status === 'rejected' && onUpload && <UploadButton kind={m.kind} onFile={onUpload} />}
+        )}
+        {!locked && m.status === 'rejected' && onUpload && <UploadButton kind={m.kind} onFile={onUpload} />}
+        {m.kind === 'final' && hasFile && (
+          <a className="btn btn-sm" href={`${fileUrl(m)}?download=1`}>
+            <Icon n="download" /> הורד
+          </a>
+        )}
+        {(() => {
+          const live = !locked && m.status !== 'generating' && m.status !== 'rejected';
+          const items = [
+            live && hfItem && (
+              <ConfirmButton key="var" className="btn" disabled={busy} onConfirm={() => onItem(`/api/media/${m.id}/variants`, { count: 3 })} confirmLabel="לחץ שוב · 3 טייקים">
+                ✦ 3 וריאציות
+              </ConfirmButton>
+            ),
+            live && hfItem && m.version > 1 && (
+              <button key="cmp" className="btn" onClick={() => setComparing(true)}>
+                ⇆ השווה טייקים
+              </button>
+            ),
+            live && onUpload && <UploadButton key="up" kind={m.kind} onFile={onUpload} />,
+            m.prompt && (
+              <button key="pr" className="btn" onClick={() => setShowPrompt(!showPrompt)}>
+                {showPrompt ? 'הסתר ' : 'הצג '}
+                {m.kind === 'voiceover' ? 'טקסט' : 'פרומפט'}
+              </button>
+            ),
+            !locked && m.status === 'approved' && (
+              <button key="un" className="btn danger" disabled={busy} onClick={() => onItem(`/api/media/${m.id}/unapprove`)} title="מחזיר את התוצר לממתין לאישור">
+                בטל אישור
+              </button>
+            ),
+          ].filter(Boolean);
+          return items.length ? <MoreMenu>{items}</MoreMenu> : null;
+        })()}
+      </div>
       {redo && (
         <form
           className="stack"

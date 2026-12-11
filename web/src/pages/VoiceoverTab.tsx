@@ -2,7 +2,7 @@ import type { Media } from '@apos/shared';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/Icon';
-import { ConfirmButton, ErrorBox, Field, InlineError, Loading, Tag } from '../components/ui';
+import { ConfirmButton, ErrorBox, Field, InlineError, Loading, MoreMenu, Tag } from '../components/ui';
 import { api, useAction, useApi } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
 import type { TabProps } from './ProjectPage';
@@ -80,7 +80,7 @@ export function VoiceoverTab({ detail, reload }: TabProps) {
               הקריינות של התסריט בקול מ-ElevenLabs (החשבון שלך, כולל קולות משובטים). אפשר להפיק אותה מיד אחרי התסריט — היא בסיס התזמון לעריכה. הטייק המאושר נכנס לשלב הסאונד ולעריכה.
             </p>
           </div>
-          <Link className="btn btn-sm btn-ghost" to={`/projects/${project.id}/production`}>
+          <Link className="btn btn-sm btn-ghost" to={`/projects/${project.id}/audio`}>
             מוזיקה ושלב הסאונד ←
           </Link>
         </div>
@@ -202,27 +202,29 @@ export function VoiceoverTab({ detail, reload }: TabProps) {
                   {t.durationSec ? ` · ${t.durationSec.toFixed(1)} ש׳` : ''} · {fmtDateTime(t.createdAt)}
                   {voiceName(list, t)}
                 </div>
-                {t.note && <div className="small">הערה: {t.note}</div>}
-                <div className="row gap-s wrap">
+                {t.note && <div className="small media-note">{t.note}</div>}
+                <div className="act-bar">
                   {t.status === 'ready' && (
                     <button className="btn btn-sm btn-primary" disabled={act.busy} onClick={() => run(() => api.post(`/api/media/${t.id}/approve`))}>
                       ✓ אשר
                     </button>
                   )}
                   {t.status === 'rejected' && t.assetId && (
-                    <button className="btn btn-sm btn-ghost" disabled={act.busy} onClick={() => run(() => api.post(`/api/media/${t.id}/pick`))} title="הטייק הזה יאושר ויחליף את הנוכחי">
+                    <button className="btn btn-sm" disabled={act.busy} onClick={() => run(() => api.post(`/api/media/${t.id}/pick`))} title="הטייק הזה יאושר ויחליף את הנוכחי">
                       בחר את הטייק הזה
                     </button>
                   )}
-                  {t.status === 'approved' && (
-                    <button className="btn btn-sm btn-ghost" disabled={act.busy} onClick={() => run(() => api.post(`/api/media/${t.id}/unapprove`))}>
-                      בטל אישור
-                    </button>
-                  )}
                   {t.assetId && t.status !== 'generating' && (
-                    <a className="btn btn-sm btn-ghost" href={`/api/media/${t.id}/file?download=1`}>
+                    <a className="btn btn-sm" href={`/api/media/${t.id}/file?download=1`}>
                       <Icon n="download" /> הורד
                     </a>
+                  )}
+                  {t.status === 'approved' && (
+                    <MoreMenu>
+                      <button className="btn danger" disabled={act.busy} onClick={() => run(() => api.post(`/api/media/${t.id}/unapprove`))}>
+                        בטל אישור
+                      </button>
+                    </MoreMenu>
                   )}
                 </div>
               </div>

@@ -50,34 +50,36 @@ export function TimeTab({ detail }: TabProps) {
     <div className="stack">
       <div className="kpis kpis-5">
         <div className="kpi kpi-total">
-          <div className="kpi-value">~{formatDuration(Math.max(summary.totalActiveSec, tracked))}</div>
+          <div className="kpi-value">~{formatDuration(Math.max(summary.yourActiveSec, tracked))}</div>
           <div
             className="kpi-label"
-            title="סה״כ על הפרויקט: פעילות במערכת + עבודה בסשנים של Claude + טיימר והזנה ידנית. זמן שחופף (למשל טיימר שרץ בזמן סשן) נספר פעם אחת."
+            title={`הזמן שלך: פעולות במערכת (~${formatDuration(summary.estimatedActiveSec)}) + רצפים של הודעות שכתבת בסשנים (${summary.sessionHumanSec === null ? 'אין נתונים' : `~${formatDuration(summary.sessionHumanSec)}`}) + טיימר והזנה ידנית. זמן חופף נספר פעם אחת. לא כולל זמן ש-Claude עבד לבד.`}
           >
-            סה״כ על הפרויקט ⓘ
+            הזמן שלך ⓘ
+          </div>
+        </div>
+        <div className="kpi">
+          <div className="kpi-value muted">
+            {summary.sessionActiveSec === null ? '—' : `~${formatDuration(Math.max(0, summary.sessionActiveSec - (summary.sessionHumanSec ?? 0)))}`}
+          </div>
+          <div
+            className="kpi-label"
+            title={`זמן בסשנים שבו Claude עבד בלי שכתבת: סוכנים ברקע, ג׳נרציות, רינדורים ובדיקות. סה״כ בסשנים ~${summary.sessionActiveSec === null ? '—' : formatDuration(summary.sessionActiveSec)}.${
+              summary.sessionSyncedAt ? ` עודכן ${fmtDateTime(summary.sessionSyncedAt)}.` : ' עדיין לא הגיעו נתונים מהמחשב.'
+            }`}
+          >
+            Claude עבד לבד ⓘ
+          </div>
+        </div>
+        <div className="kpi">
+          <div className="kpi-value muted">~{formatDuration(Math.max(summary.totalActiveSec, tracked))}</div>
+          <div className="kpi-label" title="כל הזמן שהפרויקט היה בעבודה: שלך ושל Claude יחד, בלי לספור פעמיים זמן חופף.">
+            סה״כ כולל Claude ⓘ
           </div>
         </div>
         <div className="kpi">
           <div className="kpi-value">{formatDuration(tracked)}</div>
           <div className="kpi-label">זמן עבודה מתועד (טיימר + ידני)</div>
-        </div>
-        <div className="kpi">
-          <div className="kpi-value muted">~{formatDuration(summary.estimatedActiveSec)}</div>
-          <div className="kpi-label" title="מחושב מהפעולות שלך במערכת: פעולות במרווח של עד 20 דקות נחשבות סשן אחד. לא כולל עבודה בכלים חיצוניים.">
-            הערכה אוטומטית: פעילות במערכת ⓘ
-          </div>
-        </div>
-        <div className="kpi">
-          <div className="kpi-value muted">{summary.sessionActiveSec === null ? '—' : `~${formatDuration(summary.sessionActiveSec)}`}</div>
-          <div
-            className="kpi-label"
-            title={`מחושב מהיומנים של הסשנים של Claude ששויכו לפרויקט (צ'אט במחשב): הודעות במרווח של עד 20 דקות נחשבות רצף עבודה אחד.${
-              summary.sessionSyncedAt ? ` עודכן ${fmtDateTime(summary.sessionSyncedAt)}.` : ' עדיין לא הגיעו נתונים מהמחשב.'
-            }`}
-          >
-            עבודה בסשנים (צ׳אט) ⓘ
-          </div>
         </div>
         <div className="kpi">
           <div className="kpi-value">{summary.entryCount}</div>

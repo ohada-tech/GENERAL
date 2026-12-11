@@ -680,4 +680,7 @@ export const MIGRATIONS: string[] = [
   /* v33 — זמן עבודה בסשנים (צ'אט) לכל פרויקט: רצפי פעילות [התחלה, סוף] מהיומנים — מגיע מ-usage-sync */ `
   ALTER TABLE project_usage ADD COLUMN activity TEXT NOT NULL DEFAULT '[]';
   `,
+  /* v34 — הזמן של אוהד בסשנים (רק הודעות שהוא כתב), בנפרד מזמן ש-Claude עבד לבד */ `
+  ALTER TABLE project_usage ADD COLUMN human_activity TEXT NOT NULL DEFAULT '[]';
+  `,
 ];

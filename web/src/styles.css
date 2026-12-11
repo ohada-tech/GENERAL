@@ -278,7 +278,31 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .btn-ghost:hover:not(:disabled) { background: var(--surface-2); border-color: transparent; color: var(--text); }
 .btn-danger { background: var(--danger); color: var(--surface); border-color: transparent; }
 .btn-danger-ghost { color: var(--danger); }
-.btn-sm { padding: 4px 12px; font-size: 12px; }
+.btn-sm { padding: 4px 12px; font-size: 12px; min-height: 28px; }
+/* כפתור משני קטן: מסגרת עדינה, כדי שייראה ככפתור ולא כשורת טקסט מרחפת */
+.btn-sm.btn-ghost { border-color: var(--border); }
+.btn-sm.btn-ghost:hover:not(:disabled) { border-color: var(--border-strong); }
+
+/* ============================================================
+   שורת פעולות — דפוס אחד לכל המערכת: סטטוס ← פעולה ראשית ← משניות, ובסוף פעולות שקטות (בטל, פרומפט)
+   ============================================================ */
+.act-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding-top: 8px; margin-top: 2px; border-top: 1px solid var(--border); }
+.act-bar .btn-sm { padding-inline: 10px; }
+.act-bar > .tag { font-size: 12px; padding: 4px 9px; border-radius: var(--r-pill); min-height: 28px; display: inline-flex; align-items: center; }
+.act-bar-end { margin-inline-start: auto; display: inline-flex; gap: 2px; align-items: center; }
+.act-bar-end .btn-link { color: var(--muted); padding: 4px 6px; }
+.act-bar-end .btn-link:hover:not(:disabled) { color: var(--text); text-decoration: underline; }
+.media-note { color: var(--text-2); line-height: 1.5; }
+/* תפריט "⋯": פעולות משניות */
+.more-menu { position: relative; display: inline-block; }
+.more-menu > summary { list-style: none; min-width: 32px; padding-inline: 8px; font-size: 15px; line-height: 1; letter-spacing: 1px; }
+.more-menu > summary::-webkit-details-marker { display: none; }
+.more-menu[open] > summary { border-color: var(--border-strong); background: var(--surface-2); }
+.more-pop { position: fixed; z-index: 60; min-width: 180px; display: flex; flex-direction: column; padding: 6px; gap: 2px; background: var(--raised); border: 1px solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow); }
+.more-pop > *, .more-pop .btn, .more-pop .btn-link { justify-content: flex-start; text-align: start; width: 100%; border: 0; background: transparent; color: var(--text); padding: 7px 10px; border-radius: 8px; font-size: 13px; min-height: 0; }
+.more-pop > *:hover, .more-pop .btn:hover:not(:disabled), .more-pop .btn-link:hover:not(:disabled) { background: var(--surface-2); text-decoration: none; }
+.more-pop .danger { color: var(--danger); }
+.more-pop label.btn { cursor: pointer; }
 .btn-link { background: none; border: none; cursor: pointer; color: var(--link); font: inherit; padding: 2px 4px; }
 .btn-link:disabled { color: var(--faint); cursor: default; }
 .icon-btn { width: 36px; height: 36px; padding: 0; font-size: 16px; }
@@ -985,6 +1009,18 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .rail-name { font-weight: 700; font-size: 14px; line-height: 1.25; }
 .rail-status { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rail-step:not(:last-child)::after { content: ''; position: absolute; inset-inline-start: 22px; top: 37px; height: 10px; width: 1px; background: var(--border-strong); }
+
+/* ניווט בין שלבים: כל שלב עמוד נפרד, עם הקודם והבא */
+.stage-nav { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px 14px; margin-bottom: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); text-align: right; }
+.stage-nav-here { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; justify-content: center; text-align: center; }
+.stage-nav-step { color: var(--text); text-decoration: none; font-size: 0.9em; padding: 6px 10px; border-radius: 10px; justify-self: start; }
+.stage-nav-step:last-child { justify-self: end; }
+.stage-nav-step:hover { background: var(--surface-2); text-decoration: none; }
+.stage-nav-status { font-size: 0.8em; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); }
+.stage-nav-status.rs-completed { background: var(--ok-bg); color: var(--ok); }
+.stage-nav-status.rs-blocked, .stage-nav-status.rs-needs_revision { background: var(--danger-bg); color: var(--danger); }
+.stage-nav-status.rs-waiting_internal, .stage-nav-status.rs-waiting_client { background: var(--warn-bg); color: var(--warn); }
+@media (max-width: 700px) { .stage-nav { grid-template-columns: 1fr 1fr; } .stage-nav-here { grid-column: 1 / -1; order: -1; } }
 .rail-sep { height: 1px; background: var(--border); margin: 8px 6px; }
 .rail-link { display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 10px; font-size: 13.5px; color: var(--text-2); text-decoration: none; }
 
@@ -1028,6 +1064,16 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .improve-row { flex-wrap: wrap; }
 .improve-row textarea { flex: 1 1 260px; min-width: 0; }
 
+/* סרגל עליון: כל פריט בשורה אחת, בלי שבירה ל-2 שורות. מתחת ל-1280 — סטטוס המפתחות מקוצר */
+.topbar-side > *, .topbar-side .btn-link { white-space: nowrap; }
+.topbar-side .btn-link { display: inline-flex; align-items: center; gap: 4px; }
+@media (max-width: 1280px) {
+  .keys-full { display: none; }
+  .keys-short { display: inline; }
+}
+@media (max-width: 1100px) {
+  .install-link { display: none; }
+}
 /* טלפון: סרגל עליון בשורה אחת — סטטוס המפתחות כאייקון, בלי "התקן אפליקציה" */
 .keys-short { display: none; }
 @media (max-width: 640px) {

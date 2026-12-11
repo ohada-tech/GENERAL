@@ -6,6 +6,7 @@
 import {
   JOB_STAGE,
   STAGES,
+  STAGE_KEYS,
   validateBrief,
   type ActionItem,
   type Blocker,
@@ -53,17 +54,8 @@ export interface ProductionSummary {
   storyboardEditing?: boolean;
 }
 
-const TAB: Record<StageKey, string> = {
-  brief: 'brief',
-  script: 'script',
-  storyboard: 'storyboard',
-  references: 'storyboard',
-  images: 'production',
-  animation: 'production',
-  audio: 'production',
-  editing: 'production',
-  delivery: 'production',
-};
+/** כל שלב — עמוד משלו בממשק (/projects/:id/<שלב>) */
+const TAB: Record<StageKey, string> = Object.fromEntries(STAGE_KEYS.map((k) => [k, k])) as Record<StageKey, string>;
 
 function latestJobFor(jobs: Job[], stage: StageKey) {
   // תיקון שוט בודד (shot.revise) לא קובע את מצב השלב כולו — הוא מוצג על כרטיס השוט
@@ -273,15 +265,15 @@ export function computeProjectState(input: StateInput): ProjectState {
         set(key, { status: 'not_started', detail: 'ממתין לאישור השלב הקודם', milestones });
       } else if (key === 'delivery') {
         set(key, { status: 'waiting_client', detail: 'הסרטון הסופי מוכן — שלח ללקוח וסמן את אישורו', milestones });
-        actions.push({ kind: 'approval', stage: key, label: 'שלח את הסרטון ללקוח וסמן את אישורו', tab: 'production' });
+        actions.push({ kind: 'approval', stage: key, label: 'שלח את הסרטון ללקוח וסמן את אישורו', tab: TAB[key] });
       } else if (generating) {
         set(key, { status: paused ? 'in_progress' : 'in_progress', detail: `${paused ? 'מושהה · ' : ''}נוצרים ${generating} פריטים · ${ready}/${total} מוכנים`, milestones });
       } else if (failed && created === total) {
         set(key, { status: 'needs_revision', detail: `${failed} פריטים נכשלו או נדחו — צור אותם מחדש`, milestones });
-        actions.push({ kind: 'fix', stage: key, label: `${LABEL[key]}: צור מחדש ${failed} פריטים`, tab: 'production' });
+        actions.push({ kind: 'fix', stage: key, label: `${LABEL[key]}: צור מחדש ${failed} פריטים`, tab: TAB[key] });
       } else if (total > 0 && ready === total) {
         set(key, { status: 'waiting_internal', detail: `כל ${total} הפריטים מוכנים — בדוק ואשר`, milestones });
-        actions.push({ kind: 'approval', stage: key, label: `בדוק ואשר את ${LABEL[key]}`, tab: 'production' });
+        actions.push({ kind: 'approval', stage: key, label: `בדוק ואשר את ${LABEL[key]}`, tab: TAB[key] });
       } else {
         const external = prod?.generator === 'higgsfield' && (key === 'images' || key === 'animation');
         const blockedKie = !external && !prod?.kieConfigured && key !== 'editing' && key !== 'audio';
@@ -302,7 +294,7 @@ export function computeProjectState(input: StateInput): ProjectState {
             : blockedKie
               ? 'חבר מפתח KIE כדי ליצור תמונות, וידאו וסאונד'
               : `הפעל את ${LABEL[key]} (~$${ps.pendingUsd})`,
-          tab: 'production',
+          tab: TAB[key],
         });
       }
       // יש כבר תוצרים בשלב — הפרויקט נפתח כאן גם אם השלב הקודם עוד לא אושר

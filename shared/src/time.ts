@@ -23,6 +23,10 @@ export interface TimeSummary {
   estimatedActiveSec: number;
   /** הערכה: זמן עבודה בסשנים של Claude (צ'אט) ששויכו לפרויקט. null = אין עדיין נתונים מהמחשב */
   sessionActiveSec: number | null;
+  /** מתוך זה: רק הזמן שבו אוהד כתב בסשנים (רצפים של ההודעות שלו). השאר — Claude עבד לבד. null = אין נתונים */
+  sessionHumanSec: number | null;
+  /** הזמן שלך: פעולות במערכת + ההודעות שכתבת בסשנים + טיימר, בלי זמן ש-Claude עבד לבד */
+  yourActiveSec: number;
   /** מתי הגיעו נתוני הסשנים לאחרונה */
   sessionSyncedAt: string | null;
   /** סה"כ על הפרויקט: מערכת + סשנים + טיימר/ידני, בלי לספור פעמיים זמן חופף */
