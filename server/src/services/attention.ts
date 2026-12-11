@@ -119,6 +119,37 @@ export function closeOldAttention(ctx: Ctx) {
   return rows.length;
 }
 
+/**
+ * "תסריט לא עבר QA — צריך החלטה שלך" נשאר פתוח ימים גם אחרי שאוהד כבר החליט (ספוט קאש: v5 נשלח ללקוח ב-10.12,
+ * וההתראה עליו עוד חיכתה). החלטה = אחרי ההתראה, באותו פרויקט: קישור ללקוח לתסריט, אישור או בקשת שינויים על גרסה,
+ * או גרסת תסריט חדשה. רק מסמן כטופל, ומודיע בפעמון מה נסגר.
+ */
+export function closeDecidedQaAlerts(ctx: Ctx) {
+  const rows = ctx.db
+    .prepare(
+      `SELECT n.id, n.body FROM notifications n
+        WHERE n.dedupe_key LIKE 'attention:%' AND n.read_at IS NULL AND n.project_id IS NOT NULL AND n.title LIKE '⏳ ChatGPT QA%'
+          AND (EXISTS (SELECT 1 FROM share_links s WHERE s.project_id = n.project_id AND s.created_at > n.created_at AND s.revoked_at IS NULL)
+            OR EXISTS (SELECT 1 FROM approvals a WHERE a.project_id = n.project_id AND a.subject_type = 'script_version' AND a.created_at > n.created_at)
+            OR EXISTS (SELECT 1 FROM script_versions v WHERE v.project_id = n.project_id AND v.created_at > n.created_at AND v.deleted_at IS NULL))
+        ORDER BY n.created_at`,
+    )
+    .all() as Array<{ id: string; body: string }>;
+  if (!rows.length) return 0;
+  const at = ctx.now().toISOString();
+  const upd = ctx.db.prepare('UPDATE notifications SET read_at = ? WHERE id = ?');
+  for (const r of rows) upd.run(at, r.id);
+  notify(ctx, {
+    projectId: null,
+    kind: 'info',
+    title: `🧹 נסגרו ${rows.length} התראות QA שכבר הוחלט עליהן (נשלח ללקוח, אושר או נכתבה גרסה חדשה)`,
+    body: rows.map((r) => `• ${r.body.slice(0, 120)}`).join('\n').slice(0, 4000),
+    link: '/',
+    dedupeKey: `attention-qa-decided:${rows[0].id}`,
+  });
+  return rows.length;
+}
+
 /** סוגר הודעות פתוחות בלי פרויקט מאותו שולח ועל אותו נושא — נשארת רק החדשה שתיכנס עכשיו */
 function supersedeTopic(ctx: Ctx, by: string, topic: string) {
   const rows = ctx.db
@@ -158,5 +189,5 @@ export function tidyAttention(ctx: Ctx) {
       dup++;
     } else seen.add(key);
   }
-  return { delivered: Number(delivered.changes), duplicates: dup };
+  return { delivered: Number(delivered.changes), duplicates: dup, qaDecided: closeDecidedQaAlerts(ctx) };
 }

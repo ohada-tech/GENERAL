@@ -18,7 +18,7 @@ import {
   type ScriptContent,
   type ScriptVersion,
 } from '@apos/shared';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import { ShareDialog, videoNameFor } from '../components/ShareDialog';
 import { ClientFeedbackChanges, ClientFeedbackImport, type FeedbackImport } from '../components/ClientFeedback';
@@ -27,6 +27,47 @@ import { api, isCloud, useAction, useApi } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
 import type { TabProps } from './ProjectPage';
 import { Icon } from '../components/Icon';
+
+/**
+ * "⚡ מהיר" לכתיבת תסריט (אוהד 8.12: "בצ'אט זה לוקח שנייה, למה פה כמה דקות?"):
+ * שתי הודעות ל-ChatGPT במקום 8–20, בלי סבבי QA. הבחירה נשמרת במכשיר ומשותפת ל"טיוטה חדשה" ול"כתוב מחדש".
+ */
+const FAST_KEY = 'apos.script.fast';
+const fastSubs = new Set<() => void>();
+function readFast() {
+  try {
+    return localStorage.getItem(FAST_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+function setFast(on: boolean) {
+  try {
+    localStorage.setItem(FAST_KEY, on ? '1' : '0');
+  } catch {
+    /* מצב פרטי — נשאר לחלון הזה בלבד */
+  }
+  fastSubs.forEach((f) => f());
+}
+function useFastScript(): [boolean, (on: boolean) => void] {
+  const on = useSyncExternalStore(
+    (cb) => {
+      fastSubs.add(cb);
+      return () => fastSubs.delete(cb);
+    },
+    readFast,
+  );
+  return [on, setFast];
+}
+function FastToggle() {
+  const [fast, set] = useFastScript();
+  if (isCloud()) return null;
+  return (
+    <label className="row gap-s small" title="⚡ מהיר: ChatGPT כותב בשתי הודעות (כ-1–2 דקות) בלי סבבי QA אוטומטיים. ה-QA רץ אחר כך כשפותחים את הגרסה, ולא משנה אותה. כבוי = התהליך המלא (8–20 הודעות, עד 20 דקות)">
+      <input type="checkbox" checked={fast} onChange={(e) => set(e.target.checked)} /> ⚡ מהיר
+    </label>
+  );
+}
 
 interface ScriptsData {
   versions: ScriptVersion[];
@@ -79,7 +120,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
   const fromClient = selected ? imports.find((i) => i.resultVersionId === selected.id) : undefined;
 
   const generate = async () => {
-    const r = await gen.run(() => api.post(`/api/projects/${project.id}/scripts/generate`));
+    const r = await gen.run(() => api.post(`/api/projects/${project.id}/scripts/generate`, readFast() ? { fast: true } : {}));
     if (r) await refresh();
   };
 
@@ -101,6 +142,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
         <div className="row between wrap gap-s">
           <h2>גרסאות</h2>
           <div className="row gap-s wrap">
+            <FastToggle />
             <button className="btn btn-sm" onClick={generate} disabled={gen.busy || running || !project.briefCompletedAt} title="יוצר גרסה חדשה מהאפיון בלי למחוק קודמות">
               {latest ? '+ טיוטה חדשה (AI)' : 'צור טיוטה (AI)'}
             </button>
@@ -1200,9 +1242,10 @@ function ImproveBar({
   const jobs = useApi<Job[]>(isCloud() ? null : `/api/projects/${projectId}/jobs`, { pollMs: running ? 4000 : 0 });
   const last = (jobs.data ?? []).find((j) => j.type === 'script.revise' && j.payload.improveBy && String(j.payload.feedback ?? '').trim());
   const [showAll, setShowAll] = useState(false);
-  // "כתוב מחדש": תסריט חדש מהעובדות והכיוון, עם QA — לא ליטוש של הנוסח הקיים
+  // "כתוב מחדש": תסריט חדש מהעובדות והכיוון, עם QA — לא ליטוש של הנוסח הקיים ("⚡ מהיר": בלי סבבי QA)
+  const [fast] = useFastScript();
   const rewrite = async () => {
-    const r = await act.run(() => api.post(`/api/scripts/${version.id}/rewrite`, { note }));
+    const r = await act.run(() => api.post(`/api/scripts/${version.id}/rewrite`, { note, ...(fast ? { fast: true } : {}) }));
     if (r) {
       setNote('');
       await Promise.all([onDone(), jobs.reload()]);
@@ -1261,8 +1304,17 @@ function ImproveBar({
             />
           </>
         )}
-        <button className="btn btn-primary" disabled={act.busy || running} onClick={rewrite} title="ChatGPT כותב תסריט חדש מהעובדות ומהכיוון — לא מלטש את הנוסח הזה — ועובר QA. ההנחיה (אם יש) מסבירה מה לא עבד">
-          <Icon n="pen" /> כתוב מחדש
+        <button
+          className="btn btn-primary"
+          disabled={act.busy || running}
+          onClick={rewrite}
+          title={
+            fast
+              ? '⚡ מהיר: ChatGPT כותב תסריט חדש מהעובדות ומהכיוון בשתי הודעות, בלי סבבי QA (מכבים ליד "גרסאות")'
+              : 'ChatGPT כותב תסריט חדש מהעובדות ומהכיוון — לא מלטש את הנוסח הזה — ועובר QA. ההנחיה (אם יש) מסבירה מה לא עבד'
+          }
+        >
+          <Icon n="pen" /> {fast ? 'כתוב מחדש ⚡' : 'כתוב מחדש'}
         </button>
         <button className="btn" disabled={act.busy || running} onClick={() => go('openai')} title="תיקון בתוך אותו שלד: ChatGPT מלטש את הגרסה הזו — נוצרת גרסה חדשה">
           <Icon n="sparkle" holo /> שפר עם ChatGPT

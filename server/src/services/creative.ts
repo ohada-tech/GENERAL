@@ -289,6 +289,36 @@ export interface PipelineResult {
   steps: string[];
 }
 
+/**
+ * "⚡ מהיר" (אוהד 8.12: "למה פה לוקח כמה דקות ובצ'אט שנייה?"): אותה כתיבה של ChatGPT מאותו אפיון וכיוון,
+ * אבל בלי סבבי QA אוטומטיים ובלי מעבר הוויזואל של Claude — שתי הודעות במקום 8–20.
+ * הבנת מוצר וכיוון רצים רק אם עוד חסרים (בלעדיהם אין על מה לכתוב). ה-QA רץ אחר כך כשפותחים את הגרסה, כשיפוט בלבד.
+ */
+export async function runFastScript(
+  ctx: Ctx,
+  projectId: string,
+  opts: { rewriteNotes?: string; fetcher?: typeof fetch } = {},
+): Promise<{ draft: GenResult<ScriptDraft>; steps: string[] }> {
+  const g = gptFor(ctx);
+  const steps: string[] = [];
+  const p0 = getProject(ctx.db, projectId);
+  if (!p0) throw new NotFoundError('פרויקט');
+  if (!p0.brief.intel) {
+    await extractIntel(ctx, projectId, opts.fetcher);
+    steps.push('הבנת המוצר');
+  }
+  if (!p0.brief.concept.trim()) {
+    const c = await chooseConcept(ctx, projectId);
+    steps.push(`כיוון: ${c.chosen.title}`);
+  }
+  // כמו הסבב הראשון של התהליך המלא: ההערה של אוהד כמו שהיא
+  const pc = writingContext(ctx, projectId, { rewriteNotes: opts.rewriteNotes?.trim() ?? '' });
+  const draft = await writeScriptTwoStep(g, pc, modelOf(ctx, projectId));
+  draft.data = normalizeTiming(draft.data, pc.brief);
+  steps.push('⚡ מהיר: כתיבה בלי סבבי QA');
+  return { draft, steps };
+}
+
 export async function runCreativePipeline(
   ctx: Ctx,
   projectId: string,

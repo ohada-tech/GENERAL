@@ -11,7 +11,7 @@ import { ProviderError } from '../providers/types.js';
 import { emit } from '../workflow/events.js';
 import { HANDLERS, type JobHandler } from './handlers.js';
 import { checkForgottenTimer } from '../services/time.js';
-import { closeOldAttention, needsOwner, resolveAttention } from '../services/attention.js';
+import { closeDecidedQaAlerts, closeOldAttention, needsOwner, resolveAttention } from '../services/attention.js';
 import { sendMorningBrief } from '../services/morning.js';
 import { requeueStuckHfRuns } from '../services/hf-runs.js';
 import { retryDeferredShotImages } from '../services/actions.js';
@@ -309,6 +309,7 @@ export function startWorker(ctx: Ctx, isCompleted: (projectId: string) => boolea
           sweepLocalWork(ctx);
           try {
             closeOldAttention(ctx);
+            closeDecidedQaAlerts(ctx);
             sendMorningBrief(ctx);
           } catch (err) {
             console.error('[worker] attention / morning brief', err);
