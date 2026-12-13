@@ -545,18 +545,27 @@ function MediaControls({
   const hfItem = m.provider === 'higgsfield' && (m.kind === 'frame' || m.kind === 'clip');
   const qaNote = (m.params as { qa?: { verdict?: string; note?: string } }).qa?.verdict === 'fail' ? ((m.params as { qa?: { note?: string } }).qa?.note ?? '') : '';
   const [showPrompt, setShowPrompt] = useState(false);
+  const [more, setMore] = useState(false);
   const hasFile = !!m.assetId && m.status !== 'generating';
   // באיזה מנוע/כלי נוצר הטייק — NB / GPT / Seedream / ... (גם כשהתווית שנרשמה לא חד-משמעית)
   const engine = mediaEngine(m);
   return (
     <>
-      <div className="small muted" title={m.model ? `נרשם: ${m.model}` : undefined}>
-        {engine.known ? `נוצר ב: ${engine.label}` : engine.label}
-        {m.durationSec ? ` · ${m.durationSec.toFixed(1)} ש׳` : ''}
-        {m.costCredits != null ? ` · ${m.costCredits} קרדיטים (~$${(m.costCredits * 0.005).toFixed(2)})` : ''}
-        {m.provider === 'higgsfield' ? (m.params.hfCredits ? ` · ${String(m.params.hfCredits)} קרדיטים ב-Higgsfield` : ' · ללא עלות') : ''}
+      {/* פרטי הטייק (מנוע, עלות, הערה) — משני: גופן קטן, עד 2 שורות ו"עוד" לפתיחה */}
+      <div className={`media-info${more ? ' open' : ''}`} title={m.model ? `נרשם: ${m.model}` : undefined}>
+        <span>
+          {engine.label}
+          {m.durationSec ? ` · ${m.durationSec.toFixed(1)} ש׳` : ''}
+          {m.costCredits != null ? ` · ${m.costCredits} קרדיטים (~$${(m.costCredits * 0.005).toFixed(2)})` : ''}
+          {m.provider === 'higgsfield' ? (m.params.hfCredits ? ` · ${String(m.params.hfCredits)} קרדיטים ב-Higgsfield` : ' · ללא עלות') : ''}
+        </span>
+        {m.note && <span className="media-note"> · {m.note}</span>}
       </div>
-      {m.note && <div className="small media-note">{m.note}</div>}
+      {(m.note?.length ?? 0) > 50 && (
+        <button type="button" className="btn-link read-more" onClick={() => setMore(!more)}>
+          {more ? 'פחות' : 'עוד'}
+        </button>
+      )}
       {showPrompt && <pre className="prompt-box" dir="ltr">{m.prompt}</pre>}
       {/* שורת פעולות אחת: סטטוס ← הפעולה הראשית ← "⋯" עם כל השאר. צמוד, באותו גובה, בלי פיזור */}
       <div className="act-bar">

@@ -292,7 +292,12 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .act-bar-end { margin-inline-start: auto; display: inline-flex; gap: 2px; align-items: center; }
 .act-bar-end .btn-link { color: var(--muted); padding: 4px 6px; }
 .act-bar-end .btn-link:hover:not(:disabled) { color: var(--text); text-decoration: underline; }
-.media-note { color: var(--text-2); line-height: 1.5; }
+.media-note { color: inherit; }
+/* פרטי טייק: משני — בגודל תת-הכותרת של השלבים, עד 2 שורות, "עוד" פותח */
+.media-info { font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+.media-info:not(.open) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.read-more { font-size: 11.5px; padding: 0; align-self: flex-start; color: var(--link); margin-top: -4px; }
+.shot-frame .qa-badge { font-size: 11.5px; -webkit-line-clamp: 1 !important; }
 /* תפריט "⋯": פעולות משניות */
 .more-menu { position: relative; display: inline-block; }
 .more-menu > summary { list-style: none; min-width: 32px; padding-inline: 8px; font-size: 15px; line-height: 1; letter-spacing: 1px; }
