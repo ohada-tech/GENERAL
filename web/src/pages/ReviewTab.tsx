@@ -147,6 +147,26 @@ export function ReviewTab({ detail, reload }: TabProps) {
   };
 
   const openCount = notes.filter((n) => !n.done && !n.revisionId).length;
+  // בלי סרטון: המסך מציג את הפריים של השוט שנבחר (או של הראשון)
+  const screenShot = shot ?? r.shots[0] ?? null;
+  const screenImg = screenShot ? thumb(screenShot) : null;
+  const barOn = version ? activeShot?.id : shot?.id;
+  // פס השוטים מתחת למסך — לפי אורך כל שוט, גם לפני שיש סרטון
+  const bar = timed ? (
+    <div className="rr-bar" role="group" aria-label="שוטים">
+      {r.shots.map((s) => (
+        <button
+          type="button"
+          key={s.id}
+          style={{ flex: Math.max(s.durationSec, 0.1) }}
+          title={`שוט ${s.number}`}
+          aria-label={`שוט ${s.number}`}
+          className={[barOn === s.id ? 'on' : '', sel === s.id ? 'sel' : '', approved.has(s.id) ? 'ok' : ''].join(' ')}
+          onClick={() => open(s)}
+        />
+      ))}
+    </div>
+  ) : null;
 
   return (
     <div className="review-room stack">
@@ -215,19 +235,7 @@ export function ReviewTab({ detail, reload }: TabProps) {
                   setNow(t);
                 }}
               />
-              {timed && (
-                <div className="rr-bar" aria-hidden="true">
-                  {r.shots.map((s) => (
-                    <i
-                      key={s.id}
-                      style={{ flex: Math.max(s.durationSec, 0.1) }}
-                      title={`שוט ${s.number}`}
-                      className={[activeShot?.id === s.id ? 'on' : '', sel === s.id ? 'sel' : '', approved.has(s.id) ? 'ok' : ''].join(' ')}
-                      onClick={() => open(s)}
-                    />
-                  ))}
-                </div>
-              )}
+              {bar}
               <div className="rr-tc">
                 <span>{activeShot ? `שוט ${activeShot.number}` : 'מיקום'}</span>
                 <strong>{fmtFine(now)}</strong>
@@ -249,13 +257,31 @@ export function ReviewTab({ detail, reload }: TabProps) {
               </div>
             </>
           ) : (
-            <div className="stack">
-              <p className="muted">עוד אין גרסה של הסרטון במערכת. העלה את הגרסה (MP4, עדיף עותק 720p לטלפון) ואפשר להתחיל להעיר.</p>
-              <label className="btn btn-primary rr-upload">
-                <Icon n="upload" /> העלה גרסה
-                <input type="file" accept="video/*" hidden disabled={act.busy} onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
-              </label>
-            </div>
+            <>
+              {/* עוד אין סרטון: אותו מסך 9:16 עם הפריים של השוט שנבחר, והעלאה בתוכו */}
+              <div className="rr-screen">
+                {screenImg && <img src={thumbUrl(screenImg, 1280)} alt="" />}
+                <div className="rr-screen-over">
+                  <span>עוד אין גרסה של הסרטון במערכת</span>
+                  <span className="small">MP4, עדיף עותק 720p לטלפון</span>
+                  <label className="btn btn-primary rr-upload">
+                    <Icon n="upload" /> העלה גרסה
+                    <input type="file" accept="video/*" hidden disabled={act.busy} onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
+                  </label>
+                </div>
+              </div>
+              {bar}
+              {shot && timed && (
+                <div className="rr-tc">
+                  <span>שוט {shot.number}</span>
+                  <strong>
+                    {fmtFine(shot.startSec)}
+                  </strong>
+                  <span>{shot.durationSec} שנ׳</span>
+                </div>
+              )}
+              <span className="small muted">לחיצה על שוט בפס פותחת אותו</span>
+            </>
           )}
         </aside>
 
