@@ -34,6 +34,14 @@ describe('mediaEngine — באיזה מנוע נוצר כל טייק', () => {
     expect(mediaEngine({ provider: 'higgsfield', model: 'Kling 3.0', params: { source: 'higgsfield-unlimited' } }).label).toBe('Kling 3.0 · Higgsfield Unlimited');
     expect(mediaEngine({ provider: 'manual', model: 'PHOTOEDIT' }).short).toBe('PE');
   });
+
+  it('מנועי הנפשה: Happy Wan נפרד מ-Wan, Seedance ו-Kling', () => {
+    expect(mediaEngine({ provider: 'higgsfield', model: 'Happy Wan Prime · 1080p', params: { source: 'higgsfield-credits' } })).toMatchObject({ short: 'Happy Wan', known: true });
+    expect(mediaEngine({ provider: 'manual', model: 'happywan' }).short).toBe('Happy Wan');
+    expect(mediaEngine({ provider: 'kie', model: 'Wan 2.2' }).short).toBe('Wan');
+    expect(mediaEngine({ provider: 'higgsfield', model: 'Seedance 2.0 Pro 1080p' }).short).toBe('Seedance');
+    expect(mediaEngine({ provider: 'higgsfield', model: 'Kling 3.0' }).short).toBe('Kling');
+  });
 });
 
 describe('detectEngineFromBytes — חתימת C2PA בקובץ', () => {
@@ -73,5 +81,70 @@ describe('הסטורי בורד מחזיר את המנוע של כל טייק', 
     const takes = r.json().frameTakes[sid] as { engine: { short: string; label: string } }[];
     expect(takes.map((t) => t.engine.short)).toEqual(['NB Pro', 'GPT']);
     expect(r.json().frames[sid].engine.short).toBe('GPT');
+  });
+});
+
+describe('הסטורי בורד מחזיר את כל ההנפשות של כל שוט', () => {
+  it('clipTakes: כל הקליפים לפי גרסה עם המנוע; העלאה עם variant=1 לא דוחה את הטייק הקיים', async () => {
+    const { buildApp } = await import('../src/app.js');
+    const { currentStoryboard, getMedia, listScripts, listShots } = await import('../src/db/repo.js');
+    const { drain } = await import('../src/jobs/worker.js');
+    const cmd = await import('../src/workflow/commands.js');
+    const prod = await import('../src/workflow/production.js');
+    const { makeCtx, projectWithBrief } = await import('./helpers.js');
+    const ctx = makeCtx();
+    const p = projectWithBrief(ctx);
+    cmd.updateProject(ctx, p.id, { settings: { generator: 'higgsfield' } });
+    cmd.completeBrief(ctx, p.id);
+    await drain(ctx);
+    const v = listScripts(ctx.db, p.id)[0];
+    cmd.approveScriptInternal(ctx, v.id);
+    cmd.recordClientApproval(ctx, v.id, { approvedBy: 'לקוח' });
+    await drain(ctx);
+    const shots = listShots(ctx.db, currentStoryboard(ctx.db, p.id)!.id);
+    for (const s of shots) cmd.setShotApproval(ctx, s.id, 'approved');
+    cmd.approveStoryboard(ctx, p.id);
+    const sid = shots[0].id;
+    const mp4 = Buffer.from('fake mp4 bytes');
+    const clip = (model: string, variant = false) =>
+      prod.addExternalMedia(ctx, p.id, { kind: 'clip', shotId: sid, data: mp4, mime: 'video/mp4', filename: 'c.mp4', source: 'higgsfield-credits', model, variant });
+    const k1 = clip('Kling 3.0');
+    clip('Happy Wan Prime · 1080p', true);
+    clip('Seedance 2.0 Pro', true);
+    const app = await buildApp(ctx);
+
+    // העלאת קובץ עם variant=1 דרך הנתיב
+    const boundary = '----apos-test';
+    const body = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="k2.mp4"\r\nContent-Type: video/mp4\r\n\r\n`),
+      mp4,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const up = await app.inject({
+      method: 'POST',
+      url: `/api/projects/${p.id}/media/upload?kind=clip&shotId=${sid}&model=${encodeURIComponent('Kling 3.0')}&variant=1&note=${encodeURIComponent('טייק שני')}`,
+      headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+      payload: body,
+    });
+    expect(up.statusCode).toBe(201);
+    expect(getMedia(ctx.db, k1.id)!.status).toBe('ready');
+
+    const r = await app.inject({ method: 'GET', url: `/api/projects/${p.id}/storyboard` });
+    const takes = r.json().clipTakes[sid] as { version: number; status: string; note: string; engine: { short: string } }[];
+    expect(takes.map((t) => t.version)).toEqual([1, 2, 3, 4]);
+    expect(takes.map((t) => t.engine.short)).toEqual(['Kling', 'Happy Wan', 'Seedance', 'Kling']);
+    expect(takes.every((t) => t.status === 'ready')).toBe(true);
+    expect(takes[3].note).toBe('טייק שני');
+    expect(r.json().clipTakes[shots[1].id]).toBeUndefined();
+
+    // בלי variant — הטייק הקודם מוחלף (ההתנהגות הרגילה לא השתנתה)
+    const up2 = await app.inject({
+      method: 'POST',
+      url: `/api/projects/${p.id}/media/upload?kind=clip&shotId=${sid}&model=Kling`,
+      headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+      payload: body,
+    });
+    expect(up2.statusCode).toBe(201);
+    expect(getMedia(ctx.db, up.json().id)!.status).toBe('rejected');
   });
 });

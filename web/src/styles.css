@@ -1368,6 +1368,28 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 /* המנוע שבו נוצר הטייק (NB / GPT / ...) — בפינה העליונה של התמונה הממוזערת */
 .take-thumb .take-engine { position: absolute; top: 0; inset-inline: 0; font-size: 9px; line-height: 13px; font-weight: 700; text-align: center; background: rgba(37, 99, 235, 0.85); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: ltr; }
 .take-thumb .take-engine.unknown { background: rgba(120, 120, 120, 0.85); }
+/* כל ההנפשות של השוט בכרטיס — שורה אחת לפי מנוע (Kling · 4 | Happy Wan · 2), נגללת לרוחב; נגן גדול רק לטייק שנבחר */
+.clip-takes { padding: 6px 10px 0; display: flex; flex-direction: column; gap: 6px; direction: rtl; text-align: right; }
+.clip-takes-row { display: flex; align-items: center; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.clip-takes-title { flex: 0 0 auto; white-space: nowrap; }
+.clip-group { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; padding-inline-start: 8px; border-inline-start: 1px solid var(--border); }
+.clip-group-chip { flex: 0 0 auto; font-size: 11px; font-weight: 700; line-height: 18px; padding: 0 7px; border-radius: 9px; background: rgba(37, 99, 235, 0.12); color: var(--text); white-space: nowrap; }
+.clip-tile { flex: 0 0 auto; width: 46px; height: 68px; padding: 0; border: 2px solid var(--border); border-radius: 6px; background: #000; cursor: pointer; position: relative; overflow: hidden; }
+.clip-tile video { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.clip-tile span { position: absolute; inset-inline: 0; bottom: 0; font-size: 10px; line-height: 14px; text-align: center; background: rgba(0, 0, 0, 0.55); color: #fff; }
+.clip-tile .clip-tile-status { position: absolute; top: 0; inset-inline: 0; font-size: 9px; line-height: 13px; font-weight: 700; text-align: center; color: #fff; background: rgba(100, 100, 100, 0.85); white-space: nowrap; }
+.clip-tile .clip-tile-status.st-approved { background: color-mix(in srgb, var(--ok) 85%, #000); }
+.clip-tile .clip-tile-status.st-ready { background: rgba(37, 99, 235, 0.85); }
+.clip-tile .clip-tile-status.st-failed { background: rgba(185, 28, 28, 0.85); }
+.clip-tile.st-rejected video { opacity: 0.6; }
+.clip-tile.st-approved { border-color: color-mix(in srgb, var(--ok) 70%, transparent); }
+.clip-tile.on { border-color: var(--accent, #2563eb); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #2563eb) 35%, transparent); }
+.clip-player { display: flex; flex-direction: column; gap: 6px; }
+.clip-player video { display: block; width: 100%; max-height: 240px; background: #000; border-radius: 6px; object-fit: contain; }
+.clip-player-info { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; color: var(--muted); }
+.clip-player-info > .row { width: 100%; align-items: center; }
+.clip-engine-label { align-self: stretch; text-align: right; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clip-note { white-space: pre-wrap; cursor: pointer; color: var(--text); }
 .shot-head { align-items: center; flex-wrap: nowrap; min-width: 0; }
 
 /* טייס — שאלות לפני ההפקה: שתי עמודות, שאלה בשורה אחת, הסבר בטולטיפ, ברירת מחדל בתוך השדה */

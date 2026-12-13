@@ -236,6 +236,16 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       (frameTakes[m.shotId] ??= []).push({ id: m.id, version: m.version, status: m.status, note: m.note ?? '', createdAt: m.createdAt, engine: mediaEngine(m) });
     }
     for (const list of Object.values(frameTakes)) list.sort((a, b) => a.version - b.version);
+    // כל ההנפשות של כל שוט (קליפים וליפסינק, מהישן לחדש) — לקבוצות לפי מנוע בכרטיס השוט, לא רק האחרונה
+    const clipTakes: Record<
+      string,
+      { id: string; kind: string; version: number; status: string; note: string; createdAt: string; engine: MediaEngine; mime: string | null; durationSec: number | null }[]
+    > = {};
+    for (const m of media.all) {
+      if ((m.kind !== 'clip' && m.kind !== 'lipsync') || !m.shotId || !m.assetId) continue;
+      (clipTakes[m.shotId] ??= []).push({ id: m.id, kind: m.kind, version: m.version, status: m.status, note: m.note ?? '', createdAt: m.createdAt, engine: mediaEngine(m), mime: m.mime, durationSec: m.durationSec });
+    }
+    for (const list of Object.values(clipTakes)) list.sort((a, b) => a.version - b.version || a.createdAt.localeCompare(b.createdAt));
     return {
       versions,
       storyboard,
@@ -252,6 +262,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       // שוטים שתוקנו אחרי שהועלתה להם תמונה — התמונה בסטורי בורד ישנה
       previewOutdated: [...prod.stalePreviewShots(ctx, id)],
       frameTakes,
+      clipTakes,
       // שוטים ש-Claude מתקן עכשיו לפי ההערה
       fixing: [...cmd.activeShotFixes(ctx, id)],
       // שוטים עם הערה שכבר נוצרה להם תמונה חדשה אחריה — ההערה טופלה ולא חוסמת את "סגור עריכה"
@@ -574,6 +585,8 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       source: q.source || 'manual',
       hfCredits: q.hfCredits ? Number(q.hfCredits) : null,
       note: q.note,
+      // variant=1: טייק נוסף לצד הנוכחי — לא דוחה אותו ולא פותח מחדש את שער השלב (כמו from-url)
+      variant: q.variant === '1' || q.variant === 'true',
       sourceKey: q.sourceKey,
     });
   });

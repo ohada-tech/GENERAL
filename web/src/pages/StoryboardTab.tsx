@@ -34,6 +34,8 @@ interface StoryboardData {
   frames?: Record<string, { mediaId: string; assetId?: string | null; status: string; version: number; outdated?: boolean }>;
   /** כל הטייקים של כל שוט, מהישן לחדש */
   frameTakes?: Record<string, FrameTake[]>;
+  /** כל ההנפשות (קליפים וליפסינק) של כל שוט, מהישנה לחדשה — מקובצות לפי מנוע בכרטיס */
+  clipTakes?: Record<string, ClipTake[]>;
   /** שוטים ש-Claude מתקן עכשיו לפי ההערה */
   fixing?: string[];
   /** שוטים עם הערה שכבר נוצרה להם תמונה חדשה אחריה — ההערה טופלה ולא חוסמת את "סגור עריכה" */
@@ -441,6 +443,14 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                     });
                   }}
                 />
+                <ClipTakes
+                  takes={data?.clipTakes?.[s.id] ?? []}
+                  busy={act.busy}
+                  canPick={sb.status !== 'superseded'}
+                  onPick={async (id) => {
+                    await post(`/api/media/${id}/pick`);
+                  }}
+                />
                 {sb.status !== 'superseded' && <ShotFrameControls p={prod} shotId={s.id} shotApproved={s.approval === 'approved'} />}
                 <ShotFixBox shot={s} fixing={fixing.has(s.id)} readOnly={readOnly} onChanged={refresh} />
                 {sb.status !== 'superseded' && (
@@ -556,6 +566,97 @@ function TakesStrip({
               ✓ קבע כטייק של השוט
             </button>
           )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+type ClipTake = FrameTake & { kind?: string; mime?: string | null; durationSec?: number | null };
+
+const CLIP_STATUS: Record<string, string> = { approved: 'נבחר', ready: 'ממתין', rejected: 'נפסל', failed: 'נכשל', generating: 'בעבודה' };
+
+/**
+ * כל ההנפשות של השוט, מקובצות לפי המנוע/הכלי שבו נוצרו (Kling · 4, Happy Wan · 2, Seedance · 6).
+ * שורה אחת שנגללת לרוחב; לחיצה על טייק פותחת אותו גדול בכרטיס, ומשם אפשר להפוך אותו לטייק של השוט.
+ */
+function ClipTakes({ takes, busy, canPick, onPick }: { takes: ClipTake[]; busy: boolean; canPick: boolean; onPick: (id: string) => Promise<void> }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [noteOpen, setNoteOpen] = useState(false);
+  if (takes.length === 0) return null;
+  // קבוצות לפי שם המנוע הקצר, בסדר הגרסה הראשונה של כל קבוצה (הטייקים כבר ממוינים לפי גרסה)
+  const groups = new Map<string, ClipTake[]>();
+  for (const t of takes) {
+    const key = t.engine?.short || '?';
+    const list = groups.get(key);
+    if (list) list.push(t);
+    else groups.set(key, [t]);
+  }
+  const sel = takes.find((t) => t.id === openId) ?? null;
+  const select = (id: string) => {
+    setNoteOpen(false);
+    setOpenId((cur) => (cur === id ? null : id));
+  };
+  return (
+    <div className="clip-takes" dir="rtl">
+      <div className="clip-takes-row" role="listbox" aria-label="הנפשות של השוט">
+        <strong className="clip-takes-title small">הנפשות ({takes.length})</strong>
+        {[...groups.entries()].map(([engine, list]) => (
+          <div key={engine} className="clip-group">
+            <span className="clip-group-chip" dir="ltr" title={list[0].engine?.label ?? engine}>
+              {engine} · {list.length}
+            </span>
+            {list.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="option"
+                aria-selected={t.id === openId}
+                className={`clip-tile st-${t.status}${t.id === openId ? ' on' : ''}`}
+                title={`${t.kind === 'lipsync' ? 'ליפסינק ' : ''}v${t.version} · ${t.engine?.label ?? engine} · ${CLIP_STATUS[t.status] ?? t.status}${t.note ? ` · ${t.note}` : ''}`}
+                onClick={() => select(t.id)}
+              >
+                <video src={`/api/media/${t.id}/file#t=0.1`} muted preload="metadata" playsInline />
+                <b className={`clip-tile-status st-${t.status}`}>{CLIP_STATUS[t.status] ?? t.status}</b>
+                <span>
+                  {t.kind === 'lipsync' ? 'LS ' : ''}v{t.version}
+                </span>
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+      {sel && (
+        <div className="clip-player">
+          <video key={sel.id} src={`/api/media/${sel.id}/file`} controls autoPlay muted loop playsInline />
+          <div className="clip-player-info small">
+            <div className="row between gap-s">
+              <span>
+                <strong>
+                  {sel.kind === 'lipsync' ? 'ליפסינק ' : ''}v{sel.version}
+                </strong>{' '}
+                · {CLIP_STATUS[sel.status] ?? sel.status}
+                {sel.durationSec ? ` · ${Math.round(sel.durationSec * 10) / 10}ש׳` : ''}
+              </span>
+              <button type="button" className="btn btn-sm" onClick={() => setOpenId(null)} aria-label="סגור">
+                ✕
+              </button>
+            </div>
+            {/* שם המנוע המלא (Happy Wan Prime · 1080p · Higgsfield) — בשורה משלו ובבידוד LTR, כדי שלא יתפרק בתוך העברית */}
+            <div className="clip-engine-label" dir="ltr" title={sel.engine?.label ?? '?'}>
+              {sel.engine?.label ?? '?'}
+            </div>
+            {sel.note && (
+              <div className={`clip-note${noteOpen ? '' : ' clamp-2'}`} onClick={() => setNoteOpen((o) => !o)} title={noteOpen ? 'הצג פחות' : 'הצג הכול'}>
+                {sel.note}
+              </div>
+            )}
+            {canPick && sel.status !== 'approved' && (
+              <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void onPick(sel.id)}>
+                ✓ להפוך לטייק של השוט
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

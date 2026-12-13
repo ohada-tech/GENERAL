@@ -37,6 +37,8 @@ const OTHER: { re: RegExp; short: string; name: string }[] = [
   { re: /\bveo/i, short: 'Veo', name: 'Veo' },
   { re: /sora/i, short: 'Sora', name: 'Sora' },
   { re: /hailuo|minimax/i, short: 'Hailuo', name: 'Hailuo' },
+  // Happy Wan ("Happy Wan Prime · 1080p") הוא מנוע נפרד — לפני Wan הכללי, כדי שלא ייספר כ-Wan
+  { re: /happy\s*wan/i, short: 'Happy Wan', name: 'Happy Wan' },
   { re: /\bwan\b|wan[-\s]?2/i, short: 'Wan', name: 'Wan' },
   { re: /runway/i, short: 'Runway', name: 'Runway' },
   { re: /midjourney|\bmj\b/i, short: 'MJ', name: 'Midjourney' },
