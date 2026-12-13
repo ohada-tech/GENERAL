@@ -581,8 +581,31 @@ const CLIP_STATUS: Record<string, string> = { approved: 'נבחר', ready: 'ממ
 /**
  * כל ההנפשות של השוט, מקובצות לפי המנוע/הכלי שבו נוצרו (Kling · 4, Happy Wan · 2, Seedance · 6).
  * שורה אחת שנגללת לרוחב; לחיצה על טייק פותחת אותו גדול בכרטיס, ומשם אפשר להפוך אותו לטייק של השוט.
- * התמונות הממוזערות לא טוענות את הסרטונים (preload="none" ותמונת השוט כפוסטר) — רק הנגן של הטייק שנפתח טוען קובץ.
+ * כל תמונה ממוזערת מציגה את הפריים הראשון של הטייק שלה, אבל טוענת אותו רק כשהיא נכנסת למסך (IntersectionObserver),
+ * כך שפרויקט עם עשרות טייקים לא טוען את כולם בפתיחת הסטורי בורד. עד אז — תמונת השוט כפוסטר.
  */
+function LazyClipThumb({ id, poster }: { id: string; poster?: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || near) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setNear(true);
+      return;
+    }
+    const io = new IntersectionObserver((es) => {
+      if (es.some((e) => e.isIntersecting)) {
+        setNear(true);
+        io.disconnect();
+      }
+    }, { rootMargin: '150px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [near]);
+  return <video ref={ref} src={near ? `/api/media/${id}/file#t=0.1` : undefined} poster={poster} muted preload={near ? 'metadata' : 'none'} playsInline />;
+}
+
 function ClipTakes({
   takes,
   poster,
@@ -636,7 +659,7 @@ function ClipTakes({
                 title={`${t.kind === 'lipsync' ? 'ליפסינק ' : ''}v${t.version} · ${t.engine?.label ?? engine} · ${statusLabel(t)}${t.note ? ` · ${t.note}` : ''}`}
                 onClick={() => select(t.id)}
               >
-                <video src={`/api/media/${t.id}/file`} poster={poster} muted preload="none" playsInline />
+                <LazyClipThumb id={t.id} poster={poster} />
                 <b className={`clip-tile-status st-${t.status}${statusLabel(t) === 'בסיס' ? ' base' : ''}`}>{statusLabel(t)}</b>
                 <span>
                   {t.kind === 'lipsync' ? 'LS ' : ''}v{t.version}
