@@ -346,18 +346,21 @@ function OverviewTab({ detail, reload }: TabProps) {
                   <td className="muted">{def.number}</td>
                   <td>
                     {tab ? <Link to={`/projects/${project.id}/${tab}`}>{def.label}</Link> : def.label}
-                    <div className="small muted">{def.labelEn}</div>
                   </td>
                   <td>
                     {s.availability === 'planned' ? <ModeTag mode="planned" /> : <StatusBadge status={s.status} />}
                   </td>
                   <td className="small">{s.detail}</td>
-                  <td className="small">
-                    {s.milestones.map((m, i) => (
-                      <div key={i} className={m.done ? 'ms-done' : 'ms-open'}>
-                        {m.done ? '✓' : '○'} {m.label}
-                      </div>
+                  {/* אבני דרך: רק מה שעוד פתוח; מה שנעשה נספר כ-✓ N (הרשימה המלאה בטולטיפ) */}
+                  <td className="small ms-cell" title={s.milestones.map((m) => `${m.done ? '✓' : '○'} ${m.label}`).join('\n')}>
+                    {s.milestones.filter((m) => !m.done).map((m, i) => (
+                      <div key={i} className="ms-open">○ {m.label}</div>
                     ))}
+                    {s.milestones.some((m) => m.done) && (
+                      <span className="ms-done">
+                        ✓ {s.milestones.filter((m) => m.done).length}/{s.milestones.length}
+                      </span>
+                    )}
                   </td>
                 </tr>
               );

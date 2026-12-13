@@ -10,6 +10,7 @@ import { getJob, lastEventAt, listProjects, mapJob } from '../db/repo.js';
 import { ProviderError } from '../providers/types.js';
 import { emit } from '../workflow/events.js';
 import { HANDLERS, type JobHandler } from './handlers.js';
+import { clearJobSteps, runInJob } from '../services/step-cache.js';
 import { checkForgottenTimer } from '../services/time.js';
 import { closeDecidedQaAlerts, closeOldAttention, needsOwner, resolveAttention } from '../services/attention.js';
 import { sendMorningBrief } from '../services/morning.js';
@@ -170,7 +171,13 @@ async function execute(ctx: Ctx, job: Job, handlers: Record<JobType, JobHandler<
   }, 30_000);
   try {
     if (!handler) throw new GateError(`אין מטפל למשימה ${job.type}`);
-    const result = await handler.run(ctx, job);
+    // שלבים שהסתיימו בניסיון קודם של המשימה הזו לא רצים שוב (ראו step-cache.ts)
+    const result = await runInJob(ctx.db, job.id, () => handler.run(ctx, job));
+    try {
+      clearJobSteps(ctx.db, job.id);
+    } catch {
+      /* ignore */
+    }
     tx(ctx.db, () => {
       const cur = getJob(ctx.db, job.id);
       if (!cur || cur.status !== 'running') {

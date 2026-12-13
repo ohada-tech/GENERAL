@@ -14,6 +14,7 @@ import {
 } from './prompts.js';
 import { writeScriptTwoStep, type TextResult } from './writer.js';
 import { bridge, bridgeOffline } from '../services/bridge.js';
+import { cachedStep } from '../services/step-cache.js';
 import { ProviderError, type GenResult, type ProjectContext, type ScriptDraft, type TextProvider } from './types.js';
 
 export interface OpenAIConfig {
@@ -152,6 +153,16 @@ export class OpenAITextProvider implements TextProvider {
    * במצב "always" — רק המנוי.
    */
   private async complete<T>(
+    name: string,
+    schema: object | null,
+    messages: Array<{ role: string; content: string }>,
+    modelOverride?: string,
+  ): Promise<{ data: T; model: string; usage?: GenResult<T>['usage'] }> {
+    // ניסיון חוזר של אותה משימה: תשובה שכבר התקבלה לא נשלחת שוב ל-ChatGPT
+    return cachedStep(['openai', name, schema, messages, modelOverride ?? null], () => this.completeFresh<T>(name, schema, messages, modelOverride));
+  }
+
+  private async completeFresh<T>(
     name: string,
     schema: object | null,
     messages: Array<{ role: string; content: string }>,

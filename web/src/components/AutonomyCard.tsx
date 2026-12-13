@@ -54,7 +54,6 @@ export function AutonomyCard({ projectId }: { projectId?: string }) {
           <div key={c.label} title={c.hint}>
             <dt>{c.label}</dt>
             <dd>{c.value}</dd>
-            <span className="muted small">{c.hint}</span>
           </div>
         ))}
       </dl>
