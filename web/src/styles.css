@@ -1372,6 +1372,9 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .clip-takes { padding: 6px 10px 0; display: flex; flex-direction: column; gap: 6px; direction: rtl; text-align: right; }
 .clip-takes-row { display: flex; align-items: center; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
 .clip-takes-title { flex: 0 0 auto; white-space: nowrap; }
+/* אותם פסים בתוך חלון השוט: לכל הרוחב, מתחת לתמונה */
+.preview-box .takes-strip, .preview-box .clip-takes { align-self: stretch; padding-inline: 0; }
+.preview-box .take-thumb img { max-height: none; border-radius: 0; }
 .clip-group { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; padding-inline-start: 8px; border-inline-start: 1px solid var(--border); }
 .clip-group-chip { flex: 0 0 auto; font-size: 11px; font-weight: 700; line-height: 18px; padding: 0 7px; border-radius: 9px; background: rgba(37, 99, 235, 0.12); color: var(--text); white-space: nowrap; }
 .clip-tile { flex: 0 0 auto; width: 46px; height: 68px; padding: 0; border: 2px solid var(--border); border-radius: 6px; background: #000; cursor: pointer; position: relative; overflow: hidden; }

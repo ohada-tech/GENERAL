@@ -14,7 +14,7 @@ import {
   type ShotFields,
   type Storyboard,
 } from '@apos/shared';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { ConfirmButton, Empty, ErrorBox, Field, InlineError, Loading, ModeTag, Modal, StatusBadge, Tag } from '../components/ui';
@@ -216,6 +216,41 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
     if (frame) return `/api/media/${frame.mediaId}/file?v=${frame.assetId ?? ''}`;
     if (s.previewAssetId) return assetUrl(s.previewAssetId);
     return shotRefs(s.id).find((x) => x.status === 'approved' && x.imageUrl)?.imageUrl ?? undefined;
+  };
+  // הטייקים של השוט (תמונות והנפשות) — אותו פס בכרטיס ובחלון השוט
+  const shotTakes = (s: Shot) => {
+    const frame = data?.frames?.[s.id];
+    const preview = shotImage(s);
+    return (
+      <>
+        <TakesStrip
+          takes={data?.frameTakes?.[s.id] ?? []}
+          shownId={frame?.mediaId}
+          peekId={peek[s.id]}
+          busy={act.busy}
+          canPick={sb.status !== 'superseded'}
+          onPeek={(id) => setPeek((p) => ({ ...p, [s.id]: id }))}
+          onPick={async (id) => {
+            await post(`/api/media/${id}/pick`);
+            setPeek((p) => {
+              const n = { ...p };
+              delete n[s.id];
+              return n;
+            });
+          }}
+        />
+        <ClipTakes
+          takes={data?.clipTakes?.[s.id] ?? []}
+          poster={preview ? thumbUrl(preview) : undefined}
+          lipsyncShot={!!s.lipsync}
+          busy={act.busy}
+          canPick={sb.status !== 'superseded'}
+          onPick={async (id) => {
+            await post(`/api/media/${id}/pick`);
+          }}
+        />
+      </>
+    );
   };
   const sourceMode = sb.source === 'demo' ? 'demo' : sb.source === 'skeleton' ? 'manual' : 'auto';
 
@@ -427,32 +462,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                   {!s.imagePrompt && <div className="small warn-text">חסר פרומפט תמונה</div>}
                 </div>
                 </button>
-                <TakesStrip
-                  takes={data?.frameTakes?.[s.id] ?? []}
-                  shownId={frame?.mediaId}
-                  peekId={peek[s.id]}
-                  busy={act.busy}
-                  canPick={sb.status !== 'superseded'}
-                  onPeek={(id) => setPeek((p) => ({ ...p, [s.id]: id }))}
-                  onPick={async (id) => {
-                    await post(`/api/media/${id}/pick`);
-                    setPeek((p) => {
-                      const n = { ...p };
-                      delete n[s.id];
-                      return n;
-                    });
-                  }}
-                />
-                <ClipTakes
-                  takes={data?.clipTakes?.[s.id] ?? []}
-                  poster={preview ? thumbUrl(preview) : undefined}
-                  lipsyncShot={!!s.lipsync}
-                  busy={act.busy}
-                  canPick={sb.status !== 'superseded'}
-                  onPick={async (id) => {
-                    await post(`/api/media/${id}/pick`);
-                  }}
-                />
+                {shotTakes(s)}
                 {sb.status !== 'superseded' && <ShotFrameControls p={prod} shotId={s.id} shotApproved={s.approval === 'approved'} />}
                 <ShotFixBox shot={s} fixing={fixing.has(s.id)} readOnly={readOnly} onChanged={refresh} />
                 {sb.status !== 'superseded' && (
@@ -495,6 +505,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           }}
           onChanged={refresh}
           imageUrl={shotImage(current)}
+          takes={shotTakes(current)}
           fixing={fixing.has(current.id)}
           fullView={fullView}
           onFullView={setFullView}
@@ -819,6 +830,7 @@ function ShotEditor({
   fixing,
   fullView,
   onFullView,
+  takes,
 }: {
   projectId: string;
   shot: Shot;
@@ -839,6 +851,8 @@ function ShotEditor({
   fixing: boolean;
   fullView: boolean;
   onFullView: (open: boolean) => void;
+  /** פס הטייקים של השוט (תמונות והנפשות): הצצה וקביעת טייק גם מתוך החלון */
+  takes?: ReactNode;
 }) {
   const [f, setF] = useState<Shot>(shot);
   const [dirty, setDirty] = useState(false);
@@ -1064,6 +1078,7 @@ function ShotEditor({
             ) : (
               <div className="muted small">אין תמונה לשוט. ניתן להעלות פריים שנוצר ידנית.</div>
             )}
+            {takes}
             {/* החלפת תמונה מותרת גם בסטורי בורד מאושר (נכנסת כגרסה חדשה בהפקה), לא בגרסה ישנה */}
             {!refsLocked && (
               <div className="row gap-s">
