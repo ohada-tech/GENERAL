@@ -701,4 +701,20 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (job_id, key)
   );
   `,
+  /* v37 — טייק שנמחק מהסטורי בורד: מה שהוא עלה נשאר בחשבון התקציב והעלות, הגרסה שלו לא חוזרת, והקובץ שלו לא חוזר לספרייה */ `
+  CREATE TABLE deleted_media (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    shot_id TEXT,
+    kind TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    asset_id TEXT,
+    spent_credits REAL NOT NULL DEFAULT 0,
+    cost_credits REAL,
+    deleted_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_deleted_media_project ON deleted_media(project_id, kind);
+  `,
 ];

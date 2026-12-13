@@ -151,8 +151,9 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
       try {
         return await api.del<{ ok: boolean }>(`/api/media/${take.id}`);
       } catch (e) {
+        // הסירוב מוצג פעם אחת, בחלון ליד הטייק — לא גם בפס השגיאה של הדף
         refused = e instanceof Error ? e.message : String(e);
-        throw e;
+        return undefined;
       }
     });
     if (refused) {
@@ -588,7 +589,8 @@ function TakesStrip({
   onPick: (id: string) => Promise<void>;
   onDelete: (take: FrameTake) => Promise<boolean>;
 }) {
-  if (takes.length < 2) return null;
+  // טייק יחיד מוצג בפס רק כשאפשר למחוק אותו (אחרת אין כאן מה לבחור)
+  if (takes.length === 0 || (takes.length === 1 && !(canPick && canDeleteTake(takes[0])))) return null;
   const active = peekId ?? shownId;
   const sel = takes.find((x) => x.id === active);
   return (

@@ -208,8 +208,13 @@ export function registerPhotoeditRoutes(app: FastifyInstance, ctx: Ctx) {
          WHERE m.project_id = ? AND a.mime LIKE 'image/%' ORDER BY m.created_at DESC LIMIT 400`,
       )
       .all(pid) as Array<{ id: string; kind: string; version: number; status: string; shot: number | null; created_at: string }>;
+    // גם הקובץ של טייק שנמחק מהסטורי בורד לא חוזר לספרייה (הוא נמחק "מהדף ומההיסטוריה")
     const mediaAssetIds = new Set(
-      (ctx.db.prepare('SELECT asset_id FROM media WHERE project_id = ? AND asset_id IS NOT NULL').all(pid) as Array<{ asset_id: string }>).map((r) => r.asset_id),
+      (
+        ctx.db
+          .prepare('SELECT asset_id FROM media WHERE project_id = ? AND asset_id IS NOT NULL UNION SELECT asset_id FROM deleted_media WHERE project_id = ? AND asset_id IS NOT NULL')
+          .all(pid, pid) as Array<{ asset_id: string }>
+      ).map((r) => r.asset_id),
     );
     return {
       project: p,

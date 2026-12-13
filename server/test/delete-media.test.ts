@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { edlSchema } from '@apos/shared';
 import { buildApp } from '../src/app.js';
 import { currentStoryboard, getMedia, listScripts, listShots } from '../src/db/repo.js';
 import { drain } from '../src/jobs/worker.js';
 import * as cmd from '../src/workflow/commands.js';
 import * as prod from '../src/workflow/production.js';
+import { usageFor } from '../src/services/usage.js';
 import { makeCtx, projectWithBrief, sampleMedia } from './helpers.js';
 
 /** פרויקט עם סטורי בורד מאושר, מוכן להעלאת טייקים לשוט הראשון */
@@ -82,18 +84,74 @@ describe('מחיקת טייק (DELETE /api/media/:id)', () => {
     expect(ev.message).toBe(`נמחק טייק v2 (הנפשה) משוט ${shotNumber}`);
   });
 
-  it('הפניות לטייק שנמחק מתנקות: אישורי חדר התיקונים נמחקים, הערות וסבב עריכה נשארים בלי הפניה', async () => {
-    const { ctx, p, sid, frame } = await setup();
-    const f1 = frame();
+  it('רק טייק של שוט נמחק: סרטון וקריינות מקבלים 409 ונשארים', async () => {
+    const { ctx, p, app } = await setup();
     const at = ctx.now().toISOString();
-    ctx.db.prepare('INSERT INTO review_approvals (project_id, media_id, shot_id, approved_at) VALUES (?, ?, ?, ?)').run(p.id, f1.id, sid, at);
+    const add = (id: string, kind: string) =>
+      ctx.db
+        .prepare("INSERT INTO media (id, project_id, shot_id, kind, version, status, provider, created_at, updated_at) VALUES (?, ?, NULL, ?, 1, 'ready', 'ffmpeg', ?, ?)")
+        .run(id, p.id, kind, at, at);
+    add('fin1', 'final');
+    add('vo1', 'voiceover');
+    for (const id of ['fin1', 'vo1']) {
+      const r = await app.inject({ method: 'DELETE', url: `/api/media/${id}` });
+      expect(r.statusCode).toBe(409);
+      expect(getMedia(ctx.db, id)).not.toBeNull();
+    }
+  });
+
+  it('העלות של טייק שנמחק נשארת בתקציב ובעלות הפרויקט, ויומן היגספילד נשאר בלי הפניה', async () => {
+    const { ctx, p, sid, frame } = await setup();
+    frame();
+    const f2 = frame(true);
+    ctx.db.prepare("UPDATE media SET provider = 'kie', cost_credits = 40 WHERE id = ?").run(f2.id);
+    const at = ctx.now().toISOString();
+    ctx.db.prepare("INSERT INTO hf_runs (id, project_id, stage, scope, status, requested_at) VALUES ('r1', ?, 'images', 'all', 'done', ?)").run(p.id, at);
     ctx.db
-      .prepare("INSERT INTO review_notes (id, project_id, media_id, shot_id, shot_number, kind, at_sec, text, done, revision_id, created_at) VALUES ('n1', ?, ?, ?, 1, 'shot', NULL, 'הערה', 0, NULL, ?)")
-      .run(p.id, f1.id, sid, at);
-    ctx.db.prepare("INSERT INTO edit_runs (id, project_id, status, edl, media_id, requested_at) VALUES ('e1', ?, 'done', '{}', ?, ?)").run(p.id, f1.id, at);
-    prod.deleteMedia(ctx, f1.id);
-    expect(ctx.db.prepare('SELECT COUNT(*) AS n FROM review_approvals WHERE media_id = ?').get(f1.id)).toEqual({ n: 0 });
-    expect(ctx.db.prepare("SELECT media_id, text FROM review_notes WHERE id = 'n1'").get()).toEqual({ media_id: null, text: 'הערה' });
-    expect(ctx.db.prepare("SELECT media_id FROM edit_runs WHERE id = 'e1'").get()).toEqual({ media_id: null });
+      .prepare("INSERT INTO hf_run_items (id, run_id, project_id, shot_id, kind, status, media_id, est_credits, credits, updated_at) VALUES ('i1', 'r1', ?, ?, 'frame', 'done', ?, 40, 40, ?)")
+      .run(p.id, sid, f2.id, at);
+    const spent = prod.spentCredits(ctx, p.id);
+    const kie = usageFor(ctx, p.id)!.kieCredits;
+    expect(kie).toBe(40);
+    prod.deleteMedia(ctx, f2.id);
+    expect(prod.spentCredits(ctx, p.id)).toBe(spent);
+    expect(usageFor(ctx, p.id)!.kieCredits).toBe(kie);
+    expect(ctx.db.prepare("SELECT media_id, credits FROM hf_run_items WHERE id = 'i1'").get()).toEqual({ media_id: null, credits: 40 });
+  });
+
+  it('מספר הגרסה של טייק שנמחק לא חוזר', async () => {
+    const { ctx, frame } = await setup();
+    frame();
+    const f2 = frame(true);
+    expect(f2.version).toBe(2);
+    prod.deleteMedia(ctx, f2.id);
+    expect(getMedia(ctx.db, frame(true).id)!.version).toBe(3);
+  });
+
+  it('טייק שעריכה בתור צריכה לא נמחק; אחרי שהעריכה הסתיימה — נמחק', async () => {
+    const { ctx, p, sid, clip, app } = await setup();
+    clip('Kling 3.0');
+    const c2 = clip('Seedance 2.0 Pro', true);
+    const edl = { width: 1080, height: 1920, durationSec: 2, clips: [{ shotId: sid, src: `media:${c2.id}`, start: 0, end: 2 }] };
+    expect(edlSchema.safeParse(edl).success).toBe(true);
+    ctx.db.prepare("INSERT INTO edit_runs (id, project_id, status, round, edl, requested_at) VALUES ('e1', ?, 'queued', 3, ?, ?)").run(p.id, JSON.stringify(edl), ctx.now().toISOString());
+    const r = await app.inject({ method: 'DELETE', url: `/api/media/${c2.id}` });
+    expect(r.statusCode).toBe(409);
+    expect(JSON.stringify(r.json())).toContain('סבב 3');
+    expect(getMedia(ctx.db, c2.id)).not.toBeNull();
+    ctx.db.prepare("UPDATE edit_runs SET status = 'done' WHERE id = 'e1'").run();
+    expect((await app.inject({ method: 'DELETE', url: `/api/media/${c2.id}` })).statusCode).toBe(200);
+  });
+
+  it('אחרי מחיקה: הפעולה נרשמת ביומן עם הפרויקט, והקובץ לא חוזר לספריית PHOTOEDIT', async () => {
+    const { ctx, p, frame, app } = await setup();
+    frame();
+    const f2 = frame(true);
+    const assetId = getMedia(ctx.db, f2.id)!.assetId;
+    expect((await app.inject({ method: 'DELETE', url: `/api/media/${f2.id}` })).statusCode).toBe(200);
+    expect(ctx.db.prepare("SELECT project_id FROM action_log WHERE method = 'DELETE' AND ref = ?").get(f2.id)).toEqual({ project_id: p.id });
+    const lib = (await app.inject({ method: 'GET', url: `/api/photoedit/sources/${p.id}` })).json() as { images: { id: string }[] };
+    expect(lib.images.map((i) => i.id)).not.toContain(`a:${assetId}`);
+    expect(lib.images.map((i) => i.id)).not.toContain(`m:${f2.id}`);
   });
 });

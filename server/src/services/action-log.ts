@@ -21,7 +21,8 @@ export function actorOf(ctx: Ctx, req: FastifyRequest): LogActor {
 function projectOf(ctx: Ctx, params: Record<string, string>, route: string): string | null {
   if (route.startsWith('/api/projects/:id')) return params.id ?? null;
   const one = (sql: string, id: string | undefined) => (id ? ((ctx.db.prepare(sql).get(id) as { project_id: string } | undefined)?.project_id ?? null) : null);
-  if (params.mid) return one('SELECT project_id FROM media WHERE id = ?', params.mid);
+  // טייק שנמחק בבקשה הזו: השורה כבר איננה כשהיומן נכתב, אבל הפרויקט שלו נשמר ב-deleted_media
+  if (params.mid) return one('SELECT project_id FROM media WHERE id = ?', params.mid) ?? one('SELECT project_id FROM deleted_media WHERE id = ?', params.mid);
   if (params.vid) return one('SELECT project_id FROM script_versions WHERE id = ?', params.vid);
   if (params.sid) return one('SELECT b.project_id AS project_id FROM shots s JOIN storyboards b ON b.id = s.storyboard_id WHERE s.id = ?', params.sid) ?? one('SELECT project_id FROM storyboards WHERE id = ?', params.sid);
   return null;
