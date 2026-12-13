@@ -278,6 +278,20 @@ describe('A: realism pass', () => {
   });
 });
 
+describe('answer to an open question after the owner deleted one of its takes', () => {
+  it('media.accept skips the deleted take and accepts the rest (no 404 that rolls back the answer)', async () => {
+    const ctx = makeCtx();
+    const { pid, shots } = await ready(ctx);
+    const a = frame(ctx, pid, shots[0].id);
+    const b = frame(ctx, pid, shots[1].id);
+    prod.deleteMedia(ctx, b.id);
+    const ap = autopilot(ctx, pid);
+    const r = execute(ctx, ap.run(), { do: 'media.accept', mediaIds: [a.id, b.id] }, 'k', null, { answer: ownerAnswer({ chosen: 'accept' }) });
+    expect(r).toEqual({ mediaIds: [a.id] });
+    expect((getMedia(ctx.db, a.id)!.params.qa as { verdict?: string }).verdict).toBe('pass');
+  });
+});
+
 /* ---------------- C ---------------- */
 
 describe('C: lipsync flag on the storyboard', () => {

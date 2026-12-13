@@ -143,6 +143,35 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
     if (r !== undefined) await refresh();
     return r;
   };
+  /** מחיקת טייק (תמונה או הנפשה) — אחרי אישור; טייק מאושר השרת מסרב, וההודעה שלו מוצגת */
+  const deleteTake = async (shotId: string, take: { id: string; version: number }): Promise<boolean> => {
+    if (!window.confirm(`למחוק את טייק v${take.version}? אי אפשר לשחזר.`)) return false;
+    let refused = '';
+    const r = await act.run(async () => {
+      try {
+        return await api.del<{ ok: boolean }>(`/api/media/${take.id}`);
+      } catch (e) {
+        // הסירוב מוצג פעם אחת, בחלון ליד הטייק — לא גם בפס השגיאה של הדף
+        refused = e instanceof Error ? e.message : String(e);
+        return undefined;
+      }
+    });
+    if (refused) {
+      window.alert(refused);
+      // המצב בשרת השתנה (למשל הטייק אושר בינתיים) — מרעננים כדי שהכפתור ייעלם
+      await refresh();
+      return false;
+    }
+    if (r === undefined) return false;
+    setPeek((p) => {
+      if (p[shotId] !== take.id) return p;
+      const n = { ...p };
+      delete n[shotId];
+      return n;
+    });
+    await refresh();
+    return true;
+  };
 
   if (loading && !data) return <Loading />;
   if (error && !data) return <ErrorBox error={error} onRetry={reload} />;
@@ -230,6 +259,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           busy={act.busy}
           canPick={sb.status !== 'superseded'}
           onPeek={(id) => setPeek((p) => ({ ...p, [s.id]: id }))}
+          onDelete={(t) => deleteTake(s.id, t)}
           onPick={async (id) => {
             await post(`/api/media/${id}/pick`);
             setPeek((p) => {
@@ -248,6 +278,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           onPick={async (id) => {
             await post(`/api/media/${id}/pick`);
           }}
+          onDelete={(t) => deleteTake(s.id, t)}
         />
       </>
     );
@@ -524,6 +555,29 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
 
 type FrameTake = { id: string; version: number; status: string; note: string; createdAt: string; engine?: MediaEngine };
 
+/** טייק מאושר (או כזה שעוד נוצר) לא נמחק — בטל אישור קודם */
+const canDeleteTake = (t: { status: string }) => t.status !== 'approved' && t.status !== 'generating';
+
+/** כפתור מחיקה קטן בפינת טייק — מופיע במעבר עכבר (ותמיד במסך מגע); לא מפעיל את הלחיצה של הטייק עצמו */
+function TakeDeleteButton({ disabled, onDelete }: { disabled: boolean; onDelete: () => void }) {
+  return (
+    <button
+      type="button"
+      className="take-del"
+      aria-label="מחק טייק"
+      title="מחק טייק"
+      disabled={disabled}
+      onClick={(e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        onDelete();
+      }}
+    >
+      🗑
+    </button>
+  );
+}
+
 const TAKE_STATUS: Record<string, string> = { approved: 'מאושר', ready: 'ממתין', rejected: 'הוחלף', failed: 'נכשל', generating: 'בעבודה' };
 
 /** כל הטייקים של השוט כתמונות ממוזערות, כמו בדף מוצר: לחיצה מציגה את הטייק בכרטיס, ו"קבע" הופך אותו לטייק של השוט */
@@ -535,6 +589,7 @@ function TakesStrip({
   canPick,
   onPeek,
   onPick,
+  onDelete,
 }: {
   takes: FrameTake[];
   shownId?: string;
@@ -543,27 +598,31 @@ function TakesStrip({
   canPick: boolean;
   onPeek: (id: string) => void;
   onPick: (id: string) => Promise<void>;
+  onDelete: (take: FrameTake) => Promise<boolean>;
 }) {
-  if (takes.length < 2) return null;
+  // טייק יחיד מוצג בפס רק כשאפשר למחוק אותו (אחרת אין כאן מה לבחור)
+  if (takes.length === 0 || (takes.length === 1 && !(canPick && canDeleteTake(takes[0])))) return null;
   const active = peekId ?? shownId;
   const sel = takes.find((x) => x.id === active);
   return (
     <div className="takes-strip">
       <div className="takes-row" role="listbox" aria-label="טייקים של השוט">
         {[...takes].reverse().map((x) => (
-          <button
-            key={x.id}
-            type="button"
-            role="option"
-            aria-selected={x.id === active}
-            className={`take-thumb st-${x.status}${x.id === active ? ' on' : ''}${x.id === shownId ? ' shown' : ''}`}
-            title={`v${x.version} · ${x.engine ? `${x.engine.label} · ` : ''}${TAKE_STATUS[x.status] ?? x.status}${x.note ? ` · ${x.note}` : ''}`}
-            onClick={() => onPeek(x.id)}
-          >
-            <img src={thumbUrl(`/api/media/${x.id}/file`)} alt={`v${x.version}`} loading="lazy" />
-            {x.engine && <b className={`take-engine${x.engine.known ? '' : ' unknown'}`}>{x.engine.short}</b>}
-            <span>v{x.version}</span>
-          </button>
+          <div key={x.id} className="take-cell" role="none">
+            <button
+              type="button"
+              role="option"
+              aria-selected={x.id === active}
+              className={`take-thumb st-${x.status}${x.id === active ? ' on' : ''}${x.id === shownId ? ' shown' : ''}`}
+              title={`v${x.version} · ${x.engine ? `${x.engine.label} · ` : ''}${TAKE_STATUS[x.status] ?? x.status}${x.note ? ` · ${x.note}` : ''}`}
+              onClick={() => onPeek(x.id)}
+            >
+              <img src={thumbUrl(`/api/media/${x.id}/file`)} alt={`v${x.version}`} loading="lazy" />
+              {x.engine && <b className={`take-engine${x.engine.known ? '' : ' unknown'}`}>{x.engine.short}</b>}
+              <span>v{x.version}</span>
+            </button>
+            {canPick && canDeleteTake(x) && <TakeDeleteButton disabled={busy} onDelete={() => void onDelete(x)} />}
+          </div>
         ))}
       </div>
       {/* הטייק שמוצג כבר מתואר בפאנל התמונה שמתחת — השורה מופיעה רק כשמציצים בטייק אחר */}
@@ -624,6 +683,7 @@ function ClipTakes({
   busy,
   canPick,
   onPick,
+  onDelete,
 }: {
   takes: ClipTake[];
   poster?: string;
@@ -631,6 +691,7 @@ function ClipTakes({
   busy: boolean;
   canPick: boolean;
   onPick: (id: string) => Promise<void>;
+  onDelete: (take: ClipTake) => Promise<boolean>;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -661,21 +722,32 @@ function ClipTakes({
               {engine} · {list.length}
             </span>
             {list.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="option"
-                aria-selected={t.id === openId}
-                className={`clip-tile st-${t.status}${t.id === openId ? ' on' : ''}`}
-                title={`${t.kind === 'lipsync' ? 'ליפסינק ' : ''}v${t.version} · ${t.engine?.label ?? engine} · ${statusLabel(t)}${t.note ? ` · ${t.note}` : ''}`}
-                onClick={() => select(t.id)}
-              >
-                <LazyClipThumb id={t.id} poster={poster} />
-                <b className={`clip-tile-status st-${t.status}${statusLabel(t) === 'בסיס' ? ' base' : ''}`}>{statusLabel(t)}</b>
-                <span>
-                  {t.kind === 'lipsync' ? 'LS ' : ''}v{t.version}
-                </span>
-              </button>
+              <div key={t.id} className="take-cell" role="none">
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={t.id === openId}
+                  className={`clip-tile st-${t.status}${t.id === openId ? ' on' : ''}`}
+                  title={`${t.kind === 'lipsync' ? 'ליפסינק ' : ''}v${t.version} · ${t.engine?.label ?? engine} · ${statusLabel(t)}${t.note ? ` · ${t.note}` : ''}`}
+                  onClick={() => select(t.id)}
+                >
+                  <LazyClipThumb id={t.id} poster={poster} />
+                  <b className={`clip-tile-status st-${t.status}${statusLabel(t) === 'בסיס' ? ' base' : ''}`}>{statusLabel(t)}</b>
+                  <span>
+                    {t.kind === 'lipsync' ? 'LS ' : ''}v{t.version}
+                  </span>
+                </button>
+                {canPick && canDeleteTake(t) && (
+                  <TakeDeleteButton
+                    disabled={busy}
+                    onDelete={() =>
+                      void onDelete(t).then((deleted) => {
+                        if (deleted) setOpenId((cur) => (cur === t.id ? null : cur));
+                      })
+                    }
+                  />
+                )}
+              </div>
             ))}
           </div>
         ))}

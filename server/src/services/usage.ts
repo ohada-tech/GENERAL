@@ -82,8 +82,12 @@ export function usageFor(ctx: Ctx, projectId: string): ProjectUsage | null {
       .prepare("SELECT COALESCE(SUM(cost_credits), 0) AS c, MAX(updated_at) AS at FROM media WHERE project_id = ? AND provider = 'kie' AND status != 'failed' AND cost_credits > 0")
       .get(projectId) as { c: number; at: string | null }
   );
-  // KIE = מה שהמערכת הריצה (מדיה) + מה שהסשנים הריצו ישירות (usage-sync)
-  const kieTotal = kie.c + (row?.kie_credits ?? 0);
+  // טייקים שנמחקו מהסטורי בורד: העלות שלהם כבר שולמה
+  const gone = ctx.db
+    .prepare("SELECT COALESCE(SUM(cost_credits), 0) AS c FROM deleted_media WHERE project_id = ? AND provider = 'kie' AND status != 'failed' AND cost_credits > 0")
+    .get(projectId) as { c: number };
+  // KIE = מה שהמערכת הריצה (מדיה, גם טייקים שנמחקו) + מה שהסשנים הריצו ישירות (usage-sync)
+  const kieTotal = kie.c + gone.c + (row?.kie_credits ?? 0);
   const kieCredits = Math.round(kieTotal * 100) / 100;
   const kieUsd = Math.round(kieTotal * KIE_USD_PER_CREDIT * 100) / 100;
   if (!row) {

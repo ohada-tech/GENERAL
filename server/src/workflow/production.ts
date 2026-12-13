@@ -8,6 +8,8 @@ import { lastHfRun } from '../services/hf-runs.js';
  */
 import { hfImageCredits, hfVideoCredits,
   detectEngineFromBytes,
+  edlSchema,
+  edlSources,
   aspectFor,
   clipDuration,
   creditsToUsd,
@@ -28,7 +30,7 @@ import { hfImageCredits, hfVideoCredits,
 import fs from 'node:fs';
 import path from 'node:path';
 import { GateError, NotFoundError, type Ctx } from '../context.js';
-import { json, tx, uid } from '../db/db.js';
+import { json, parse, tx, uid } from '../db/db.js';
 import { currentStoryboard, getMedia, getProject, getShot, listGates, listMedia, listScripts, listShots } from '../db/repo.js';
 import { emit } from './events.js';
 import { enqueueJob } from './queue.js';
@@ -56,6 +58,18 @@ const STAGE_KINDS: Record<ProductionStage, MediaKind[]> = {
 export const stageOfKind = (kind: MediaKind): ProductionStage | null => (Object.keys(STAGE_KINDS) as ProductionStage[]).find((s) => STAGE_KINDS[s].includes(kind)) ?? null;
 
 const ts = (ctx: Ctx) => ctx.now().toISOString();
+
+/** הגרסה הבאה של פריט (סוג + שוט): גם גרסה של טייק שנמחק לא חוזרת, כדי שהיסטוריה והערות על "vN" לא יתבלבלו */
+function nextVersion(ctx: Ctx, projectId: string, kind: MediaKind, shotId: string | null): number {
+  const r = ctx.db
+    .prepare(
+      `SELECT MAX(v) AS v FROM (
+         SELECT MAX(version) AS v FROM media WHERE project_id = ? AND kind = ? AND COALESCE(shot_id, '') = ?
+         UNION ALL SELECT MAX(version) FROM deleted_media WHERE project_id = ? AND kind = ? AND COALESCE(shot_id, '') = ?)`,
+    )
+    .get(projectId, kind, shotId ?? '', projectId, kind, shotId ?? '') as { v: number | null };
+  return (r?.v ?? 0) + 1;
+}
 
 function mustProject(ctx: Ctx, id: string) {
   const p = getProject(ctx.db, id);
@@ -277,7 +291,9 @@ export function spentCredits(ctx: Ctx, projectId: string) {
       "SELECT COALESCE(SUM(COALESCE(cost_credits, json_extract(params, '$.estCredits'), 0)), 0) AS c FROM media WHERE project_id = ? AND status != 'failed'",
     )
     .get(projectId) as { c: number };
-  return Number(r?.c ?? 0);
+  // טייקים שנמחקו מהסטורי בורד: הכסף כבר יצא, ונשאר בתקרה
+  const gone = ctx.db.prepare('SELECT COALESCE(SUM(spent_credits), 0) AS c FROM deleted_media WHERE project_id = ?').get(projectId) as { c: number };
+  return Number(r?.c ?? 0) + Number(gone?.c ?? 0);
 }
 
 function checkBudget(ctx: Ctx, project: Project, newCredits: number) {
@@ -340,10 +356,7 @@ function createItem(
   it: { kind: MediaKind; shotId: string | null; credits: number },
   extra: { prompt?: string; params?: Record<string, unknown>; note?: string; actor: string },
 ) {
-  const last = ctx.db
-    .prepare('SELECT MAX(version) AS v FROM media WHERE project_id = ? AND kind = ? AND COALESCE(shot_id, \'\') = ?')
-    .get(project.id, it.kind, it.shotId ?? '') as { v: number | null };
-  const version = (last?.v ?? 0) + 1;
+  const version = nextVersion(ctx, project.id, it.kind, it.shotId);
   const id = uid();
   const shot = it.shotId ? getShot(ctx.db, it.shotId) : null;
   const prompt = extra.prompt ?? (it.kind === 'frame' && shot ? shotPrompt(shot) : it.kind === 'clip' && shot ? shot.animationPrompt || shot.action : '');
@@ -554,6 +567,65 @@ export function pickVersion(ctx: Ctx, mediaId: string) {
     }
     emit(ctx, { projectId: m.projectId, type: 'media.approved', actor: ctx.config.ownerName, message: `נבחר טייק v${m.version}${m.shotId ? ` לשוט ${getShot(ctx.db, m.shotId)?.number ?? '?'}` : ''}`, payload: { mediaId: m.id } });
     return getMedia(ctx.db, m.id)!;
+  });
+}
+
+const DELETED_KIND_HE: Partial<Record<MediaKind, string>> = { frame: 'תמונה', clip: 'הנפשה', lipsync: 'ליפסינק' };
+
+/** סבבי עריכה בתור או ברינדור שה-EDL שלהם צריך את הטייק (אחרי המחיקה הסבב נכשל, או שהקובץ נעלם באמצע רינדור) */
+function liveEditRoundsUsing(ctx: Ctx, projectId: string, mediaId: string): number[] {
+  const src = `media:${mediaId}`;
+  const rows = ctx.db
+    .prepare("SELECT round, edl FROM edit_runs WHERE project_id = ? AND status IN ('queued', 'running') AND instr(edl, ?) > 0")
+    .all(projectId, src) as Array<{ round: number; edl: string }>;
+  return rows
+    .filter((r) => {
+      const v = edlSchema.safeParse(parse<unknown>(r.edl, null));
+      // EDL פגום שמזכיר את הטייק: עדיף לסרב מאשר לנחש
+      return !v.success || edlSources(v.data).some((x) => x.needed && x.src === src);
+    })
+    .map((r) => r.round);
+}
+
+/**
+ * מחיקת טייק (כפתור המחיקה בסטורי בורד): השורה נמחקת לגמרי, כך שהטייק יוצא מהדף ומההיסטוריה.
+ * רק טייק של שוט (תמונה, הנפשה, ליפסינק). סרטון, קריינות ומוזיקה לא נמחקים כאן: גרסאות חדר התיקונים
+ * והערותיהן נשענות על הסרטונים, ומכסת הטייקים האוטומטיים של הקריינות נספרת מהשורות.
+ * לא נמחק: טייק מאושר, טייק שעדיין נוצר, וטייק שסבב עריכה בתור או ברינדור צריך.
+ * מה שנשאר אחרי המחיקה, ב-deleted_media:
+ * - העלות (spentCredits / usageFor ממשיכים לספור אותה: הכסף כבר יצא),
+ * - מספר הגרסה (הטייק הבא של השוט לא יקבל שוב את אותו מספר),
+ * - הקובץ (assets) נשאר במקום — הוא עשוי לשמש גם שוט או רפרנס — אבל לא חוזר לספריית PHOTOEDIT.
+ * hf_run_items.media_id מתאפס: יומן הקרדיטים של היגספילד נשאר, בלי הפניה לשורה שאיננה.
+ */
+export function deleteMedia(ctx: Ctx, mediaId: string, actor = ctx.config.ownerName) {
+  const m = getMedia(ctx.db, mediaId);
+  if (!m) throw new NotFoundError('טייק');
+  if (!DELETED_KIND_HE[m.kind] || !m.shotId) throw new GateError('אפשר למחוק כאן רק טייק של שוט (תמונה, הנפשה או ליפסינק)');
+  if (m.status === 'approved') throw new GateError('טייק מאושר — בטל אישור לפני מחיקה');
+  if (m.status === 'generating') throw new GateError('הטייק עדיין נוצר — אפשר למחוק אותו רק אחרי שיסתיים');
+  const shotNumber = getShot(ctx.db, m.shotId)?.number ?? null;
+  return tx(ctx.db, () => {
+    const rounds = liveEditRoundsUsing(ctx, m.projectId, m.id);
+    if (rounds.length) throw new GateError(`הטייק משמש בעריכה שממתינה או מרונדרת עכשיו (סבב ${rounds.join(', ')}) — אפשר למחוק אותו אחרי שהעריכה תסתיים`);
+    const est = (m.params as { estCredits?: unknown }).estCredits;
+    const spent = m.status === 'failed' ? 0 : (m.costCredits ?? (typeof est === 'number' && Number.isFinite(est) ? est : 0));
+    ctx.db
+      .prepare(
+        `INSERT OR REPLACE INTO deleted_media (id, project_id, shot_id, kind, version, status, provider, asset_id, spent_credits, cost_credits, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(m.id, m.projectId, m.shotId, m.kind, m.version, m.status, m.provider, m.assetId, spent, m.costCredits, ts(ctx));
+    ctx.db.prepare('UPDATE hf_run_items SET media_id = NULL WHERE media_id = ?').run(m.id);
+    ctx.db.prepare('DELETE FROM media WHERE id = ?').run(m.id);
+    emit(ctx, {
+      projectId: m.projectId,
+      type: 'media.deleted',
+      actor,
+      message: `נמחק טייק v${m.version} (${DELETED_KIND_HE[m.kind]})${shotNumber !== null ? ` משוט ${shotNumber}` : ''}`,
+      payload: { mediaId: m.id, kind: m.kind, shotId: m.shotId, version: m.version },
+    });
+    return { ok: true, id: m.id };
   });
 }
 
@@ -868,9 +940,7 @@ export function addExternalMedia(ctx: Ctx, projectId: string, input: ExternalMed
     if (!beside && prev && prev.status !== 'failed' && prev.status !== 'rejected') {
       ctx.db.prepare("UPDATE media SET status = 'rejected', updated_at = ? WHERE id = ?").run(ts(ctx), prev.id);
     }
-    const last = ctx.db
-      .prepare("SELECT MAX(version) AS v FROM media WHERE project_id = ? AND kind = ? AND COALESCE(shot_id, '') = ?")
-      .get(projectId, kind, shotId ?? '') as { v: number | null };
+    const version = nextVersion(ctx, projectId, kind, shotId ?? null);
     const assetId = uid();
     ctx.db
       .prepare('INSERT INTO assets (id, project_id, filename, stored_path, mime, size, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
@@ -887,7 +957,7 @@ export function addExternalMedia(ctx: Ctx, projectId: string, input: ExternalMed
         projectId,
         shotId,
         kind,
-        (last?.v ?? 0) + 1,
+        version,
         provider,
         label,
         input.prompt ?? '',

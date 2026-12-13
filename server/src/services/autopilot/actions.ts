@@ -128,7 +128,7 @@ function answerFix(ctx: Ctx, run: Run, a: Extract<Action, { do: 'answer.fix' }>,
     const ids: string[] = [];
     for (const s of perShot) {
       const it = a.shots.find((x) => x.shotId === s.shotId);
-      if (!it?.mediaId) continue;
+      if (!it?.mediaId || !d.getMedia(ctx.db, it.mediaId)) continue;
       d.regenerateItem(ctx, it.mediaId, s.note.trim(), AUTOPILOT_ACTOR);
       ids.push(s.shotId);
     }
@@ -320,12 +320,15 @@ export function execute(ctx0: Ctx, run: Run, action: Action, key: string, _logId
     }
     case 'lipsync.segments':
       return enqueue(ctx, run, key, 'vo.segment', { voMediaId: action.voMediaId, shotIds: action.shotIds });
-    case 'media.accept':
-      for (const id of action.mediaIds) {
+    case 'media.accept': {
+      // טייק שהבעלים מחק אחרי שהשאלה נשאלה: אין מה לקבל, ולא מפילים בגללו את כל התשובה
+      const ids = action.mediaIds.filter((id) => d.getMedia(ctx.db, id));
+      for (const id of ids) {
         if (owner) d.setMediaQa(ctx, id, { verdict: 'pass', note: 'accepted by owner' });
         else d.setItemApproval(ctx, id, true);
       }
-      return { mediaIds: action.mediaIds };
+      return { mediaIds: ids };
+    }
     case 'shots.model': {
       const img = defaultImageModel(ctx, pid);
       const vid = defaultVideoModel(ctx, pid);
