@@ -551,25 +551,34 @@ function MediaControls({
   const engine = mediaEngine(m);
   return (
     <>
-      {/* פרטי הטייק (מנוע, עלות, הערה) — משני: גופן קטן, עד 2 שורות ו"עוד" לפתיחה */}
-      <div className={`media-info${more ? ' open' : ''}`} title={m.model ? `נרשם: ${m.model}` : undefined}>
-        <span>
-          {engine.label}
-          {m.durationSec ? ` · ${m.durationSec.toFixed(1)} ש׳` : ''}
-          {m.costCredits != null ? ` · ${m.costCredits} קרדיטים (~$${(m.costCredits * 0.005).toFixed(2)})` : ''}
-          {m.provider === 'higgsfield' ? (m.params.hfCredits ? ` · ${String(m.params.hfCredits)} קרדיטים ב-Higgsfield` : ' · ללא עלות') : ''}
-        </span>
-        {m.note && <span className="media-note"> · {m.note}</span>}
-      </div>
-      {(m.note?.length ?? 0) > 50 && (
-        <button type="button" className="btn-link read-more" onClick={() => setMore(!more)}>
-          {more ? 'פחות' : 'עוד'}
-        </button>
-      )}
+      {/* פרטי הטייק (מנוע, עלות, הערה) — משני: שורה אחת קטנה, חץ פותח את הכל */}
+      {(() => {
+        const long = (m.note?.length ?? 0) > 40;
+        return (
+          <div
+            className={`media-info${more ? ' open' : ''}${long ? ' can-open' : ''}`}
+            title={m.model ? `נרשם: ${m.model}` : undefined}
+            role={long ? 'button' : undefined}
+            aria-expanded={long ? more : undefined}
+            tabIndex={long ? 0 : undefined}
+            onClick={long ? () => setMore(!more) : undefined}
+            onKeyDown={long ? (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setMore(!more)) : undefined}
+          >
+            <span className="media-info-text">
+              {engine.label}
+              {m.durationSec ? ` · ${m.durationSec.toFixed(1)} ש׳` : ''}
+              {m.costCredits != null ? ` · ${m.costCredits} קרדיטים (~$${(m.costCredits * 0.005).toFixed(2)})` : ''}
+              {m.provider === 'higgsfield' ? (m.params.hfCredits ? ` · ${String(m.params.hfCredits)} קרדיטים ב-Higgsfield` : ' · ללא עלות') : ''}
+              {m.note && <span className="media-note"> · {m.note}</span>}
+            </span>
+            {long && <span className="media-info-chev" aria-hidden="true">▾</span>}
+          </div>
+        );
+      })()}
       {showPrompt && <pre className="prompt-box" dir="ltr">{m.prompt}</pre>}
       {/* שורת פעולות אחת: סטטוס ← הפעולה הראשית ← "⋯" עם כל השאר. צמוד, באותו גובה, בלי פיזור */}
       <div className="act-bar">
-        {lead}
+        {!(!locked && m.status === 'ready') && lead}
         {!locked && m.status === 'ready' && (
           <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => onItem(`/api/media/${m.id}/approve`)}>
             ✓ אשר

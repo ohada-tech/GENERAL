@@ -286,17 +286,24 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 /* ============================================================
    שורת פעולות — דפוס אחד לכל המערכת: סטטוס ← פעולה ראשית ← משניות, ובסוף פעולות שקטות (בטל, פרומפט)
    ============================================================ */
-.act-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding-top: 8px; margin-top: 2px; border-top: 1px solid var(--border); }
-.act-bar .btn-sm { padding-inline: 10px; }
-.act-bar > .tag { font-size: 12px; padding: 4px 9px; border-radius: var(--r-pill); min-height: 28px; display: inline-flex; align-items: center; }
+.act-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; padding-top: 6px; border-top: 1px solid var(--border); min-width: 0; }
+.act-bar .btn-sm { padding-inline: 9px; min-height: 26px; font-size: 12.5px; white-space: nowrap; flex: none; }
+.act-bar > .tag { font-size: 11.5px; padding: 3px 8px; border-radius: var(--r-pill); min-height: 26px; display: inline-flex; align-items: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-bar > .more-menu { flex: none; }
 .act-bar-end { margin-inline-start: auto; display: inline-flex; gap: 2px; align-items: center; }
 .act-bar-end .btn-link { color: var(--muted); padding: 4px 6px; }
 .act-bar-end .btn-link:hover:not(:disabled) { color: var(--text); text-decoration: underline; }
 .media-note { color: inherit; }
 /* פרטי טייק: משני — בגודל תת-הכותרת של השלבים, עד 2 שורות, "עוד" פותח */
-.media-info { font-size: 11.5px; line-height: 1.45; color: var(--muted); }
-.media-info:not(.open) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.read-more { font-size: 11.5px; padding: 0; align-self: flex-start; color: var(--link); margin-top: -4px; }
+/* פרטי טייק: שורה אחת קטנה ועמומה; חץ פותח את ההערה המלאה */
+.media-info { display: flex; align-items: flex-start; gap: 4px; font-size: 11px; line-height: 1.35; color: var(--muted); min-width: 0; }
+.media-info-text { flex: 1; min-width: 0; }
+.media-info:not(.open) .media-info-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.media-info.can-open { cursor: pointer; border-radius: 4px; }
+.media-info.can-open:hover { color: var(--text-2, var(--text)); }
+.media-info.can-open:focus-visible { outline: 2px solid var(--focus, var(--primary)); outline-offset: 1px; }
+.media-info-chev { flex: none; font-size: 10px; line-height: 1.5; transition: transform .15s ease; }
+.media-info.open .media-info-chev { transform: rotate(180deg); }
 .shot-frame .qa-badge { font-size: 11.5px; -webkit-line-clamp: 1 !important; }
 /* תפריט "⋯": פעולות משניות */
 .more-menu { position: relative; display: inline-block; }
@@ -1217,7 +1224,7 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .compare-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
 
 /* סטורי בורד: התמונה של השוט ופעולותיה (שלב 05 מאוחד לסטורי בורד) */
-.shot-frame { padding: 6px 10px; margin: 0 10px 8px; display: flex; flex-direction: column; gap: 6px; cursor: default; border: 1px solid var(--border); border-radius: var(--r-md, 8px); background: var(--surface-2, transparent); }
+.shot-frame { padding: 7px 9px 7px; margin: 0 10px 8px; display: flex; flex-direction: column; gap: 4px; cursor: default; border: 1px solid var(--border); border-radius: var(--r-md, 8px); background: var(--surface-2, transparent); }
 .shot-frame.st-ready { border-color: color-mix(in srgb, var(--warn, #d9a400) 55%, transparent); }
 .shot-frame.st-approved { border-color: color-mix(in srgb, var(--ok) 55%, transparent); }
 .shot-frame.st-failed { border-color: color-mix(in srgb, var(--danger, #d33) 55%, transparent); }
