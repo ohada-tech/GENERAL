@@ -269,11 +269,13 @@ function Preflight({ projectId, onStarted, stopsOff }: { projectId: string; onSt
           </div>
         </div>
         {grouped.map((g) => (
-          <div key={g.stage} className="stack ap-pf-group">
+          <div key={g.stage} className="ap-pf-group">
             <h3>{PREFLIGHT_STAGE_LABELS[g.stage]}</h3>
-            {g.list.map((q) => (
-              <PreflightRow key={q.id} q={q} value={edits[q.id] ?? q.answer} onChange={(val) => setEdits((a) => ({ ...a, [q.id]: val }))} />
-            ))}
+            <div className="ap-pf-grid">
+              {g.list.map((q) => (
+                <PreflightRow key={q.id} q={q} value={edits[q.id] ?? q.answer} onChange={(val) => setEdits((a) => ({ ...a, [q.id]: val }))} />
+              ))}
+            </div>
           </div>
         ))}
       </section>
@@ -344,6 +346,11 @@ function defaultLabel(q: PreflightQuestion): string {
 
 function PreflightRow({ q, value, onChange }: { q: PreflightQuestion; value: string; onChange: (v: string) => void }) {
   const multi = value ? value.split(',').filter(Boolean) : [];
+  // שאלה = שורת כותרת אחת + השדה. ההסבר עובר לטולטיפ, ברירת המחדל ל-placeholder (או לקצה השורה בבחירה)
+  const def = q.default ? defaultLabel(q) : '';
+  const defFrom = q.default && q.defaultFrom ? `ברירת המחדל: ${q.defaultFrom}` : undefined;
+  const ph = def ? `בלי תשובה: ${def}` : q.why || undefined;
+  const chipsInput = q.options.length > 0 && (q.format === 'choice' || q.format === 'voice' || q.format === 'multi') || q.format === 'bool';
   let input: ReactNode;
   if ((q.format === 'choice' || q.format === 'voice') && q.options.length) {
     input = (
@@ -385,24 +392,21 @@ function PreflightRow({ q, value, onChange }: { q: PreflightQuestion; value: str
       </div>
     );
   } else if (q.format === 'number') {
-    input = <input type="number" min={0} value={value} onChange={(e) => onChange(e.target.value)} />;
+    input = <input type="number" min={0} value={value} placeholder={ph} onChange={(e) => onChange(e.target.value)} />;
   } else {
-    input = q.format === 'text' && value.length > 60 ? <textarea rows={3} value={value} onChange={(e) => onChange(e.target.value)} /> : <input value={value} dir={q.format === 'link' ? 'ltr' : undefined} onChange={(e) => onChange(e.target.value)} />;
+    input = q.format === 'text' && value.length > 60 ? <textarea rows={3} value={value} placeholder={ph} onChange={(e) => onChange(e.target.value)} /> : <input value={value} placeholder={ph} dir={q.format === 'link' && value ? 'ltr' : undefined} onChange={(e) => onChange(e.target.value)} />;
   }
   return (
-    <div className={`field ${q.required && !value ? 'field-missing' : ''}`}>
-      <span className="field-label">
-        {q.q}
-        {q.required && <span className="req">*</span>}
-      </span>
-      {q.why && <span className="field-hint">{q.why}</span>}
-      {input}
-      {q.default && !value && (
-        <span className="field-hint">
-          בלי תשובה: {defaultLabel(q)}
-          {q.defaultFrom && ` (${q.defaultFrom})`}
+    <div className={`field ap-pf-field ${q.required && !value ? 'field-missing' : ''}`}>
+      <span className="field-label" title={q.why || undefined}>
+        <span className="ap-pf-q">
+          {q.q}
+          {q.required && <span className="req">*</span>}
+          {q.why && <span className="ap-pf-why" aria-label={q.why}>ⓘ</span>}
         </span>
-      )}
+        {chipsInput && def && !value && <span className="ap-pf-def" title={defFrom}>בלי תשובה: {def}</span>}
+      </span>
+      {input}
     </div>
   );
 }
@@ -942,9 +946,8 @@ function QuestionCard({ projectId, q, reload }: { projectId: string; q: Autopilo
           );
         })}
       </div>
-      <p className="muted small">
-        {timed ? (left ? `ימשיך עם ההמלצה בעוד ${left}` : 'הזמן עבר: ממשיך עם ההמלצה בסיבוב הבא') : 'לא ימשיך בלי תשובה ממך'}
-      </p>
+      {/* רק כשיש שעון — "לא ימשיך בלי תשובה" הוא ברירת המחדל של כל שאלה, ולא צריך להופיע בכל אחת */}
+      {timed && <p className="muted small">{left ? `ימשיך עם ההמלצה בעוד ${left}` : 'הזמן עבר: ממשיך עם ההמלצה בסיבוב הבא'}</p>}
       <InlineError error={act.error} onClose={act.clearError} />
       {confirming && (
         <Modal title="אישור מפורש" onClose={() => setConfirming(null)}>

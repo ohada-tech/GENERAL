@@ -730,7 +730,8 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .last-note-text { white-space: pre-wrap; color: var(--text-2); }
 
 /* ========== מסך "היום" (דשבורד) ========== */
-.today { display: flex; flex-direction: column; gap: 30px; }
+.today { display: flex; flex-direction: column; gap: 24px; }
+.today > .t-spaces { margin: -8px 0 0; }
 .t-hello { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; }
 .t-hello h1 { font-size: clamp(26px, 3.2vw, 36px); font-weight: 800; letter-spacing: -0.01em; margin: 2px 0 0; text-wrap: balance; }
 .t-eyebrow { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; color: var(--muted); }
@@ -1335,7 +1336,7 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .ap-trace-todo, .ap-trace-skipped { opacity: 0.6; }
 .ap-log li { align-items: baseline; }
 .ap-metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0; }
-.ap-metrics-grid > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--surface-2); border-radius: var(--r-md); }
+.ap-metrics-grid > div { display: flex; flex-direction: column; gap: 1px; padding: 8px 12px; cursor: help; background: var(--surface-2); border-radius: var(--r-md); }
 .ap-metrics-grid dt { font-size: 12px; color: var(--muted); }
 .ap-metrics-grid dd { margin: 0; font-size: 18px; font-weight: 700; }
 .dna-rule { padding: 10px 0; border-bottom: 1px solid var(--border); }
@@ -1358,3 +1359,23 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .take-thumb .take-engine { position: absolute; top: 0; inset-inline: 0; font-size: 9px; line-height: 13px; font-weight: 700; text-align: center; background: rgba(37, 99, 235, 0.85); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: ltr; }
 .take-thumb .take-engine.unknown { background: rgba(120, 120, 120, 0.85); }
 .shot-head { align-items: center; flex-wrap: nowrap; min-width: 0; }
+
+/* טייס — שאלות לפני ההפקה: שתי עמודות, שאלה בשורה אחת, הסבר בטולטיפ, ברירת מחדל בתוך השדה */
+.ap-pf-group { display: flex; flex-direction: column; gap: 8px; }
+.ap-pf-group > h3 { margin: 4px 0 0; font-size: 13px; color: var(--muted); font-weight: 700; }
+.ap-pf-grid { display: grid; grid-template-columns: 1fr; gap: 10px 18px; }
+@media (min-width: 960px) { .ap-pf-grid { grid-template-columns: 1fr 1fr; } }
+.ap-pf-field { gap: 4px; min-width: 0; }
+.ap-pf-field .field-label { justify-content: space-between; min-width: 0; }
+.ap-pf-q { display: inline-flex; gap: 4px; align-items: baseline; min-width: 0; }
+.ap-pf-why { color: var(--muted); font-weight: 400; font-size: 11px; cursor: help; }
+.ap-pf-def { font-size: 11px; font-weight: 400; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+.ap-pf-field input, .ap-pf-field textarea { padding-block: 6px; }
+.ap-pf-field input::placeholder, .ap-pf-field textarea::placeholder { color: var(--muted); opacity: .8; font-size: 12px; }
+.ap-pf-field.field-missing input, .ap-pf-field.field-missing textarea { background: transparent; }
+
+/* סקירה — טבלת שלבים צפופה: שורה נמוכה, אבני דרך פתוחות בלבד */
+.stage-table td { padding: 7px 10px; }
+.stage-table .ms-cell { white-space: nowrap; }
+.stage-table .ms-cell .ms-open { line-height: 1.45; }
+.stage-table td:nth-child(2) { white-space: nowrap; }
