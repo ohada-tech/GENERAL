@@ -557,6 +557,41 @@ export function pickVersion(ctx: Ctx, mediaId: string) {
   });
 }
 
+const DELETED_KIND_HE: Partial<Record<MediaKind, string>> = { frame: 'תמונה', clip: 'הנפשה', lipsync: 'ליפסינק' };
+
+/**
+ * מחיקת טייק (כפתור המחיקה בסטורי בורד): השורה נמחקת לגמרי, כך שהטייק יוצא מהדף ומההיסטוריה.
+ * טייק מאושר או כזה שעדיין נוצר — לא נמחק. הפניות אליו בטבלאות אחרות מנוקות באותה טרנזקציה:
+ * - review_approvals: אישורי שוט בתוך הגרסה הזו — נמחקים (הגרסה כבר לא קיימת).
+ * - review_notes / hf_run_items / edit_runs: media_id מתאפס — ההערות, יומן הקרדיטים וסבב העריכה נשארים,
+ *   ו"הרינדור האחרון" לא מצביע על סרטון שנמחק.
+ * - besideApproved של טייקים אחרים מצביע תמיד על טייק מאושר, שאי אפשר למחוק — לא נשאר תלוי.
+ * הקובץ עצמו (assets) לא נמחק: אין במערכת עוזר כללי למחיקת קובץ, והוא עשוי לשמש גם שוט או רפרנס.
+ */
+export function deleteMedia(ctx: Ctx, mediaId: string, actor = ctx.config.ownerName) {
+  const m = getMedia(ctx.db, mediaId);
+  if (!m) throw new NotFoundError('טייק');
+  if (m.status === 'approved') throw new GateError('טייק מאושר — בטל אישור לפני מחיקה');
+  if (m.status === 'generating') throw new GateError('הטייק עדיין נוצר — אפשר למחוק אותו רק אחרי שיסתיים');
+  const shotNumber = m.shotId ? getShot(ctx.db, m.shotId)?.number ?? null : null;
+  return tx(ctx.db, () => {
+    ctx.db.prepare('DELETE FROM review_approvals WHERE media_id = ?').run(m.id);
+    ctx.db.prepare('UPDATE review_notes SET media_id = NULL WHERE media_id = ?').run(m.id);
+    ctx.db.prepare('UPDATE hf_run_items SET media_id = NULL WHERE media_id = ?').run(m.id);
+    ctx.db.prepare('UPDATE edit_runs SET media_id = NULL WHERE media_id = ?').run(m.id);
+    ctx.db.prepare('DELETE FROM media WHERE id = ?').run(m.id);
+    const what = DELETED_KIND_HE[m.kind] ?? KIND_HE[m.kind];
+    emit(ctx, {
+      projectId: m.projectId,
+      type: 'media.deleted',
+      actor,
+      message: `נמחק טייק v${m.version} (${what})${shotNumber !== null ? ` משוט ${shotNumber}` : ''}`,
+      payload: { mediaId: m.id, kind: m.kind, shotId: m.shotId, version: m.version },
+    });
+    return { ok: true, id: m.id };
+  });
+}
+
 /** אישור בבת אחת של כל הטייקים שעברו את בדיקת האיכות של Claude ומחכים לאישור (נפסלים נשארים לך) */
 export function approveQaPassed(ctx: Ctx, projectId: string, stage: ProductionStage) {
   mustProject(ctx, projectId);

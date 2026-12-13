@@ -629,6 +629,8 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   // השוואת טייקים, תיקון נקודתי ווריאציות — בלחיצה
   app.get('/api/media/:mid/versions', async (req) => prod.mediaVersions(ctx, (req.params as any).mid));
   app.post('/api/media/:mid/pick', async (req) => prod.pickVersion(ctx, (req.params as any).mid));
+  // מחיקת טייק (לא מאושר ולא בתהליך יצירה) — יוצא מהסטורי בורד ומההיסטוריה
+  app.delete('/api/media/:mid', async (req) => prod.deleteMedia(ctx, (req.params as any).mid));
   app.post('/api/media/:mid/fix', async (req) => act.fixItem(ctx, (req.params as any).mid, String(((req.body ?? {}) as Body).feedback ?? '')));
   app.post('/api/media/:mid/variants', async (req) => act.variants(ctx, (req.params as any).mid, Number(((req.body ?? {}) as Body).count ?? 3)));
   app.post('/api/projects/:id/production/:stage/fix-qa', async (req) => act.fixQaFailures(ctx, (req.params as any).id, (req.params as any).stage === 'animation' ? 'animation' : 'images'));

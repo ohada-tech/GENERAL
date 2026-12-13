@@ -1386,6 +1386,14 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .clip-tile.st-rejected video { opacity: 0.6; }
 .clip-tile.st-approved { border-color: color-mix(in srgb, var(--ok) 70%, transparent); }
 .clip-tile.on { border-color: var(--accent, #2563eb); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #2563eb) 35%, transparent); }
+/* מחיקת טייק: כפתור 🗑 קטן בפינה של כל טייק (תמונה והנפשה) שלא אושר — במעבר עכבר, ותמיד במסך מגע */
+.take-cell { flex: 0 0 auto; position: relative; display: flex; }
+.take-del { position: absolute; top: 15px; inset-inline-start: 2px; z-index: 2; width: 20px; height: 20px; padding: 0; display: grid; place-items: center; font-size: 11px; line-height: 1; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.65); color: #fff; cursor: pointer; opacity: 0; transition: opacity 0.12s ease; }
+.take-cell:hover .take-del, .take-del:focus-visible { opacity: 1; }
+.take-del:hover:not(:disabled) { background: rgba(185, 28, 28, 0.9); }
+.take-del:disabled { cursor: default; }
+.take-cell:hover .take-del:disabled { opacity: 0.4; }
+@media (hover: none) { .take-del { opacity: 1; } .take-del:disabled { opacity: 0.4; } }
 .clip-player { display: flex; flex-direction: column; gap: 6px; }
 .clip-player video { display: block; width: 100%; max-height: 240px; background: #000; border-radius: 6px; object-fit: contain; }
 .clip-player-info { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; color: var(--muted); }
