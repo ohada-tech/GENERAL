@@ -692,4 +692,13 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (project_id, media_id, shot_id)
   );
   `,
+  /* v36 — משימה שנפלה באמצע ממשיכה מהשלב שנפל: תשובות שכבר התקבלו נשמרות לניסיון החוזר (ראו step-cache.ts) */ `
+  CREATE TABLE job_step_cache (
+    job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (job_id, key)
+  );
+  `,
 ];
