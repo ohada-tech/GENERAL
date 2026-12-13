@@ -727,6 +727,12 @@ export function deleteShot(ctx: Ctx, shotId: string) {
   if (pre && preSb?.status === 'approved' && currentStoryboard(ctx.db, pre.projectId)?.id === preSb.id) reopenStoryboard(ctx, pre.projectId);
   const { shot, sb } = mustDraftStoryboardOfShot(ctx, shotId);
   return tx(ctx.db, () => {
+    // עותק מלא לפני המחיקה (השוט, הטייקים והרפרנסים נמחקים ב-CASCADE) — כדי שאפשר יהיה להחזיר אותו
+    const restore = {
+      shot: ctx.db.prepare('SELECT * FROM shots WHERE id = ?').get(shotId),
+      media: ctx.db.prepare('SELECT * FROM media WHERE shot_id = ?').all(shotId),
+      refs: ctx.db.prepare('SELECT * FROM refs WHERE shot_id = ?').all(shotId),
+    };
     // מוחקים את השוט, לא את הקריינות: הטקסט שלו עובר לשוט סמוך (קודם באותה סצנה, אחר כך הבא),
     // יחד עם הזמן שלו, כדי שהקריינות תישאר שלמה
     const narration = shot.narration?.trim() ?? '';
@@ -744,6 +750,8 @@ export function deleteShot(ctx: Ctx, shotId: string) {
         const merged = own ? (before ? `${own} ${narration}` : `${narration} ${own}`) : narration;
         const { id: _i, storyboardId: _s, projectId: _p, number: _n, approval: _a, revisionNote: _r, previewAssetId: _pa, updatedAt: _u, ...rest } = target;
         const fields = shotFieldsSchema.parse({ ...rest, narration: merged, durationSec: (target.durationSec || 0) + (shot.durationSec || 0) });
+        // השוט שקיבל את הקריינות — לפני השינוי ואחריו, כדי שהחזרה תבטל את ההעברה רק אם לא נערך מאז
+        Object.assign(restore, { neighbor: { id: target.id, before: (ctx.db.prepare('SELECT fields FROM shots WHERE id = ?').get(target.id) as { fields: string }).fields, after: json(fields) } });
         ctx.db.prepare('UPDATE shots SET fields = ?, updated_at = ? WHERE id = ?').run(json(fields), ts(ctx), target.id);
         movedTo = before ? target.number : target.number - 1; // המספר אחרי המחיקה
       }
@@ -759,7 +767,7 @@ export function deleteShot(ctx: Ctx, shotId: string) {
       type: 'shot.deleted',
       actor: owner(ctx),
       message: `שוט ${shot.number} נמחק${movedTo != null ? ` (הקריינות עברה לשוט ${movedTo})` : ''}`,
-      payload: { shotId, narrationMovedTo: movedTo },
+      payload: { shotId, narrationMovedTo: movedTo, restore },
     });
     return { narrationMovedTo: movedTo };
   });

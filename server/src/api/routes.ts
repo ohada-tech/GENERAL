@@ -44,6 +44,7 @@ import { emit } from '../workflow/events.js';
 import * as prod from '../workflow/production.js';
 import * as vo from '../workflow/voiceover.js';
 import { importProjects, importStoryboard } from '../workflow/import.js';
+import { restoreDeletedShot } from '../workflow/shot-restore.js';
 import { getMedia } from '../db/repo.js';
 import { mediaEngine, type MediaEngine } from '@apos/shared';
 import { setShotImage } from '../services/shot-image.js';
@@ -295,6 +296,12 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   });
   app.patch('/api/shots/:sid', async (req) => cmd.updateShot(ctx, (req.params as any).sid, req.body ?? {}));
   app.delete('/api/shots/:sid', async (req) => cmd.deleteShot(ctx, (req.params as any).sid));
+  // החזרת שוט שנמחק (עם הטייקים שלו). מחיקה ישנה בלי עותק: body.fields = שדות השוט, body.number = המיקום
+  app.post('/api/projects/:id/shots/:sid/restore', async (req) => {
+    const p = req.params as { id: string; sid: string };
+    const b = (req.body ?? {}) as { fields?: unknown; number?: number };
+    return restoreDeletedShot(ctx, p.id, p.sid, { fields: b.fields, number: b.number });
+  });
   // החלפת התמונה של שוט בקובץ (ידנית): נכנסת לתמונה שהסטורי בורד מציג — גרסה חדשה בהפקה, או תמונת השוט בטיוטה
   app.post('/api/shots/:sid/image', async (req, reply) => {
     const file = await req.file();
