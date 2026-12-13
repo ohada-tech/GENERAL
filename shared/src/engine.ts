@@ -37,9 +37,11 @@ const OTHER: { re: RegExp; short: string; name: string }[] = [
   { re: /\bveo/i, short: 'Veo', name: 'Veo' },
   { re: /sora/i, short: 'Sora', name: 'Sora' },
   { re: /hailuo|minimax/i, short: 'Hailuo', name: 'Hailuo' },
-  // Happy Wan ("Happy Wan Prime · 1080p") הוא מנוע נפרד — לפני Wan הכללי, כדי שלא ייספר כ-Wan
-  { re: /happy\s*wan/i, short: 'Happy Wan', name: 'Happy Wan' },
-  { re: /\bwan\b|wan[-\s]?2/i, short: 'Wan', name: 'Wan' },
+  // Happy Wan ("Happy Wan Prime · 1080p", וב-CLI של Higgsfield: happy_wan / happy_wan_prime) הוא מנוע נפרד —
+  // לפני Wan הכללי, כדי שלא ייספר כ-Wan
+  { re: /happy[\s_-]*wan/i, short: 'Happy Wan', name: 'Happy Wan' },
+  // Wan 2.2 / wan2_5 / wan3_0 (job_type של ה-CLI); \b לא עובד אחרי "_", ולכן גם wan שאחריו ספרה
+  { re: /\bwan\b|(^|[^a-z])wan[\s_-]?\d/i, short: 'Wan', name: 'Wan' },
   { re: /runway/i, short: 'Runway', name: 'Runway' },
   { re: /midjourney|\bmj\b/i, short: 'MJ', name: 'Midjourney' },
   { re: /flux/i, short: 'Flux', name: 'Flux' },

@@ -445,6 +445,8 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                 />
                 <ClipTakes
                   takes={data?.clipTakes?.[s.id] ?? []}
+                  poster={preview ? thumbUrl(preview) : undefined}
+                  lipsyncShot={!!s.lipsync}
                   busy={act.busy}
                   canPick={sb.status !== 'superseded'}
                   onPick={async (id) => {
@@ -579,11 +581,29 @@ const CLIP_STATUS: Record<string, string> = { approved: 'נבחר', ready: 'ממ
 /**
  * כל ההנפשות של השוט, מקובצות לפי המנוע/הכלי שבו נוצרו (Kling · 4, Happy Wan · 2, Seedance · 6).
  * שורה אחת שנגללת לרוחב; לחיצה על טייק פותחת אותו גדול בכרטיס, ומשם אפשר להפוך אותו לטייק של השוט.
+ * התמונות הממוזערות לא טוענות את הסרטונים (preload="none" ותמונת השוט כפוסטר) — רק הנגן של הטייק שנפתח טוען קובץ.
  */
-function ClipTakes({ takes, busy, canPick, onPick }: { takes: ClipTake[]; busy: boolean; canPick: boolean; onPick: (id: string) => Promise<void> }) {
+function ClipTakes({
+  takes,
+  poster,
+  lipsyncShot,
+  busy,
+  canPick,
+  onPick,
+}: {
+  takes: ClipTake[];
+  poster?: string;
+  lipsyncShot: boolean;
+  busy: boolean;
+  canPick: boolean;
+  onPick: (id: string) => Promise<void>;
+}) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
   if (takes.length === 0) return null;
+  // שוט ליפסינק עם ליפסינק מאושר: העריכה לוקחת אותו ולא את קליפ ההנפשה — הקליפ המאושר הוא רק הבסיס שלו
+  const lip = lipsyncShot ? [...takes].reverse().find((t) => t.kind === 'lipsync' && t.status === 'approved') : undefined;
+  const statusLabel = (t: ClipTake) => (lip && t.kind !== 'lipsync' && t.status === 'approved' ? 'בסיס' : (CLIP_STATUS[t.status] ?? t.status));
   // קבוצות לפי שם המנוע הקצר, בסדר הגרסה הראשונה של כל קבוצה (הטייקים כבר ממוינים לפי גרסה)
   const groups = new Map<string, ClipTake[]>();
   for (const t of takes) {
@@ -613,11 +633,11 @@ function ClipTakes({ takes, busy, canPick, onPick }: { takes: ClipTake[]; busy: 
                 role="option"
                 aria-selected={t.id === openId}
                 className={`clip-tile st-${t.status}${t.id === openId ? ' on' : ''}`}
-                title={`${t.kind === 'lipsync' ? 'ליפסינק ' : ''}v${t.version} · ${t.engine?.label ?? engine} · ${CLIP_STATUS[t.status] ?? t.status}${t.note ? ` · ${t.note}` : ''}`}
+                title={`${t.kind === 'lipsync' ? 'ליפסינק ' : ''}v${t.version} · ${t.engine?.label ?? engine} · ${statusLabel(t)}${t.note ? ` · ${t.note}` : ''}`}
                 onClick={() => select(t.id)}
               >
-                <video src={`/api/media/${t.id}/file#t=0.1`} muted preload="metadata" playsInline />
-                <b className={`clip-tile-status st-${t.status}`}>{CLIP_STATUS[t.status] ?? t.status}</b>
+                <video src={`/api/media/${t.id}/file`} poster={poster} muted preload="none" playsInline />
+                <b className={`clip-tile-status st-${t.status}${statusLabel(t) === 'בסיס' ? ' base' : ''}`}>{statusLabel(t)}</b>
                 <span>
                   {t.kind === 'lipsync' ? 'LS ' : ''}v{t.version}
                 </span>
@@ -635,7 +655,7 @@ function ClipTakes({ takes, busy, canPick, onPick }: { takes: ClipTake[]; busy: 
                 <strong>
                   {sel.kind === 'lipsync' ? 'ליפסינק ' : ''}v{sel.version}
                 </strong>{' '}
-                · {CLIP_STATUS[sel.status] ?? sel.status}
+                · {statusLabel(sel)}
                 {sel.durationSec ? ` · ${Math.round(sel.durationSec * 10) / 10}ש׳` : ''}
               </span>
               <button type="button" className="btn btn-sm" onClick={() => setOpenId(null)} aria-label="סגור">
@@ -651,9 +671,15 @@ function ClipTakes({ takes, busy, canPick, onPick }: { takes: ClipTake[]; busy: 
                 {sel.note}
               </div>
             )}
+            {/* בשוט ליפסינק הסרט משתמש בליפסינק: בחירת קליפ מחליפה רק את קליפ הבסיס, ולא את מה שנכנס לסרט */}
+            {lip && sel.kind !== 'lipsync' && (
+              <div className="small muted">
+                בשוט הזה הסרט משתמש בליפסינק v{lip.version}. בחירת קליפ כאן לא משנה אותו עד שמריצים ליפסינק מחדש.
+              </div>
+            )}
             {canPick && sel.status !== 'approved' && (
               <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void onPick(sel.id)}>
-                ✓ להפוך לטייק של השוט
+                {lip && sel.kind !== 'lipsync' ? '✓ לבחור כקליפ הבסיס לליפסינק' : '✓ להפוך לטייק של השוט'}
               </button>
             )}
           </div>

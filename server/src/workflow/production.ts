@@ -804,6 +804,11 @@ export interface ExternalMediaInput {
   note?: string;
   /** טייק נוסף (וריאציה): לא דוחה את הטייקים הקודמים — בוחרים ביניהם בהשוואה */
   variant?: boolean;
+  /**
+   * עם variant: טייק מאושר נשאר הטייק של השוט — החדש נכנס לצידו (כמו טייק של הטייס), ושער השלב לא נפתח מחדש.
+   * להעלאת טייקים ישנים לארכיון ההנפשות של פרויקט שכבר אושר / נמסר, בלי להחליף את מה שאושר ובלי לחסום את העריכה.
+   */
+  keepApproved?: boolean;
   /** מזהה התוצר אצל הספק (או hash): העלאה חוזרת של אותו תוצר לא יוצרת כפילות */
   sourceKey?: string;
   /** שדות נוספים ל-params (למשל מזהה הרצת העריכה) */
@@ -858,6 +863,8 @@ export function addExternalMedia(ctx: Ctx, projectId: string, input: ExternalMed
     // הפריט המאושר עדיין נכון: השוט לא שונה מאז ואין עליו בקשת תיקון
     const standing = prev?.status === 'approved' && (!targetShot || (targetShot.approval !== 'needs_revision' && (!madeFor || madeFor === frameSignature(targetShot))));
     const beside = !!input.variant || (standing && source !== 'manual' && kind !== 'final' && autopilotActive(ctx, projectId));
+    // הטייק החדש נכנס לצד פריט מאושר: לא מוצג במקומו ולא פותח את השלב מחדש
+    const besideApproved = beside && (!input.variant || (!!input.keepApproved && prev?.status === 'approved')) ? prev!.id : null;
     if (!beside && prev && prev.status !== 'failed' && prev.status !== 'rejected') {
       ctx.db.prepare("UPDATE media SET status = 'rejected', updated_at = ? WHERE id = ?").run(ts(ctx), prev.id);
     }
@@ -885,14 +892,14 @@ export function addExternalMedia(ctx: Ctx, projectId: string, input: ExternalMed
         label,
         input.prompt ?? '',
         // החתימה של השוט ברגע ההעלאה: סגירת עריכה לא תפסול תוצר שכבר מתאים לתוכן החדש
-        json({ ...(input.extra ?? {}), source, ...(detectedEngine ? { detectedEngine } : {}), hfCredits: input.hfCredits ?? null, sourceUrl: input.sourceUrl ?? null, shotSignature: targetShot ? frameSignature(targetShot) : null, ...(beside && !input.variant ? { besideApproved: prev!.id } : {}) }),
+        json({ ...(input.extra ?? {}), source, ...(detectedEngine ? { detectedEngine } : {}), hfCredits: input.hfCredits ?? null, sourceUrl: input.sourceUrl ?? null, shotSignature: targetShot ? frameSignature(targetShot) : null, ...(besideApproved ? { besideApproved } : {}) }),
         assetId,
         input.note ?? '',
         sourceKey,
         ts(ctx),
         ts(ctx),
       );
-    if (!(beside && !input.variant) && stage)
+    if (!besideApproved && stage)
       ctx.db
         .prepare(
           `INSERT INTO stage_gates (project_id, stage, started_at) VALUES (?, ?, ?)

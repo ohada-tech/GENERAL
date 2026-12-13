@@ -585,8 +585,10 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       source: q.source || 'manual',
       hfCredits: q.hfCredits ? Number(q.hfCredits) : null,
       note: q.note,
-      // variant=1: טייק נוסף לצד הנוכחי — לא דוחה אותו ולא פותח מחדש את שער השלב (כמו from-url)
+      // variant=1: טייק נוסף לצד הנוכחי — לא דוחה אותו. אם הנוכחי מאושר הוא נשאר הטייק של השוט ושער השלב לא נפתח מחדש,
+      // כדי שהעלאת טייקים ישנים לפרויקט שאושר / נמסר לא תחליף קליפ מאושר ולא תחסום את העריכה
       variant: q.variant === '1' || q.variant === 'true',
+      keepApproved: q.variant === '1' || q.variant === 'true',
       sourceKey: q.sourceKey,
     });
   });
