@@ -1,0 +1,22 @@
+/* כרטיס השוט: מה רץ ברקע עכשיו + היסטוריית התיקונים */
+.shot-hist { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; direction: rtl; text-align: right; }
+.shot-hist-running {
+  display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: var(--r-sm);
+  background: var(--ok-bg); border: 1px solid var(--ok); color: var(--text); font-weight: 600;
+}
+.shot-hist-running .spinner { flex: none; }
+.shot-hist-toggle {
+  align-self: flex-start; background: none; border: 0; padding: 2px 0; color: var(--link); cursor: pointer; font: inherit; font-size: 0.85em;
+}
+.shot-hist-toggle:hover { text-decoration: underline; }
+.shot-hist-list {
+  list-style: none; margin: 0; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px;
+  max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface-2);
+}
+.shot-hist-list li { display: flex; gap: 6px; align-items: flex-start; line-height: 1.4; }
+.shot-hist-ico { flex: none; width: 1.2em; text-align: center; }
+.shot-hist-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.shot-hist-text { white-space: pre-wrap; }
+.hs-ok { color: var(--ok); }
+.hs-warn { color: var(--warn); }
+.hs-bad { color: var(--danger); }

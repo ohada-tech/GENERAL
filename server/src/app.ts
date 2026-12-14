@@ -12,6 +12,7 @@ import { registerPhotoeditRoutes } from './api/photoedit-routes.js';
 import { registerDnaRoutes } from './api/dna-routes.js';
 import { registerAutopilotRoutes } from './api/autopilot-routes.js';
 import { registerEditRoutes } from './api/edit-routes.js';
+import { registerShotHistoryRoutes } from './api/shot-history-routes.js';
 import { REPO_ROOT } from './config.js';
 import { GateError, type Ctx } from './context.js';
 import { registerAuth } from './auth.js';
@@ -95,6 +96,7 @@ export async function buildApp(ctx: Ctx, opts: { logger?: boolean; serveWeb?: bo
   registerDnaRoutes(app, ctx);
   registerAutopilotRoutes(app, ctx);
   registerEditRoutes(app, ctx);
+  registerShotHistoryRoutes(app, ctx);
   // "מחכה לך" נקי מכפולים ומפרויקטים שנמסרו כבר מהרגע שהשרת עולה
   try {
     tidyAttention(ctx);

@@ -29,6 +29,8 @@ export function fixItem(ctx: Ctx, mediaId: string, feedback: string) {
   if (!m || !m.shotId) throw new NotFoundError('פריט');
   const note = feedback.trim() || ((m.params as { qa?: { note?: string } }).qa?.note ?? '');
   if (!note) throw new GateError('כתוב מה לתקן', 400);
+  // פרויקט שלא על היגספילד: יצירה מחדש רגילה (לא מסמנים לתיקון ואז נכשלים בשליחה)
+  if (getProject(ctx.db, m.projectId)?.settings.generator !== 'higgsfield') return regenerateItem(ctx, mediaId, note);
   regenerateItem(ctx, mediaId, note);
   return dispatch(ctx, m.projectId, stageOf(m.kind), [m.shotId], 1, note);
 }
