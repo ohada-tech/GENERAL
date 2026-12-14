@@ -717,4 +717,7 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_deleted_media_project ON deleted_media(project_id, kind);
   `,
+  /* לייק על טייק (אוהד 14.12: "סימון לייק על טייקים שאהבתי") — סימון אישי, לא משנה סטטוס או בחירה */ `
+  ALTER TABLE media ADD COLUMN liked INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

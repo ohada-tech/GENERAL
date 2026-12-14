@@ -233,20 +233,20 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     const media = prod.latestMedia(ctx, id);
     // כל הטייקים של כל שוט (מהישן לחדש) — לפס התמונות הממוזערות בכרטיס השוט, להחלפה בלחיצה
     // engine: באיזה מנוע/כלי נוצר כל טייק (NB / GPT / ...) — מוצג על כל גרסה
-    const frameTakes: Record<string, { id: string; version: number; status: string; note: string; createdAt: string; engine: MediaEngine }[]> = {};
+    const frameTakes: Record<string, { id: string; version: number; status: string; note: string; createdAt: string; engine: MediaEngine; liked: boolean }[]> = {};
     for (const m of media.all) {
       if (m.kind !== 'frame' || !m.shotId || !m.assetId) continue;
-      (frameTakes[m.shotId] ??= []).push({ id: m.id, version: m.version, status: m.status, note: m.note ?? '', createdAt: m.createdAt, engine: mediaEngine(m) });
+      (frameTakes[m.shotId] ??= []).push({ id: m.id, version: m.version, status: m.status, note: m.note ?? '', createdAt: m.createdAt, engine: mediaEngine(m), liked: m.liked });
     }
     for (const list of Object.values(frameTakes)) list.sort((a, b) => a.version - b.version);
     // כל ההנפשות של כל שוט (קליפים וליפסינק, מהישן לחדש) — לקבוצות לפי מנוע בכרטיס השוט, לא רק האחרונה
     const clipTakes: Record<
       string,
-      { id: string; kind: string; version: number; status: string; note: string; createdAt: string; engine: MediaEngine; mime: string | null; durationSec: number | null }[]
+      { id: string; kind: string; version: number; status: string; note: string; createdAt: string; engine: MediaEngine; mime: string | null; durationSec: number | null; liked: boolean }[]
     > = {};
     for (const m of media.all) {
       if ((m.kind !== 'clip' && m.kind !== 'lipsync') || !m.shotId || !m.assetId) continue;
-      (clipTakes[m.shotId] ??= []).push({ id: m.id, kind: m.kind, version: m.version, status: m.status, note: m.note ?? '', createdAt: m.createdAt, engine: mediaEngine(m), mime: m.mime, durationSec: m.durationSec });
+      (clipTakes[m.shotId] ??= []).push({ id: m.id, kind: m.kind, version: m.version, status: m.status, note: m.note ?? '', createdAt: m.createdAt, engine: mediaEngine(m), mime: m.mime, durationSec: m.durationSec, liked: m.liked });
     }
     for (const list of Object.values(clipTakes)) list.sort((a, b) => a.version - b.version || a.createdAt.localeCompare(b.createdAt));
     return {
@@ -657,6 +657,8 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   // השוואת טייקים, תיקון נקודתי ווריאציות — בלחיצה
   app.get('/api/media/:mid/versions', async (req) => prod.mediaVersions(ctx, (req.params as any).mid));
   app.post('/api/media/:mid/pick', async (req) => prod.pickVersion(ctx, (req.params as any).mid));
+  // לייק על טייק: { liked: true|false }
+  app.post('/api/media/:mid/like', async (req) => prod.setLiked(ctx, (req.params as any).mid, ((req.body ?? {}) as Body).liked !== false));
   // מחיקת טייק (לא מאושר ולא בתהליך יצירה) — יוצא מהסטורי בורד ומההיסטוריה
   app.delete('/api/media/:mid', async (req) => prod.deleteMedia(ctx, (req.params as any).mid));
   app.post('/api/media/:mid/fix', async (req) => act.fixItem(ctx, (req.params as any).mid, String(((req.body ?? {}) as Body).feedback ?? '')));

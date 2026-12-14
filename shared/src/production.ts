@@ -26,6 +26,8 @@ export interface Media {
   costCredits: number | null;
   error: string | null;
   note: string;
+  /** אוהד סימן לייק על הטייק (סימון אישי בלבד) */
+  liked: boolean;
   createdAt: string;
   updatedAt: string;
 }
