@@ -27,6 +27,25 @@ export interface ShotHistory {
   running: Array<{ text: string; state: 'queued' | 'running'; since: string }>;
   /** מהחדש לישן */
   items: ShotHistoryItem[];
+  /**
+   * התיקון האחרון על השוט לא רץ (נעצר / נכשל) ואין אחריו טייק חדש ולא משהו שרץ עכשיו —
+   * מוצג בכרטיס בבולט עם הסיבה ו"הרץ שוב", כדי שתיקון לא ייראה כאילו "לא זז" בלי הסבר.
+   * taskId: הרצת Claude באנלימיטד שאפשר לשלוח שוב (POST /api/agent/:tid/retry).
+   */
+  stuck: { at: string; reason: string; taskId: string | null } | null;
+}
+
+/** הסיבה שהרצה נעצרה, בשורה אחת קריאה: מה ש-Claude דיווח (blockedBy) או הפסקה הראשונה של התשובה שלו */
+export function stopReason(blocked: Array<{ detail: string }>, result: string): string {
+  const fromBlock = blocked.map((b) => b.detail.trim()).find(Boolean);
+  const raw = fromBlock || String(result ?? '').trim();
+  const first = raw
+    .replace(/RESULT_JSON[\s\S]*$/, '')
+    .split(/\n\s*\n/)[0]
+    .replace(/[*`_#>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return clip(first || 'ההרצה נעצרה בלי הסבר', 240);
 }
 
 const KIND_HE: Record<string, string> = { frame: 'תמונה', clip: 'הנפשה', lipsync: 'ליפסינק' };
@@ -54,6 +73,12 @@ export function shotHistory(ctx: Ctx, shotId: string): ShotHistory {
   const pid = shot.projectId;
   const items: ShotHistoryItem[] = [];
   const running: ShotHistory['running'] = [];
+  // ההרצה האחרונה על השוט (אנלימיטד או קרדיטים) — לזיהוי תיקון שנתקע
+  type RunInfo = { at: string; end: string; state: ShotHistoryState; reason: string; taskId: string | null };
+  const runs0: { last: RunInfo | null } = { last: null };
+  const noteRun = (r: RunInfo) => {
+    if (!runs0.last || r.at >= runs0.last.at) runs0.last = r;
+  };
 
   // הערות ותיקונים: הערה על השוט, Claude תיקן את השוט, בקשת גרסה חדשה לטייק
   const mediaShot = new Map<string, { shot: string | null; kind: string }>();
@@ -104,7 +129,9 @@ export function shotHistory(ctx: Ctx, shotId: string): ShotHistory {
     const t = getTask(ctx, r.id);
     const what = t.stage === 'animation' ? 'הנפשה' : 'תמונה';
     const state: ShotHistoryState = t.outcome === 'active' ? (t.status === 'running' ? 'running' : 'queued') : t.outcome;
-    items.push({ at: t.requestedAt, kind: 'run', state, text: `${what} חדשה ב-Higgsfield (Claude, אנלימיטד)` });
+    const reason = state === 'blocked' || state === 'failed' ? stopReason(t.blockedBy, t.result) : '';
+    items.push({ at: t.requestedAt, kind: 'run', state, text: `${what} חדשה ב-Higgsfield (Claude, אנלימיטד)${reason ? ` — ${reason}` : ''}` });
+    noteRun({ at: t.requestedAt, end: t.finishedAt ?? t.requestedAt, state, reason, taskId: t.id });
     if (state === 'queued' || state === 'running') running.push({ text: `${what} חדשה ב-Higgsfield`, state, since: t.startedAt ?? t.requestedAt });
   }
   // הרצות בקרדיטים (ה-CLI)
@@ -117,6 +144,7 @@ export function shotHistory(ctx: Ctx, shotId: string): ShotHistory {
     const state: ShotHistoryState =
       r.status === 'queued' || r.status === 'running' ? (r.status as 'queued' | 'running') : r.status === 'failed' ? 'failed' : r.status === 'cancelled' ? 'cancelled' : 'done';
     items.push({ at: r.requested_at, kind: 'run', state, text: `${what} חדשה ב-Higgsfield (קרדיטים)${state === 'failed' && r.error ? ` — ${clip(r.error, 160)}` : ''}` });
+    noteRun({ at: r.requested_at, end: r.requested_at, state, reason: state === 'failed' ? clip(r.error || 'ההרצה נכשלה', 240) : '', taskId: null });
     if (state === 'queued' || state === 'running') running.push({ text: `${what} חדשה ב-Higgsfield (קרדיטים)`, state, since: r.started_at ?? r.requested_at });
   }
   // Claude מתקן את השוט עכשיו (שכתוב הפרומפט לפי ההערה)
@@ -148,5 +176,10 @@ export function shotHistory(ctx: Ctx, shotId: string): ShotHistory {
   }
 
   items.sort((a, b) => b.at.localeCompare(a.at));
-  return { shotId, running, items: items.slice(0, 80) };
+  const last = runs0.last;
+  const stuck =
+    last && (last.state === 'blocked' || last.state === 'failed') && !running.length && !takes.some((m) => m.status !== 'failed' && m.created_at > last.at)
+      ? { at: last.end, reason: last.reason, taskId: last.taskId }
+      : null;
+  return { shotId, running, items: items.slice(0, 80), stuck };
 }

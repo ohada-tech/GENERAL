@@ -20,3 +20,8 @@
 .hs-ok { color: var(--ok); }
 .hs-warn { color: var(--warn); }
 .hs-bad { color: var(--danger); }
+/* התיקון האחרון לא רץ (נעצר / נכשל): בולט, עם הסיבה ו"הרץ שוב" */
+.shot-hist-stuck {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 6px 10px; border-radius: var(--r-sm);
+  background: var(--danger-bg, rgba(220, 38, 38, 0.08)); border: 1px solid var(--danger); color: var(--text); overflow-wrap: anywhere;
+}

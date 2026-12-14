@@ -704,6 +704,8 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     return agent.requestAgentTask(ctx, (req.params as any).id, { ...body, by: undefined });
   });
   app.post('/api/agent/:tid/cancel', async (req) => agent.cancelTask(ctx, (req.params as any).tid));
+  // "↻ הרץ שוב" על תיקון שוט שנעצר (למשל היגספילד לא היה מחובר)
+  app.post('/api/agent/:tid/retry', async (req) => agent.retryTask(ctx, (req.params as any).tid));
   // העובד המקומי (~/.apos/agent-worker.cjs). worker = שם העובד; כל פנייה היא סימן חיים
   app.get('/api/agent/next', async (req, reply) => {
     const t = agent.nextTask(ctx, String((req.query as { worker?: string }).worker ?? ''));

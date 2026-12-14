@@ -60,6 +60,30 @@ describe('היסטוריית תיקונים של שוט (GET /api/shots/:sid/his
     expect(h.running.some((r: { text: string }) => r.text.includes('Claude מתקן'))).toBe(true);
   });
 
+  it('הרצה שנעצרה (היגספילד לא מחובר): מוצגת כ"התיקון לא רץ" עם הסיבה, ו"הרץ שוב" שולח משימה חדשה לאותו שוט', async () => {
+    const { take, app, history } = await setup();
+    await app.inject({ method: 'POST', url: `/api/media/${take.id}/fix`, payload: { feedback: 'החלוק לבן יותר' } });
+    const next = await app.inject({ method: 'GET', url: '/api/agent/next?worker=test' });
+    expect(next.statusCode).toBe(200);
+    const tid = next.json().id as string;
+    const result = 'היגספילד לא מחובר ב-Chrome הנפרד, ולכן לא נוצרה תמונה.\n\nפרטים נוספים\nRESULT_JSON: {"produced":0,"expected":1,"blockedBy":[{"code":"not_logged_in","detail":"היגספילד לא מחובר ב-Chrome הנפרד"}]}';
+    await app.inject({ method: 'POST', url: `/api/agent/${tid}`, payload: { status: 'done', result, worker: 'test' } });
+
+    const h = await history();
+    expect(h.running).toEqual([]);
+    expect(h.stuck).toMatchObject({ taskId: tid });
+    expect(h.stuck.reason).toContain('היגספילד לא מחובר');
+    expect(h.items.find((i: { kind: string }) => i.kind === 'run').state).toBe('blocked');
+
+    const r = await app.inject({ method: 'POST', url: `/api/agent/${tid}/retry` });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().id).not.toBe(tid);
+    expect(r.json().status).toBe('queued');
+    const after = await history();
+    expect(after.stuck).toBeNull();
+    expect(after.running).toHaveLength(1);
+  });
+
   it('שוט שלא קיים — 404', async () => {
     const { app } = await setup();
     const r = await app.inject({ method: 'GET', url: '/api/shots/no-such-shot/history' });

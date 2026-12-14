@@ -170,6 +170,8 @@ export function ShotFrameControls({ p, shotId, shotApproved }: { p: Production; 
 interface ShotHistoryData {
   running: Array<{ text: string; state: 'queued' | 'running'; since: string }>;
   items: Array<{ at: string; kind: 'note' | 'revised' | 'redo' | 'run' | 'take'; text: string; state?: string; version?: number }>;
+  /** התיקון האחרון לא רץ — הסיבה, ו-taskId כשאפשר "↻ הרץ שוב" */
+  stuck?: { at: string; reason: string; taskId: string | null } | null;
 }
 const HIST_ICON: Record<ShotHistoryData['items'][number]['kind'], string> = { note: '✎', redo: '✎', revised: '✦', run: '▶', take: '🖼' };
 const HIST_STATE: Record<string, [string, string]> = {
@@ -189,6 +191,8 @@ const HIST_STATE: Record<string, [string, string]> = {
 function ShotFixHistory({ shotId, signal }: { shotId: string; signal?: string }) {
   const [open, setOpen] = useState(false);
   const [busyNow, setBusyNow] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [retryErr, setRetryErr] = useState('');
   const { data, reload } = useApi<ShotHistoryData>(`/api/shots/${shotId}/history`, { pollMs: busyNow ? 5000 : 30000 });
   useEffect(() => setBusyNow((data?.running.length ?? 0) > 0), [data]);
   useEffect(() => {
@@ -196,6 +200,18 @@ function ShotFixHistory({ shotId, signal }: { shotId: string; signal?: string })
   }, [signal, reload]);
   if (!data) return null;
   const fixes = data.items.filter((i) => i.kind !== 'take').length;
+  const retry = async (tid: string) => {
+    setRetrying(true);
+    setRetryErr('');
+    try {
+      await api.post(`/api/agent/${tid}/retry`);
+      await reload();
+    } catch (e) {
+      setRetryErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRetrying(false);
+    }
+  };
   return (
     <div className="shot-hist">
       {data.running.map((r, i) => (
@@ -203,6 +219,19 @@ function ShotFixHistory({ shotId, signal }: { shotId: string; signal?: string })
           <span className="spinner" /> {r.state === 'running' ? 'רץ ברקע:' : 'בתור:'} {r.text}
         </div>
       ))}
+      {data.stuck && (
+        <div className="shot-hist-stuck small" role="alert">
+          <div>
+            <strong>⛔ התיקון לא רץ</strong> <span className="muted">({fmtDateTime(data.stuck.at)})</span>: {data.stuck.reason}
+          </div>
+          {data.stuck.taskId && (
+            <button type="button" className="btn small" disabled={retrying} onClick={() => void retry(data.stuck!.taskId!)}>
+              {retrying ? 'שולח…' : '↻ הרץ שוב'}
+            </button>
+          )}
+          {retryErr && <div className="error-text">{retryErr}</div>}
+        </div>
+      )}
       {data.items.length > 0 && (
         <button type="button" className="shot-hist-toggle small" aria-expanded={open} onClick={() => setOpen(!open)}>
           🕘 היסטוריית תיקונים{fixes ? ` (${fixes})` : ''} {open ? '▴' : '▾'}

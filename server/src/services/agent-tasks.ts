@@ -671,6 +671,26 @@ export function cancelTask(ctx: Ctx, id: string) {
   return getTask(ctx, id);
 }
 
+/**
+ * "↻ הרץ שוב" על הרצת אנלימיטד לשוטים שנעצרה (למשל היגספילד לא היה מחובר) או נכשלה:
+ * משימה חדשה לאותם שוטים, אותו שלב ואותו סוג (טייק / תמונת סטורי בורד). ההוראות נבנות מחדש מהשוט העדכני.
+ */
+export function retryTask(ctx: Ctx, id: string) {
+  const r = rowOf(ctx, id);
+  if (!r) throw new NotFoundError('משימה');
+  if (r.kind !== 'hf_unlimited' || !r.shot_ids) throw new GateError('אפשר להריץ שוב רק תיקון של שוטים בהיגספילד', 400);
+  if (r.status === 'queued' || r.status === 'running') return getTask(ctx, id);
+  const shotIds = parse<unknown>(r.shot_ids, []);
+  return requestAgentTask(ctx, r.project_id, {
+    kind: r.kind,
+    stage: r.stage,
+    scope: r.scope,
+    note: r.note ?? '',
+    shotIds: Array.isArray(shotIds) ? shotIds.map(String) : [],
+    preview: !!r.preview,
+  });
+}
+
 const LEASE_MIN = 20;
 
 /** משימה שהעובד הפסיק לדווח עליה (נסגר / המחשב כבה): חוזרת לתור פעם אחת, ואז נכשלת בהודעה ברורה */
