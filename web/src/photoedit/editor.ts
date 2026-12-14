@@ -131,7 +131,7 @@ export interface ToolOpts {
   shape: { kind: ShapeKind; fill: Fill; strokeOn: boolean; strokeColor: string; strokeWidth: number; radius: number; sides: number };
   text: TextStyle;
   move: { autoSelect: boolean; showTransform: boolean; autoGroup: boolean };
-  crop: { ratio: string };
+  crop: { ratio: string; /** מה נכנס לשטח החדש כשהמסגרת יוצאת מהתמונה */ fill: 'none' | 'local' | 'ai' };
   eyedropper: { sample: number };
 }
 
@@ -159,7 +159,7 @@ export class Editor {
     shape: { kind: 'rect', fill: { type: 'solid', color: '#ff3b30', color2: '#ffcc00', angle: 90 }, strokeOn: false, strokeColor: '#000000', strokeWidth: 4, radius: 0, sides: 5 },
     text: defaultTextStyle(),
     move: { autoSelect: true, showTransform: true, autoGroup: false },
-    crop: { ratio: 'free' },
+    crop: { ratio: 'free', fill: 'local' },
     eyedropper: { sample: 1 },
   };
   view = { rulers: true, guides: true, grid: false, snap: true, smartGuides: true, extras: true, panels: true, gridSize: 54 };

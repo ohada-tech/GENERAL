@@ -2,6 +2,7 @@
  * Tool Manager + Transform Engine. כל כלי הוא אובייקט עם down/move/up/overlay/key; העורך מעביר אליו אירועים.
  * כלי חדש נרשם ב-TOOLS ומקבל אוטומטית קיצור, כפתור וסרגל אפשרויות — בלי לגעת בשאר הכלים.
  */
+import { cropExpand, expandsCanvas } from './expand';
 import type { Editor } from './editor';
 import type { Pt, RasterLayer, Rect, TextLayer, Xf, XfLayer } from './model';
 import { apply, clamp, copyCanvas, ctx2d, hexToRgb, isXf, newCanvas, touch, xfMatrix, cloneLayer, findLayer, xfLeaves } from './model';
@@ -756,6 +757,12 @@ export function commitCrop(ed: Editor) {
   const c = ed.live.crop, d = ed.doc;
   if (!c || !d) return;
   if (c.x === 0 && c.y === 0 && c.w === d.width && c.h === d.height) return;
+  const fill = ed.opts.crop.fill;
+  if (fill !== 'none' && expandsCanvas(ed, c)) {
+    ed.live.crop = null;
+    void cropExpand(ed, c, fill).finally(() => { if (ed.doc && ed.tool === 'crop') { ed.live.crop = { x: 0, y: 0, w: ed.doc.width, h: ed.doc.height }; ed.redraw(false); ed.emit(); } });
+    return;
+  }
   ed.crop(c);
   ed.live.crop = { x: 0, y: 0, w: ed.doc!.width, h: ed.doc!.height };
 }

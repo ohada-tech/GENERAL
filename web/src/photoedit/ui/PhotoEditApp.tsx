@@ -564,7 +564,11 @@ function OptionsBar({ ed }: { ed: Editor }) {
         {ed.live.crop && <span className="pe-opt-hint" dir="ltr">{Math.round(ed.live.crop.w)} × {Math.round(ed.live.crop.h)}</span>}
         <button type="button" className="pe-btn" onClick={() => TOOLS.crop.key!(ed, 'Escape', new KeyboardEvent('keydown'))}>איפוס</button>
         <button type="button" className="pe-btn primary" onClick={() => TOOLS.crop.key!(ed, 'Enter', new KeyboardEvent('keydown'))}>✓ חיתוך (Enter)</button>
-        <span className="pe-opt-hint">הפיקסלים מחוץ לחיתוך לא נמחקים מהשכבות</span>
+        <span className="pe-lbl">Fill</span>
+        <select value={o.crop.fill} title="מה נכנס לשטח החדש כשגוררים את המסגרת אל מחוץ לתמונה" onChange={(e) => { o.crop.fill = e.target.value as typeof o.crop.fill; up(); }}>
+          <option value="local">Generative Expand · מקומי (חינם)</option><option value="ai">Generative Expand · AI (בתשלום)</option><option value="none">Transparent · שקוף</option>
+        </select>
+        <span className="pe-opt-hint">{ed.live.crop && ed.doc && (ed.live.crop.x < 0 || ed.live.crop.y < 0 || ed.live.crop.x + ed.live.crop.w > ed.doc.width || ed.live.crop.y + ed.live.crop.h > ed.doc.height) ? 'המסגרת יוצאת מהתמונה · Enter ימלא את השטח החדש' : 'גוררים ידית אל מחוץ לתמונה להרחבה · הפיקסלים מחוץ לחיתוך לא נמחקים מהשכבות'}</span>
       </>
     );
   } else if (t === 'eyedropper') {

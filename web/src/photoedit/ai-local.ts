@@ -238,27 +238,19 @@ function soften(m: Uint8Array, w: number, h: number, r: number, R: { x0: number;
 export interface InpaintOut { data: Uint8ClampedArray; weight: Float32Array; R: { x0: number; y0: number; x1: number; y1: number } }
 
 /**
- * ממלא את החור (mask, 1 = להסיר) בתמונה src (RGBA, w×h). מחזיר תמונה מלאה חדשה: מחוץ לחור (ולשוליים
- * הרכים שלו) — הפיקסלים המקוריים בדיוק.
- * חיתוך עם הקשר: הצלע = פי ~2.4 מהחור, לפחות 512 (כדי לא להקטין חור קטן — בלי טשטוש), עד גודל התמונה.
- * חור גדול מוקטן ל-512 ומוגדל בחזרה; זה המחיר של מודל 512, כמו בכל כלי הסרה מבוסס LaMa.
+ * חלון אחד: ממלא את mask בתוך החיתוך (ox,oy,sw,sh) ישירות לתוך res; weight = המקסימום של הריכוך.
+ * unknown = כל מה שעוד לא מולא (כולל mask). המודל רואה את כולו כחור — אחרת הוא "מציץ" בפיקסלים שאמורים
+ * להיעלם (האובייקט שמוסר) או בשקוף של ההרחבה, ומשלים מהם. נכתב רק mask.
  */
-export async function inpaint(ed: Editor, src: Uint8ClampedArray, w: number, h: number, mask: Uint8Array, featherPx = 2): Promise<InpaintOut | null> {
+async function fillWindow(ed: Editor, res: Uint8ClampedArray, w: number, h: number, mask: Uint8Array, ox: number, oy: number, sw: number, sh: number, featherPx: number, weight: Float32Array, unknown: Uint8Array = mask) {
   const R = bounds(mask, w, h);
   if (!R) return null;
-  const bw = R.x1 - R.x0, bh = R.y1 - R.y0;
-  let side = Math.max(512, Math.round(Math.max(bw, bh) * 2.4));
-  const sw = Math.min(w, side), sh = Math.min(h, side);
-  side = Math.max(sw, sh);
-  const cx = (R.x0 + R.x1) / 2, cy = (R.y0 + R.y1) / 2;
-  const ox = Math.round(Math.min(Math.max(0, cx - sw / 2), w - sw)), oy = Math.round(Math.min(Math.max(0, cy - sh / 2), h - sh));
-  // קנבס מקור לחיתוך
-  const full = imgToCanvas(src, w, h);
+  const full = imgToCanvas(res, w, h);
   const rgba = sampleTo(full, ox, oy, sw, sh, 512, 512, '#808080');
   // מסכה בחיתוך (כל פיקסל של 512 שנוגע בחור = חור)
   const mc = newCanvas(sw, sh), mx = mc.getContext('2d', { willReadFrequently: true })!;
   const mid = mx.createImageData(sw, sh);
-  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) if (mask[(y + oy) * w + x + ox]) mid.data[(y * sw + x) * 4 + 3] = 255;
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) if (unknown[(y + oy) * w + x + ox]) mid.data[(y * sw + x) * 4 + 3] = 255;
   mx.putImageData(mid, 0, 0);
   const m512c = newCanvas(512, 512), m5x = m512c.getContext('2d', { willReadFrequently: true })!;
   m5x.imageSmoothingEnabled = true;
@@ -268,18 +260,71 @@ export async function inpaint(ed: Editor, src: Uint8ClampedArray, w: number, h: 
   for (let i = 0; i < m512.length; i++) m512[i] = ma[i * 4 + 3] > 8 ? 255 : 0;
   const out = await call<Uint8ClampedArray>(ed, { type: 'inpaint', rgba, mask: m512 }, [rgba.buffer, m512.buffer]);
   // בחזרה לגודל החיתוך
-  const oc = imgToCanvas(out, 512, 512);
-  const back = sampleTo(oc, 0, 0, 512, 512, sw, sh);
+  const back = sampleTo(imgToCanvas(out, 512, 512), 0, 0, 512, 512, sw, sh);
   const soft = soften(mask, w, h, Math.max(0, Math.round(featherPx)), R);
-  const res = new Uint8ClampedArray(src);
   const X0 = Math.max(ox, R.x0 - featherPx - 1), X1 = Math.min(ox + sw, R.x1 + featherPx + 1);
   const Y0 = Math.max(oy, R.y0 - featherPx - 1), Y1 = Math.min(oy + sh, R.y1 + featherPx + 1);
   for (let y = Y0; y < Y1; y++) for (let x = X0; x < X1; x++) {
     const i = y * w + x, t = soft[i];
     if (t <= 0) continue;
     const j = i * 4, k = ((y - oy) * sw + (x - ox)) * 4;
-    for (let c = 0; c < 3; c++) res[j + c] = src[j + c] * (1 - t) + back[k + c] * t;
-    res[j + 3] = Math.max(src[j + 3], 255 * t);
+    for (let c = 0; c < 3; c++) res[j + c] = res[j + c] * (1 - t) + back[k + c] * t;
+    res[j + 3] = Math.max(res[j + 3], 255 * t);
+    if (t > weight[i]) weight[i] = t;
   }
-  return { data: res, weight: soft, R: { x0: X0, y0: Y0, x1: X1, y1: Y1 } };
+  return { x0: X0, y0: Y0, x1: X1, y1: Y1 };
+}
+
+/**
+ * ממלא את החור (mask, 1 = להסיר) בתמונה src (RGBA, w×h). מחזיר תמונה מלאה חדשה: מחוץ לחור (ולשוליים
+ * הרכים שלו) — הפיקסלים המקוריים בדיוק.
+ * חור קטן: חלון אחד עם הקשר, צלע = פי ~2.4 מהחור ולפחות 512 (בלי הקטנה = בלי טשטוש).
+ * חור ארוך ודק (הרחבת תמונה, פס לאורך קצה): במקום להקטין את כל התמונה ל-512 — חלונות לאורך החור,
+ * כל אחד בגודל ~פי 3 מעובי החור, ברצף; כל חלון רואה את מה שהקודמים כבר מילאו, והתפרים מתמזגים ברכות.
+ */
+export async function inpaint(ed: Editor, src: Uint8ClampedArray, w: number, h: number, mask: Uint8Array, featherPx = 2, onStep?: (i: number, n: number) => void): Promise<InpaintOut | null> {
+  const R = bounds(mask, w, h);
+  if (!R) return null;
+  const bw = R.x1 - R.x0, bh = R.y1 - R.y0;
+  const res = new Uint8ClampedArray(src);
+  const weight = new Float32Array(w * h);
+  const win = (side: number, cx: number, cy: number) => {
+    const sw = Math.min(w, side), sh = Math.min(h, side);
+    return { ox: Math.round(Math.min(Math.max(0, cx - sw / 2), w - sw)), oy: Math.round(Math.min(Math.max(0, cy - sh / 2), h - sh)), sw, sh };
+  };
+  let area = 0;
+  for (let i = 0; i < mask.length; i++) if (mask[i]) area++;
+  const thick = area / Math.max(1, Math.max(bw, bh));
+  const one = Math.max(512, Math.round(Math.max(bw, bh) * 2.4));
+  const T = Math.round(Math.min(Math.max(w, h), Math.max(512, thick * 3)));
+  if (one <= T * 1.25) {
+    const v = win(one, (R.x0 + R.x1) / 2, (R.y0 + R.y1) / 2);
+    const r = await fillWindow(ed, res, w, h, mask, v.ox, v.oy, v.sw, v.sh, featherPx, weight);
+    return r ? { data: res, weight, R: r } : null;
+  }
+  // חלונות: צעד = חצי חלון; כל חלון מטפל רק בחלק המרכזי שלו (חוץ מקצוות התמונה)
+  const step = Math.max(64, Math.round(T / 2));
+  const left = new Uint8Array(mask);
+  const jobs: Array<{ ox: number; oy: number; sw: number; sh: number; ix0: number; iy0: number; ix1: number; iy1: number }> = [];
+  for (let cy = R.y0 + step / 2; cy < R.y1 + step / 2; cy += step) for (let cx = R.x0 + step / 2; cx < R.x1 + step / 2; cx += step) {
+    const v = win(T, cx, cy);
+    jobs.push({ ...v, ix0: Math.round(cx - step / 2), iy0: Math.round(cy - step / 2), ix1: Math.round(cx + step / 2), iy1: Math.round(cy + step / 2) });
+  }
+  let U: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  for (let n = 0; n < jobs.length; n++) {
+    const j = jobs[n];
+    const sub = new Uint8Array(w * h);
+    let any = false;
+    for (let y = Math.max(0, j.iy0); y < Math.min(h, j.iy1); y++) for (let x = Math.max(0, j.ix0); x < Math.min(w, j.ix1); x++) {
+      const i = y * w + x;
+      if (left[i]) { sub[i] = 1; any = true; }
+    }
+    if (!any) continue;
+    onStep?.(n, jobs.length);
+    // המודל רואה את כל מה שעוד לא מולא כחור (left כולל את sub); אחרי המילוי sub כבר ידוע
+    const r = await fillWindow(ed, res, w, h, sub, j.ox, j.oy, j.sw, j.sh, Math.max(featherPx, 6), weight, left);
+    for (let i = 0; i < sub.length; i++) if (sub[i]) left[i] = 0;
+    if (r) U = U ? { x0: Math.min(U.x0, r.x0), y0: Math.min(U.y0, r.y0), x1: Math.max(U.x1, r.x1), y1: Math.max(U.y1, r.y1) } : r;
+  }
+  return U ? { data: res, weight, R: U } : null;
 }
