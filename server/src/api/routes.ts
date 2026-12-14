@@ -30,6 +30,7 @@ import { dashboard, projectCover, projectState, siblingProjects } from '../servi
 import { usageFor } from '../services/usage.js';
 import { autoLogo, hideLogo } from '../services/logo.js';
 import * as rev from '../services/revisions.js';
+import * as trail from '../services/client-trail.js';
 import * as review from '../services/review-room.js';
 import * as hf from '../services/hf-runs.js';
 import { reportHfItem, type HfItemReport } from '../services/hf-ledger.js';
@@ -139,8 +140,20 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     const versions = listScripts(ctx.db, id);
     const approvals = listApprovals(ctx.db, id).filter((a) => a.subjectType === 'script_version');
     const comments = Object.fromEntries(versions.map((v) => [v.id, listComments(ctx.db, 'script_version', v.id)]));
-    return { versions, approvals, comments, deleted: listDeletedScripts(ctx.db, id).map((v) => ({ id: v.id, label: v.label, createdAt: v.createdAt, changeNote: v.changeNote })) };
+    return {
+      versions,
+      approvals,
+      comments,
+      deleted: listDeletedScripts(ctx.db, id).map((v) => ({ id: v.id, label: v.label, createdAt: v.createdAt, changeNote: v.changeNote })),
+      clientTrail: trail.clientTrail(ctx, id),
+    };
   });
+  // מעקב מול הלקוח: "סומן כנשלח" ידנית (וואטסאפ / Word / מייל) — וביטול סימון שנעשה בטעות
+  app.post('/api/scripts/:vid/sent', async (req, reply) => {
+    reply.code(201);
+    return trail.markSent(ctx, (req.params as any).vid, (req.body ?? {}) as { via?: string; note?: string; at?: string });
+  });
+  app.delete('/api/scripts/:vid/sent/:sid', async (req) => trail.unmarkSent(ctx, (req.params as any).vid, (req.params as any).sid));
   app.post('/api/projects/:id/scripts/generate', async (req) =>
     cmd.requestScriptGeneration(ctx, (req.params as any).id, { fast: ((req.body ?? {}) as { fast?: boolean }).fast === true }),
   );
