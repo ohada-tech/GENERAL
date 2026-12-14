@@ -44,7 +44,8 @@ describe('Client trail (what was sent, what came back, what was fixed)', { timeo
     const m = await app.inject({ method: 'POST', url: `/api/scripts/${v3id}/sent`, payload: { via: 'whatsapp', note: 'לקבוצה' } });
     expect(m.statusCode).toBe(201);
     t = (await app.inject({ url: `/api/projects/${p.id}/scripts` })).json().clientTrail;
-    expect(t.versions[v3id]).toMatchObject({ clientNo: 2, after: null });
+    expect(t.versions[v3id]).toMatchObject({ clientNo: 2, after: { versionId: v1.id, viaFeedback: true } });
+    expect(t.versions[v1.id].after).toBeNull();
     expect(t.versions[v3id].sends[0]).toMatchObject({ via: 'whatsapp', note: 'לקבוצה' });
     expect(t.events.map((e: { kind: string }) => e.kind)).toEqual(expect.arrayContaining(['sent', 'viewed', 'feedback', 'fixed']));
     expect(ctx.db.prepare("SELECT 1 FROM events WHERE type = 'script.sent_marked'").all()).toHaveLength(1);

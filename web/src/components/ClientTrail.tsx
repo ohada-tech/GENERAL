@@ -85,6 +85,12 @@ export function TrailChips({ t }: { t: VersionTrail | undefined }) {
         {t.clientDecision.decision === 'approved' ? 'הלקוח אישר' : 'הלקוח ביקש שינויים'}
       </Tag>,
     );
+  if (sent && t.after?.viaFeedback && !t.fixOf)
+    chips.push(
+      <Tag key="afterfb" tone="manual" title="נבנתה מהתיקון לפי הערות הלקוח">
+        <Icon n="history" /> אחרי הערות הלקוח על v{t.after.label}
+      </Tag>,
+    );
   if (!sent && t.after && !t.fixOf)
     chips.push(
       <Tag key="after" tone="planned" title={`הגרסה האחרונה שנשלחה ללקוח בשושלת הזו: v${t.after.label}`}>
@@ -157,6 +163,12 @@ export function ClientTrailCard({
               הגרסה הזו היא <strong>הנוסח שהלקוח ערך</strong> (על בסיס v{t.fixOf.label})
             </>
           )}
+        </div>
+      )}
+      {t?.after?.viaFeedback && !t.fixOf && (
+        <div className="small">
+          <Icon n="history" /> נבנתה מהתיקון לפי <strong>הערות הלקוח על v{t.after.label}</strong>
+          {t.after.clientNo ? ` (גרסה ${t.after.clientNo} אצל הלקוח)` : ''}
         </div>
       )}
       {!t?.sends.length ? (

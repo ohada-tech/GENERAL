@@ -40,7 +40,7 @@ export interface VersionTrail {
   feedback: TrailFeedback[];
   /** הגרסה הזו היא תיקון לפי הערות לקוח / נוסח שהלקוח ערך */
   fixOf: { versionId: string; label: string; kind: 'feedback' | 'client_edit' } | null;
-  /** לגרסה שעוד לא נשלחה: הגרסה האחרונה שנשלחה ללקוח בשושלת שלה, והאם באמצע יש תיקון לפי הערות */
+  /** הגרסה הקודמת שנשלחה ללקוח בשושלת של הגרסה הזו, והאם בדרך יש תיקון לפי הערות לקוח */
   after: { versionId: string; label: string; clientNo: number | null; viaFeedback: boolean } | null;
   clientDecision: { decision: 'approved' | 'changes_requested'; at: string; note: string } | null;
 }
@@ -135,9 +135,8 @@ export function clientTrail(ctx: Ctx, projectId: string) {
     if (!t.clientDecision || t.clientDecision.at < a.createdAt) t.clientDecision = { decision: a.decision, at: a.createdAt, note: a.note };
   }
 
-  // שושלת: לגרסה שלא נשלחה — הגרסה האחרונה שנשלחה ממנה הלאה, והאם בדרך היה תיקון לפי הערות לקוח
+  // שושלת: הגרסה הקודמת שנשלחה ללקוח (לפני הגרסה הזו), והאם בדרך היה תיקון לפי הערות לקוח
   for (const v of versions) {
-    if (trail[v.id]?.sends.length) continue;
     let viaFeedback = !!trail[v.id]?.fixOf;
     let cur = v.parentId ? byId.get(v.parentId) : undefined;
     const seen = new Set([v.id]);
