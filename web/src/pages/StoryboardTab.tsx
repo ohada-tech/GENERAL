@@ -130,6 +130,13 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
   const [openShot, setOpenShot] = useState<string | null>(null);
   /** טייק שנבחר בפס הממוזער לצפייה בכרטיס (עוד לא נקבע כטייק של השוט) */
   const [peek, setPeek] = useState<Record<string, string>>({});
+  // סינון: רק טייקים שסומנו בלייק (נשמר בדפדפן בין כניסות)
+  const [likedOnly, setLikedOnly] = useState(() => localStorage.getItem('sb-liked-only') === '1');
+  const toggleLikedOnly = () =>
+    setLikedOnly((v) => {
+      localStorage.setItem('sb-liked-only', v ? '0' : '1');
+      return !v;
+    });
   /** תצוגה מלאה של תמונת השוט — נשמרת כשעוברים בין שוטים */
   const [fullView, setFullView] = useState(false);
   const act = useAction();
@@ -182,6 +189,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
   const readOnly = !sb || sb.status !== 'draft';
   const approvedCount = shots.filter((s) => s.approval === 'approved').length;
   const revisionHandled = new Set(data?.revisionHandled ?? []);
+  const likedCount = [...Object.values(data?.frameTakes ?? {}), ...Object.values(data?.clipTakes ?? {})].flat().filter((t) => t.liked).length;
   // תיקון שכבר יש לו תמונה חדשה לא נחשב "בתיקון" ולא חוסם
   const fixing = new Set((data?.fixing ?? []).filter((id) => !revisionHandled.has(id)));
   const needsRevision = shots.filter((s) => s.approval === 'needs_revision' && !revisionHandled.has(s.id));
@@ -254,7 +262,9 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
     return (
       <>
         <TakesStrip
-          takes={data?.frameTakes?.[s.id] ?? []}
+          takes={(data?.frameTakes?.[s.id] ?? []).filter((t) => !likedOnly || t.liked)}
+          forceShow={likedOnly}
+          onLiked={() => void reload()}
           shownId={frame?.mediaId}
           peekId={peek[s.id]}
           busy={act.busy}
@@ -271,7 +281,8 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           }}
         />
         <ClipTakes
-          takes={data?.clipTakes?.[s.id] ?? []}
+          takes={(data?.clipTakes?.[s.id] ?? []).filter((t) => !likedOnly || t.liked)}
+          onLiked={() => void reload()}
           poster={preview ? thumbUrl(preview) : undefined}
           lipsyncShot={!!s.lipsync}
           busy={act.busy}
@@ -358,6 +369,16 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
               title="לתיקונים (למשל בפגישה עם לקוח). התמונות שכבר נוצרו נשארות, ובסגירה רק שוט ששינית יצטרך תמונה חדשה"
             >
               ✏️ פתח לעריכה
+            </button>
+          )}
+          {(likedOnly || likedCount > 0) && (
+            <button
+              className={`btn liked-filter${likedOnly ? ' on' : ''}`}
+              aria-pressed={likedOnly}
+              onClick={toggleLikedOnly}
+              title={likedOnly ? 'מציג רק טייקים עם לייק. לחץ כדי להציג את כולם' : 'להציג רק את הטייקים שסימנת בלייק'}
+            >
+              {likedOnly ? '♥' : '♡'} רק לייקים ({likedCount})
             </button>
           )}
           {sb.status !== 'superseded' && scriptDone && (
@@ -588,11 +609,16 @@ function TakesStrip({
   peekId,
   busy,
   canPick,
+  forceShow,
+  onLiked,
   onPeek,
   onPick,
   onDelete,
 }: {
   takes: FrameTake[];
+  /** בסינון "רק לייקים" — גם טייק יחיד מוצג */
+  forceShow?: boolean;
+  onLiked?: () => void;
   shownId?: string;
   peekId?: string;
   busy: boolean;
@@ -602,7 +628,7 @@ function TakesStrip({
   onDelete: (take: FrameTake) => Promise<boolean>;
 }) {
   // טייק יחיד מוצג בפס רק כשאפשר למחוק אותו (אחרת אין כאן מה לבחור)
-  if (takes.length === 0 || (takes.length === 1 && !(canPick && canDeleteTake(takes[0])))) return null;
+  if (takes.length === 0 || (takes.length === 1 && !forceShow && !(canPick && canDeleteTake(takes[0])))) return null;
   const active = peekId ?? shownId;
   const sel = takes.find((x) => x.id === active);
   return (
@@ -623,7 +649,7 @@ function TakesStrip({
               <span>v{x.version}</span>
             </button>
             {canPick && canDeleteTake(x) && <TakeDeleteButton disabled={busy} onDelete={() => void onDelete(x)} />}
-            <LikeButton id={x.id} liked={!!x.liked} variant="corner" />
+            <LikeButton id={x.id} liked={!!x.liked} variant="corner" onChanged={onLiked} />
           </div>
         ))}
       </div>
@@ -686,6 +712,7 @@ function ClipTakes({
   canPick,
   onPick,
   onDelete,
+  onLiked,
 }: {
   takes: ClipTake[];
   poster?: string;
@@ -694,6 +721,7 @@ function ClipTakes({
   canPick: boolean;
   onPick: (id: string) => Promise<void>;
   onDelete: (take: ClipTake) => Promise<boolean>;
+  onLiked?: () => void;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -739,7 +767,7 @@ function ClipTakes({
                     {t.kind === 'lipsync' ? 'LS ' : ''}v{t.version}
                   </span>
                 </button>
-                <LikeButton id={t.id} liked={!!t.liked} variant="corner" />
+                <LikeButton id={t.id} liked={!!t.liked} variant="corner" onChanged={onLiked} />
                 {canPick && canDeleteTake(t) && (
                   <TakeDeleteButton
                     disabled={busy}

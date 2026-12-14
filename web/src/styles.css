@@ -1412,6 +1412,7 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .like-bar { flex: none; min-height: 26px; min-width: 26px; padding-inline: 6px; font-size: 15px; border-radius: 6px; background: transparent; color: var(--muted); border: 1px solid var(--border); }
 .like-bar:hover { color: #e11d48; border-color: color-mix(in srgb, #e11d48 40%, var(--border)); }
 .like-bar.on { border-color: color-mix(in srgb, #e11d48 45%, var(--border)); background: color-mix(in srgb, #e11d48 8%, transparent); }
+.liked-filter.on { color: #e11d48; border-color: color-mix(in srgb, #e11d48 45%, var(--border)); background: color-mix(in srgb, #e11d48 8%, transparent); }
 
 .clip-player { display: flex; flex-direction: column; gap: 6px; }
 .clip-player video { display: block; width: 100%; max-height: 240px; background: #000; border-radius: 6px; object-fit: contain; }

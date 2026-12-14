@@ -6,7 +6,8 @@ import { api } from '../lib/api';
  * הלב מתעדכן מיד בלחיצה, ונשמר בשרת ברקע. אם השמירה נכשלת, הוא חוזר למצב הקודם.
  * variant="corner": בפינת תמונה ממוזערת (מופיע במעבר עכבר, ותמיד כשיש לייק). "bar": בשורת הפעולות של הטייק.
  */
-export function LikeButton({ id, liked, variant = 'bar' }: { id: string; liked: boolean; variant?: 'corner' | 'bar' }) {
+/** onChanged: אחרי שהשמירה הצליחה (למשל לרענן מונה וסינון של לייקים) */
+export function LikeButton({ id, liked, variant = 'bar', onChanged }: { id: string; liked: boolean; variant?: 'corner' | 'bar'; onChanged?: () => void }) {
   const [on, setOn] = useState(liked);
   const [saving, setSaving] = useState(false);
   useEffect(() => setOn(liked), [liked, id]);
@@ -27,6 +28,7 @@ export function LikeButton({ id, liked, variant = 'bar' }: { id: string; liked: 
         setSaving(true);
         api
           .post(`/api/media/${id}/like`, { liked: next })
+          .then(() => onChanged?.())
           .catch(() => setOn(!next))
           .finally(() => setSaving(false));
       }}
