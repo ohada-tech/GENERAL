@@ -375,6 +375,12 @@ function StageCard(props: {
   const total = v.items.length;
   const allReady = total > 0 && ready === total;
   const missing = total - created + failed;
+  // סינון "רק לייקים" בעמוד ההנפשה: כל ההנפשות שסומנו בלייק, מכל הגרסאות של כל שוט
+  const likeStage = v.stage === 'animation' && !props.hideGrid;
+  const [likedOnly, setLikedOnly] = useState(() => localStorage.getItem('anim-liked-only') === '1');
+  const liked = useApi<Media[]>(likeStage ? `/api/projects/${props.projectId}/media/liked?stage=animation` : null, { pollMs: 5000 });
+  const likedList = liked.data ?? [];
+  const showLiked = likeStage && likedOnly;
 
   const nextHint = !(props.autoAdvance && next && next.stage !== 'delivery' && next.fullEstimate.lines.length)
     ? ''
@@ -402,6 +408,19 @@ function StageCard(props: {
           {v.blockedReason && !approved && <p className="small muted"><Icon n="hourglass" /> {v.blockedReason}</p>}
         </div>
         <div className="row gap-s wrap">
+          {likeStage && (likedOnly || likedList.length > 0) && (
+            <button
+              className={`btn liked-filter${likedOnly ? ' on' : ''}`}
+              aria-pressed={likedOnly}
+              onClick={() => {
+                localStorage.setItem('anim-liked-only', likedOnly ? '0' : '1');
+                setLikedOnly(!likedOnly);
+              }}
+              title={likedOnly ? 'מציג רק הנפשות עם לייק, מכל הגרסאות. לחץ כדי לחזור לתצוגה הרגילה' : 'להציג רק את ההנפשות שסימנת בלייק'}
+            >
+              {likedOnly ? '♥' : '♡'} רק לייקים ({likedList.length})
+            </button>
+          )}
           {props.external && (v.stage === 'images' || v.stage === 'animation') && (
             <HfRunControls view={v} route={props.hfRoute} busy={props.busy} missing={missing} approved={approved} onRun={props.onHfRun} statusOnly={v.stage === 'animation'} />
           )}
@@ -479,7 +498,26 @@ function StageCard(props: {
         </div>
       )}
 
-      {props.hideGrid ? null : v.stage === 'delivery' ? (
+      {props.hideGrid ? null : showLiked ? (
+        likedList.length === 0 ? (
+          <Empty title="אין עדיין הנפשות עם לייק" />
+        ) : (
+          <div className="media-grid kind-clip">
+            {likedList.map((m) => (
+              <MediaCard
+                key={m.id}
+                m={m}
+                label={m.shotId ? `שוט ${props.shotNo(m.shotId)}${m.kind === 'lipsync' ? ' · ליפסינק' : ''}` : 'הנפשה'}
+                aspect={props.aspect}
+                locked={approved}
+                busy={props.busy}
+                onItem={props.onItem}
+                external={props.external}
+              />
+            ))}
+          </div>
+        )
+      ) : v.stage === 'delivery' ? (
         props.finalMedia?.status === 'approved' || approved ? (
           <div className="small muted">{approved ? `נמסר ואושר ${fmtDateTime(v.gate!.approvedAt!)}` : 'הסרטון הערוך אושר — שלח ללקוח.'}</div>
         ) : null

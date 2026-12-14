@@ -21,6 +21,7 @@ import {
   listDeletedScripts,
   listScripts,
   listShots,
+  listMedia,
   listStoryboards,
   mapNotification,
 } from '../db/repo.js';
@@ -657,6 +658,17 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   // השוואת טייקים, תיקון נקודתי ווריאציות — בלחיצה
   app.get('/api/media/:mid/versions', async (req) => prod.mediaVersions(ctx, (req.params as any).mid));
   app.post('/api/media/:mid/pick', async (req) => prod.pickVersion(ctx, (req.params as any).mid));
+  // כל הטייקים שסומנו בלייק בשלב (כל הגרסאות, לא רק המוצגת) — לסינון "רק לייקים" בעמוד ההנפשה/התמונות
+  app.get('/api/projects/:id/media/liked', async (req) => {
+    const stage = String((req.query as { stage?: string }).stage ?? 'animation');
+    const kinds = stage === 'images' ? ['frame'] : ['clip', 'lipsync'];
+    const shotNo = new Map<string, number>();
+    const sb = currentStoryboard(ctx.db, (req.params as any).id);
+    if (sb) for (const s of listShots(ctx.db, sb.id)) shotNo.set(s.id, s.number);
+    return listMedia(ctx.db, (req.params as any).id)
+      .filter((m) => m.liked && kinds.includes(m.kind) && !!m.assetId)
+      .sort((a, b) => (shotNo.get(a.shotId ?? '') ?? 999) - (shotNo.get(b.shotId ?? '') ?? 999) || a.version - b.version);
+  });
   // לייק על טייק: { liked: true|false }
   app.post('/api/media/:mid/like', async (req) => prod.setLiked(ctx, (req.params as any).mid, ((req.body ?? {}) as Body).liked !== false));
   // מחיקת טייק (לא מאושר ולא בתהליך יצירה) — יוצא מהסטורי בורד ומההיסטוריה
