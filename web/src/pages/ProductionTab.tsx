@@ -9,6 +9,7 @@ import { Icon } from '../components/Icon';
 import { HfRouteToggle, hfRouteCost } from '../components/HfRoute';
 import { AgentStageControls, QaBadge, useAgentTasks, type AgentTask } from '../components/AgentTasks';
 import { AnimationRunPanel } from '../components/AnimationRunPanel';
+import { LikeButton } from '../components/LikeButton';
 
 type Stage = 'images' | 'animation' | 'audio' | 'editing' | 'delivery';
 
@@ -597,6 +598,7 @@ function MediaControls({
           </button>
         )}
         {!locked && m.status === 'rejected' && onUpload && <UploadButton kind={m.kind} onFile={onUpload} />}
+        {(m.kind === 'frame' || m.kind === 'clip' || m.kind === 'lipsync') && hasFile && <LikeButton id={m.id} liked={m.liked} />}
         {m.kind === 'final' && hasFile && (
           <a className="btn btn-sm" href={`${fileUrl(m)}?download=1`}>
             <Icon n="download" /> הורד

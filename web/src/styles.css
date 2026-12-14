@@ -1397,6 +1397,17 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .take-del:disabled { cursor: default; }
 .take-cell:hover .take-del:disabled { opacity: 0.4; }
 @media (hover: none) { .take-del { opacity: 1; } .take-del:disabled { opacity: 0.4; } }
+/* לייק על טייק: לב בפינה הנגדית למחיקה (במעבר עכבר, ותמיד כשיש לייק), ולב קטן בשורת הפעולות של הטייק */
+.like-btn { border: 0; padding: 0; cursor: pointer; line-height: 1; font-family: inherit; }
+.like-btn.on { color: #e11d48; }
+.like-corner { position: absolute; top: 15px; inset-inline-end: 2px; z-index: 2; width: 15px; height: 15px; display: grid; place-items: center; font-size: 10px; border-radius: 50%; background: rgba(0, 0, 0, 0.6); color: #fff; opacity: 0; transition: opacity 0.12s ease; }
+.take-cell:hover .like-corner, .like-corner:focus-visible, .like-corner.on { opacity: 1; }
+.like-corner.on { background: rgba(255, 255, 255, 0.92); color: #e11d48; }
+@media (hover: none) { .like-corner { opacity: 1; } }
+.like-bar { flex: none; min-height: 26px; min-width: 26px; padding-inline: 6px; font-size: 15px; border-radius: 6px; background: transparent; color: var(--muted); border: 1px solid var(--border); }
+.like-bar:hover { color: #e11d48; border-color: color-mix(in srgb, #e11d48 40%, var(--border)); }
+.like-bar.on { border-color: color-mix(in srgb, #e11d48 45%, var(--border)); background: color-mix(in srgb, #e11d48 8%, transparent); }
+
 .clip-player { display: flex; flex-direction: column; gap: 6px; }
 .clip-player video { display: block; width: 100%; max-height: 240px; background: #000; border-radius: 6px; object-fit: contain; }
 .clip-player-info { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; color: var(--muted); }

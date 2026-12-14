@@ -386,6 +386,7 @@ export const mapMedia = (r: Row): Media => ({
   costCredits: r.cost_credits ?? null,
   error: r.error ?? null,
   note: r.note,
+  liked: !!r.liked,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });

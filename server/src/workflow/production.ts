@@ -570,6 +570,14 @@ export function pickVersion(ctx: Ctx, mediaId: string) {
   });
 }
 
+/** לייק על טייק: סימון של אוהד לטייקים שאהב. לא נוגע בסטטוס, בבחירה או באישור */
+export function setLiked(ctx: Ctx, mediaId: string, liked: boolean) {
+  const m = getMedia(ctx.db, mediaId);
+  if (!m) throw new NotFoundError('פריט');
+  ctx.db.prepare('UPDATE media SET liked = ? WHERE id = ?').run(liked ? 1 : 0, m.id);
+  return getMedia(ctx.db, m.id)!;
+}
+
 const DELETED_KIND_HE: Partial<Record<MediaKind, string>> = { frame: 'תמונה', clip: 'הנפשה', lipsync: 'ליפסינק' };
 
 /** סבבי עריכה בתור או ברינדור שה-EDL שלהם צריך את הטייק (אחרי המחיקה הסבב נכשל, או שהקובץ נעלם באמצע רינדור) */

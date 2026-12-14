@@ -23,6 +23,7 @@ import { fmtDateTime } from '../lib/format';
 import type { TabProps } from './ProjectPage';
 import { Icon } from '../components/Icon';
 import { HfRouteToggle, hfRouteCost } from '../components/HfRoute';
+import { LikeButton } from '../components/LikeButton';
 import { ImagesStageBar, ShotFrameControls, useProduction } from './ProductionTab';
 
 interface StoryboardData {
@@ -553,7 +554,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
   );
 }
 
-type FrameTake = { id: string; version: number; status: string; note: string; createdAt: string; engine?: MediaEngine };
+type FrameTake = { id: string; version: number; status: string; note: string; createdAt: string; engine?: MediaEngine; liked?: boolean };
 
 /** טייק מאושר (או כזה שעוד נוצר) לא נמחק — בטל אישור קודם */
 const canDeleteTake = (t: { status: string }) => t.status !== 'approved' && t.status !== 'generating';
@@ -622,6 +623,7 @@ function TakesStrip({
               <span>v{x.version}</span>
             </button>
             {canPick && canDeleteTake(x) && <TakeDeleteButton disabled={busy} onDelete={() => void onDelete(x)} />}
+            <LikeButton id={x.id} liked={!!x.liked} variant="corner" />
           </div>
         ))}
       </div>
@@ -737,6 +739,7 @@ function ClipTakes({
                     {t.kind === 'lipsync' ? 'LS ' : ''}v{t.version}
                   </span>
                 </button>
+                <LikeButton id={t.id} liked={!!t.liked} variant="corner" />
                 {canPick && canDeleteTake(t) && (
                   <TakeDeleteButton
                     disabled={busy}
