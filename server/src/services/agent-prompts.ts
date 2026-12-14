@@ -5,7 +5,7 @@
  */
 import { videoModel, videoResLabel, type DnaStage, type ScriptVersion, type VideoRes } from '@apos/shared';
 import type { Ctx } from '../context.js';
-import { currentStoryboard, getProject, listShots } from '../db/repo.js';
+import { currentStoryboard, getProject, listRefsForStoryboard, listShots } from '../db/repo.js';
 import { externalRequests, latestMedia, productionScript } from '../workflow/production.js';
 import { dnaChecklist } from './dna.js';
 import { decisionsText } from './preflight.js';
@@ -52,6 +52,22 @@ function currentTakes(ctx: Ctx, projectId: string, shotIds: string[]) {
     })
     .filter(Boolean)
     .join('; ');
+}
+
+/** תמונות שאוהד צירף לתיקון השוטים (📎 בתיבת "מה לתקן בשוט") — רפרנסים מאושרים בקטגוריה fix */
+function fixImages(ctx: Ctx, projectId: string, shotIds: string[]) {
+  const sb = currentStoryboard(ctx.db, projectId);
+  if (!sb || !shotIds.length) return '';
+  const nums = new Map(listShots(ctx.db, sb.id).map((x) => [x.id, x.number]));
+  const want = new Set(shotIds);
+  const byShot = new Map<string, string[]>();
+  for (const r of listRefsForStoryboard(ctx.db, sb.id)) {
+    if (!want.has(r.shotId) || r.category !== 'fix' || r.status !== 'approved' || !r.imageUrl) continue;
+    byShot.set(r.shotId, [r.imageUrl, ...(byShot.get(r.shotId) ?? [])]);
+  }
+  if (!byShot.size) return '';
+  const list = [...byShot].map(([id, urls]) => `shot ${nums.get(id) ?? '?'} (id ${id}) → ${urls.join(', ')}`).join('; ');
+  return `Ohad ATTACHED reference images to his fix (download each with the auth header and add it as a reference right after the current image; the fix note says what to take from it): ${list}`;
 }
 
 /* ---------- בלוקים משותפים ---------- */
@@ -187,6 +203,7 @@ export function buildAgentPrompt(ctx: Ctx, projectId: string, kind: AgentKind, s
     return join([
       ...common,
       ...speed,
+      fixImages(ctx, projectId, target.shotIds),
       "TASK: the storyboard is still a draft. These shots were corrected (Claude rewrote their prompts from Ohad's notes), but the image on each shot is the OLD one. Make a NEW storyboard image for each of them in Higgsfield (higgsfield.ai) in Ohad's Chrome, UNLIMITED ONLY.",
       `ONLY these shots (ids): ${ids}. GET /api/projects/:id/storyboard → "shots": for each listed shot use its corrected "imagePrompt" (plus character / wardrobe / composition), and "revisionNote" is what Ohad asked to change. Download the current image (GET /api/assets/<previewAssetId>/file with the auth header) and use it as a reference: change ONLY what the note asks for and keep everything else (characters, faces, framing, light, style) — Ohad said the rest is good. Use the approved references in "references" for that shot when there are any.`,
       `Model: Nano Banana Pro at 2K unless the project says otherwise (project imageModel: ${p.settings.imageModel}). Aspect ratio = the project's (GET /api/projects/:id → brief.aspectRatio).`,
@@ -212,6 +229,7 @@ export function buildAgentPrompt(ctx: Ctx, projectId: string, kind: AgentKind, s
       `TASK: generate ${STAGE_HE[stage]} in Higgsfield (higgsfield.ai) in Ohad's Chrome, UNLIMITED ONLY.`,
       what,
       takes ? `Current image of each shot (download with the auth header and use it as the first reference): ${takes}` : '',
+      stage === 'images' && target.shotIds?.length ? fixImages(ctx, projectId, target.shotIds) : '',
       target.plan
         ? `ONLY these shots, each in the animation model Ohad chose for it (do NOT switch models): ${target.plan
             .map((i) => `shot ${i.shotNumber} (id ${i.shotId}, ${i.face ? 'face shot' : 'no face'}) → ${modelName(i.model)} at ${videoResLabel(i.resolution)}`)

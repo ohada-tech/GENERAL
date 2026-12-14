@@ -681,6 +681,8 @@ export function shotReviseUserPrompt(
   shots: Array<ShotFields & { number: number }>,
   target: ShotFields & { number: number },
   note: string,
+  /** תמונות שאוהד צירף לתיקון (רפרנסים מאושרים של השוט) — נשלחות למודל התמונה יחד עם התמונה הנוכחית */
+  attached: string[] = [],
 ): string {
   const strip = ({ number, ...f }: ShotFields & { number: number }) => ({ number, ...Object.fromEntries(SHOT_KEYS.map((k) => [k, (f as any)[k]])) });
   const neighbours = shots
@@ -691,6 +693,11 @@ export function shotReviseUserPrompt(
     `NEIGHBOURING SHOTS (for continuity only, do not change):\n${JSON.stringify(neighbours, null, 2)}`,
     `SHOT ${target.number} — CURRENT (JSON):\n${JSON.stringify(strip(target), null, 2)}`,
     `DIRECTOR'S NOTE FOR SHOT ${target.number}:\n${note}`,
+    ...(attached.length
+      ? [
+          `THE DIRECTOR ATTACHED ${attached.length} REFERENCE IMAGE(S) TO HIS FIX NOTES FOR THIS SHOT. They are sent to the image model together with the current image (you cannot see them). In imagePrompt, refer to them explicitly ("as in the attached reference image") for whatever the note says to take from them, and keep everything else from the current image.${attached.some(Boolean) ? `\nWhat each image is for: ${attached.filter(Boolean).join(' | ')}` : ''}`,
+        ]
+      : []),
     'Return the full revised shot.',
   ].join('\n\n');
 }

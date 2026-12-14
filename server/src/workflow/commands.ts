@@ -1112,6 +1112,31 @@ export function addReference(ctx: Ctx, shotId: string, input: unknown) {
   });
 }
 
+/**
+ * תמונה שאוהד צירף לתיקון שוט: רפרנס מאושר של השוט (קטגוריה fix), כדי שתישלח למודל התמונה
+ * יחד עם התיקון, ו-Claude יידע עליה כשהוא מתקן את הפרומפט
+ */
+export function addFixReference(ctx: Ctx, shotId: string, imageUrl: string, note: string) {
+  const shot = assertRefsEditable(ctx, shotId);
+  return tx(ctx.db, () => {
+    const id = uid();
+    ctx.db
+      .prepare(
+        `INSERT INTO refs (id, project_id, shot_id, url, image_url, platform, category, description, status, verification, match_score, quality_score, rights_note, origin, created_at)
+         VALUES (?, ?, ?, ?, ?, 'upload', 'fix', ?, 'approved', 'unverified', NULL, NULL, '', 'manual', ?)`,
+      )
+      .run(id, shot.projectId, shotId, imageUrl, imageUrl, note.trim().slice(0, 500), ts(ctx));
+    emit(ctx, {
+      projectId: shot.projectId,
+      type: 'reference.added',
+      actor: owner(ctx),
+      message: `צורפה תמונה לתיקון שוט ${shot.number}`,
+      payload: { referenceId: id, shotId },
+    });
+    return getRef(ctx.db, id)!;
+  });
+}
+
 export function updateReference(ctx: Ctx, refId: string, patch: unknown) {
   const ref = getRef(ctx.db, refId);
   if (!ref) throw new NotFoundError('רפרנס');

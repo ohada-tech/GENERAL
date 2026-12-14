@@ -244,7 +244,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
     const frame = data?.frames?.[s.id];
     if (frame) return `/api/media/${frame.mediaId}/file?v=${frame.assetId ?? ''}`;
     if (s.previewAssetId) return assetUrl(s.previewAssetId);
-    return shotRefs(s.id).find((x) => x.status === 'approved' && x.imageUrl)?.imageUrl ?? undefined;
+    return shotRefs(s.id).find((x) => x.status === 'approved' && x.category !== 'fix' && x.imageUrl)?.imageUrl ?? undefined;
   };
   // הטייקים של השוט (תמונות והנפשות) — אותו פס בכרטיס ובחלון השוט
   const shotTakes = (s: Shot) => {
@@ -812,12 +812,31 @@ function ShotFixBox({
 }) {
   const [note, setNote] = useState('');
   const [sent, setSent] = useState(false);
+  // תמונות שאוהד מצרף לתיקון (📎 או הדבקה): עולות כרפרנס מאושר של השוט ונשלחות למודל התמונה יחד עם התיקון
+  const [files, setFiles] = useState<Array<{ file: File; url: string }>>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
   const act = useAction();
+  const addFiles = (list: FileList | File[] | null) => {
+    const imgs = Array.from(list ?? []).filter((f) => /^image\/(png|jpe?g|webp)$/i.test(f.type));
+    if (!imgs.length) return;
+    setSent(false);
+    setFiles((cur) => [...cur, ...imgs.map((file) => ({ file, url: URL.createObjectURL(file) }))].slice(0, 4));
+  };
+  const dropFile = (i: number) =>
+    setFiles((cur) => {
+      URL.revokeObjectURL(cur[i].url);
+      return cur.filter((_, j) => j !== i);
+    });
   const send = async () => {
-    const text = note.trim();
+    const text = note.trim() || (files.length ? 'לפי התמונה שצירפתי' : '');
     if (!text) return;
-    const r = await act.run(() => api.post(`/api/shots/${shot.id}/request-revision`, { note: text }));
+    const r = await act.run(async () => {
+      for (const f of files) await api.upload(`/api/shots/${shot.id}/fix-image?note=${encodeURIComponent(text.slice(0, 300))}`, f.file);
+      return api.post(`/api/shots/${shot.id}/request-revision`, { note: text });
+    });
     if (r !== undefined) {
+      files.forEach((f) => URL.revokeObjectURL(f.url));
+      setFiles([]);
       setNote('');
       setSent(true);
       await onChanged();
@@ -858,10 +877,45 @@ function ShotFixBox({
                 void send();
               }
             }}
+            onPaste={(e) => {
+              const imgs = Array.from(e.clipboardData.files);
+              if (imgs.length) {
+                e.preventDefault();
+                addFiles(imgs);
+              }
+            }}
           />
-          <button type="button" className="btn btn-sm" disabled={act.busy || !note.trim()} onClick={() => void send()} title="שולח: Claude מתקן את השוט ברקע ותמונה חדשה מחליפה את הישנה כאן לבד (הקריינות לא משתנה)">
-            {panel ? 'שלח תיקון' : 'תקן'}
-          </button>
+          <div className="shot-fix-actions">
+            <button type="button" className="btn btn-sm" disabled={act.busy || (!note.trim() && !files.length)} onClick={() => void send()} title="שולח: Claude מתקן את השוט ברקע ותמונה חדשה מחליפה את הישנה כאן לבד (הקריינות לא משתנה)">
+              {panel ? 'שלח תיקון' : 'תקן'}
+            </button>
+            <button type="button" className="btn btn-sm" disabled={act.busy || files.length >= 4} onClick={() => fileInput.current?.click()} title="לצרף תמונה לתיקון (רפרנס). אפשר גם להדביק תמונה בתיבה עם Ctrl+V" aria-label="צרף תמונה">
+              📎{panel ? ' צרף תמונה' : ''}
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              multiple
+              hidden
+              onChange={(e) => {
+                addFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+          </div>
+        </div>
+      )}
+      {!readOnly && files.length > 0 && (
+        <div className="shot-fix-files">
+          {files.map((f, i) => (
+            <div key={f.url} className="shot-fix-file">
+              <img src={f.url} alt={f.file.name} />
+              <button type="button" disabled={act.busy} onClick={() => dropFile(i)} aria-label="הסר תמונה" title="הסר">
+                ✕
+              </button>
+            </div>
+          ))}
         </div>
       )}
       {panel && sent && !note && <div className="small ok-text">✓ התיקון נשלח. אפשר לעבור לשוט הבא ולהמשיך לכתוב.</div>}

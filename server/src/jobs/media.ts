@@ -169,7 +169,9 @@ const frameGenerate: JobHandler<MediaOut> = {
       const aspect = aspectFor(project.brief.aspectRatio).image;
       const input: Record<string, unknown> = { prompt, [model.aspectField]: model.aspects.includes(aspect) ? aspect : '9:16', ...model.extra };
       if (model.refsField) {
-        const refs = listRefsForStoryboard(ctx.db, shot.storyboardId).filter((r) => r.shotId === shot.id && r.status === 'approved' && r.imageUrl);
+        const mine = listRefsForStoryboard(ctx.db, shot.storyboardId).filter((r) => r.shotId === shot.id && r.status === 'approved' && r.imageUrl);
+        // תמונות שאוהד צירף לתיקון קודמות (החדשה ראשונה), כדי שלא ייחתכו במגבלה
+        const refs = [...mine.filter((r) => r.category === 'fix').reverse(), ...mine.filter((r) => r.category !== 'fix')];
         const urls: string[] = [];
         for (const r of refs.slice(0, 3)) {
           const local = /\/api\/assets\/([^/]+)\/file/.exec(r.imageUrl);

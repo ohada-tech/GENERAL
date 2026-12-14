@@ -1,5 +1,5 @@
 import { hfCostLabel, mediaEngine, type CostEstimate, type Media, type MediaKind, type Shot } from '@apos/shared';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ConfirmButton, Empty, ErrorBox, InlineError, Loading, Modal, MoreMenu, Tag } from '../components/ui';
 import { api, thumbUrl, useAction, useApi } from '../lib/api';
@@ -614,6 +614,15 @@ function MediaControls({
   const [redo, setRedo] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [comparing, setComparing] = useState(false);
+  // תמונות שאוהד מצרף לתיקון תמונה (📎 או הדבקה) — עולות כרפרנס מאושר של השוט ונשלחות למודל עם התיקון
+  const [fixFiles, setFixFiles] = useState<Array<{ file: File; url: string }>>([]);
+  const [fixErr, setFixErr] = useState('');
+  const fixInput = useRef<HTMLInputElement>(null);
+  const canAttach = m.kind === 'frame' && !!m.shotId;
+  const addFixFiles = (list: FileList | File[] | null) => {
+    const imgs = Array.from(list ?? []).filter((f) => /^image\/(png|jpe?g|webp)$/i.test(f.type));
+    if (imgs.length) setFixFiles((cur) => [...cur, ...imgs.map((file) => ({ file, url: URL.createObjectURL(file) }))].slice(0, 4));
+  };
   // תוצר מהיגספילד: תיקון שנשלח לריצה בעצמו, וריאציות והשוואת טייקים
   const hfItem = (m.kind === 'frame' || m.kind === 'clip') && (m.provider === 'higgsfield' || (!!external && !!m.shotId));
   const qaNote = (m.params as { qa?: { verdict?: string; note?: string } }).qa?.verdict === 'fail' ? ((m.params as { qa?: { note?: string } }).qa?.note ?? '') : '';
@@ -707,18 +716,81 @@ function MediaControls({
       {redo && (
         <form
           className="stack"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            onItem(hfItem ? `/api/media/${m.id}/fix` : `/api/media/${m.id}/regenerate`, { feedback });
+            const text = feedback.trim() || (fixFiles.length ? 'לפי התמונה שצירפתי' : '');
+            if (fixFiles.length && m.shotId) {
+              setFixErr('');
+              try {
+                for (const f of fixFiles) await api.upload(`/api/shots/${m.shotId}/fix-image?note=${encodeURIComponent(text.slice(0, 300))}`, f.file);
+              } catch (err) {
+                setFixErr(err instanceof Error ? err.message : String(err));
+                return;
+              }
+              fixFiles.forEach((f) => URL.revokeObjectURL(f.url));
+              setFixFiles([]);
+            }
+            onItem(hfItem ? `/api/media/${m.id}/fix` : `/api/media/${m.id}/regenerate`, { feedback: text });
             setRedo(false);
             setFeedback('');
           }}
         >
-          <input
-            placeholder={m.kind === 'frame' ? 'מה לשנות? (למשל: הדמות מחייכת, תאורה חמה יותר)' : m.kind === 'clip' ? 'מה לשנות בתנועה?' : 'מה לשנות? (אופציונלי)'}
-            value={feedback}
-            onChange={(e) => setFeedback(e.target.value)}
-          />
+          <div className="row gap-s">
+            <input
+              style={{ flex: 1 }}
+              placeholder={m.kind === 'frame' ? 'מה לשנות? (למשל: הדמות מחייכת, תאורה חמה יותר)' : m.kind === 'clip' ? 'מה לשנות בתנועה?' : 'מה לשנות? (אופציונלי)'}
+              value={feedback}
+              onChange={(e) => setFeedback(e.target.value)}
+              onPaste={(e) => {
+                const imgs = Array.from(e.clipboardData.files);
+                if (canAttach && imgs.length) {
+                  e.preventDefault();
+                  addFixFiles(imgs);
+                }
+              }}
+            />
+            {canAttach && (
+              <>
+                <button type="button" className="btn btn-sm" disabled={busy || fixFiles.length >= 4} onClick={() => fixInput.current?.click()} title="לצרף תמונה לתיקון (רפרנס). אפשר גם להדביק תמונה בתיבה עם Ctrl+V">
+                  📎 צרף תמונה
+                </button>
+                <input
+                  ref={fixInput}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  multiple
+                  hidden
+                  onChange={(e) => {
+                    addFixFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </>
+            )}
+          </div>
+          {fixFiles.length > 0 && (
+            <div className="shot-fix-files">
+              {fixFiles.map((f, i) => (
+                <div key={f.url} className="shot-fix-file">
+                  <img src={f.url} alt={f.file.name} />
+                  <button
+                    type="button"
+                    aria-label="הסר תמונה"
+                    title="הסר"
+                    onClick={() =>
+                      setFixFiles((cur) => {
+                        URL.revokeObjectURL(cur[i].url);
+                        return cur.filter((_, j) => j !== i);
+                      })
+                    }
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <InlineError error={fixErr || null} onClose={() => setFixErr('')} />
           <div className="small muted">
             {hfItem
               ? 'רק מה שכתבת משתנה. השוט נשלח לריצה בהיגספילד לפי המסלול שבחרת — בלי צ׳אט.'
@@ -726,7 +798,7 @@ function MediaControls({
               ? 'ההערה נשמרת לשוט, והגרסה הבאה תיווצר ב-Higgsfield.'
               : `${m.kind === 'frame' || m.kind === 'clip' ? 'Claude ישכתב את הפרומפט לפי ההערה. ' : ''}יצירה מחדש עולה כמו היצירה המקורית.`}
           </div>
-          <button className="btn btn-sm btn-primary" disabled={busy || (hfItem && !feedback.trim())}>
+          <button className="btn btn-sm btn-primary" disabled={busy || (hfItem && !feedback.trim() && !fixFiles.length)}>
             {hfItem ? 'תקן ושלח להרצה' : 'צור גרסה חדשה'}
           </button>
         </form>

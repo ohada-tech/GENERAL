@@ -74,6 +74,7 @@ export const REFERENCE_CATEGORIES: Record<string, string> = {
   environment: 'סביבה',
   styling: 'לבוש וסטיילינג',
   product: 'מוצר / מותג',
+  fix: 'צורף לתיקון',
   other: 'אחר',
 };
 

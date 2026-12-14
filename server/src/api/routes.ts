@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import type { MultipartFile } from '@fastify/multipart';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -9,6 +10,7 @@ import {
   getAssetRow,
   getProject,
   getScript,
+  getShot,
   listApprovals,
   listAssets,
   listAttempts,
@@ -408,6 +410,13 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!file) throw new GateError('לא נשלח קובץ', 400);
     const kind = String((req.query as any).kind ?? 'file');
     if (kind === 'logo' && !String(file.mimetype).startsWith('image/')) throw new GateError('הלוגו צריך להיות קובץ תמונה (PNG, SVG, JPG, WEBP)', 400);
+    const a = await saveAsset(id, file, kind);
+    reply.code(201);
+    return a;
+  });
+
+  /** שומר קובץ שהועלה כ-asset של הפרויקט (נגיש ב-/api/assets/:id/file) */
+  async function saveAsset(id: string, file: MultipartFile, kind: string) {
     const assetId = uid();
     const dir = path.join(ctx.config.dataDir, 'uploads', id);
     fs.mkdirSync(dir, { recursive: true });
@@ -433,8 +442,20 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
         payload: { assetId, kind },
       });
     });
-    reply.code(201);
     return { id: assetId, filename: file.filename, mime: file.mimetype, size, kind };
+  }
+
+  // תמונה שאוהד מצרף לתיקון שוט ("מה לתקן בשוט"): נשמרת כרפרנס מאושר של השוט, ולכן נשלחת למודל התמונה יחד עם התיקון
+  app.post('/api/shots/:sid/fix-image', async (req, reply) => {
+    const sid = (req.params as any).sid as string;
+    const shot = getShot(ctx.db, sid);
+    if (!shot) throw new NotFoundError('שוט');
+    const file = await req.file();
+    if (!file) throw new GateError('לא נשלח קובץ', 400);
+    if (!/^image\/(png|jpe?g|webp)$/i.test(String(file.mimetype))) throw new GateError('אפשר לצרף רק תמונה (PNG, JPG, WEBP)', 400);
+    const a = await saveAsset(shot.projectId, file, 'shot-fix');
+    reply.code(201);
+    return cmd.addFixReference(ctx, sid, `/api/assets/${a.id}/file`, String((req.query as any).note ?? ''));
   });
 
   /** ניסיון להביא את הלוגו של הלקוח מהאתר שלו (או מקישור ללוגו באפיון) — פעם אחת, בלי עלות */

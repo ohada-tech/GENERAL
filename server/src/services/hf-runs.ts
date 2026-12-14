@@ -271,6 +271,11 @@ function checkModel(id: string | undefined) {
   return m;
 }
 
+function shotRefs<T extends { shotId: string; category: string }>(refs: T[], shotId: string): T[] {
+  const mine = refs.filter((x) => x.shotId === shotId);
+  return [...mine.filter((x) => x.category === 'fix').reverse(), ...mine.filter((x) => x.category !== 'fix')];
+}
+
 /**
  * מה שנשלח למודל עבור שוט אחד — אותו חישוב בבקשה (עלות, טביעת אצבע) ובמסירה לעובד.
  * auto = מדיניות הטייס; בלעדיה הכל כמו שאוהד רואה על הכפתור.
@@ -348,7 +353,8 @@ function jobBuilder(ctx: Ctx, projectId: string, stage: HfStage, sel: Sel, auto:
             } as Record<string, unknown>),
       credits,
       resolution: (stage === 'animation' ? hfVideoRes(vm.id, res) : undefined) as string | undefined,
-      references: stage === 'images' ? [...(prev ? [prev] : []), ...refs.filter((x) => x.shotId === it.shotId).slice(0, prev ? 5 : 6).map((x) => x.imageUrl)] : [],
+      // תמונות שאוהד צירף לתיקון קודמות לשאר הרפרנסים (החדשה ביותר ראשונה), כדי שלא ייחתכו במגבלת 6
+      references: stage === 'images' ? [...(prev ? [prev] : []), ...shotRefs(refs, it.shotId).slice(0, prev ? 5 : 6).map((x) => x.imageUrl)] : [],
       startImage: stage === 'animation' ? (it.approvedFrame?.fileUrl ?? null) : null,
       // אין היום שדה של תמונת סוף בשוט או ברפרנסים
       endImage: null as string | null,

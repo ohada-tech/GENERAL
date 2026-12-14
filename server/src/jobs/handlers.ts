@@ -6,7 +6,7 @@
 import { shotFieldsSchema, versionLabel, type Job, type JobType, type ScriptContent, type ShotFields } from '@apos/shared';
 import { GateError, type Ctx } from '../context.js';
 import { json, uid } from '../db/db.js';
-import { getProject, getScript, getShot, getStoryboard, listShots, nextScriptVersion } from '../db/repo.js';
+import { getProject, getScript, getShot, getStoryboard, listRefsForStoryboard, listShots, nextScriptVersion } from '../db/repo.js';
 import { SHOT_REVISE_JSON_SCHEMA, shotReviseSystemPrompt, shotReviseUserPrompt } from '../providers/prompts.js';
 import type { GenResult, ScriptDraft, TextProvider } from '../providers/types.js';
 import { ProviderError } from '../providers/types.js';
@@ -428,11 +428,15 @@ const shotRevise: JobHandler<ShotReviseRun> = {
       throw new ProviderError('את תיקון השוטים עושה Claude — Claude לא מחובר. חבר אותו בחלון "מפתחות"', false, 'not_configured');
     }
     const shots = listShots(ctx.db, shot.storyboardId);
+    // תמונות שאוהד צירף לתיקון — Claude צריך לדעת עליהן כדי שהפרומפט יפנה אליהן
+    const attached = listRefsForStoryboard(ctx.db, shot.storyboardId)
+      .filter((x) => x.shotId === shotId && x.category === 'fix' && x.status === 'approved' && x.imageUrl)
+      .map((x) => x.description);
     const r = await claude.json<{ shot: unknown; changed: string[] }>(
       'shot_revise',
       SHOT_REVISE_JSON_SCHEMA,
       shotReviseSystemPrompt(defaults),
-      shotReviseUserPrompt(projectContext(ctx, job.projectId, 'storyboard'), shots, shot, note),
+      shotReviseUserPrompt(projectContext(ctx, job.projectId, 'storyboard'), shots, shot, note, attached),
     );
     // הקריינות והשיוך לסצנה שייכים לתסריט — נאכף גם בקוד, לא רק בפרומפט
     const fields = shotFieldsSchema.parse({ ...(r.data?.shot as object), narration: shot.narration, sceneIndex: shot.sceneIndex });
