@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { buildApp } from '../src/app.js';
+import { currentStoryboard, getMedia, listScripts, listShots } from '../src/db/repo.js';
+import { drain } from '../src/jobs/worker.js';
+import * as cmd from '../src/workflow/commands.js';
+import * as prod from '../src/workflow/production.js';
+import { makeCtx, projectWithBrief, sampleMedia } from './helpers.js';
+
+/** פרויקט בהיגספילד עם סטורי בורד מאושר וטייק תמונה שהועלה ידנית (ChatGPT) לשוט הראשון */
+async function setup() {
+  const ctx = makeCtx();
+  const p = projectWithBrief(ctx);
+  cmd.updateProject(ctx, p.id, { settings: { generator: 'higgsfield' } });
+  cmd.completeBrief(ctx, p.id);
+  await drain(ctx);
+  const v = listScripts(ctx.db, p.id)[0];
+  cmd.approveScriptInternal(ctx, v.id);
+  cmd.recordClientApproval(ctx, v.id, { approvedBy: 'לקוח' });
+  await drain(ctx);
+  const shots = listShots(ctx.db, currentStoryboard(ctx.db, p.id)!.id);
+  for (const s of shots) cmd.setShotApproval(ctx, s.id, 'approved');
+  cmd.approveStoryboard(ctx, p.id);
+  const sid = shots[0].id;
+  const take = prod.addExternalMedia(ctx, p.id, { kind: 'frame', shotId: sid, data: sampleMedia().png, mime: 'image/png', filename: 'gpt.png', model: 'ChatGPT' });
+  const app = await buildApp(ctx);
+  const history = async (id = sid) => (await app.inject({ method: 'GET', url: `/api/shots/${id}/history` })).json();
+  return { ctx, p, sid, take, app, history };
+}
+
+describe('היסטוריית תיקונים של שוט (GET /api/shots/:sid/history)', () => {
+  it('תיקון על טייק שהועלה ידנית בפרויקט היגספילד: נשלח להרצה ברקע, ומופיע כ"רץ ברקע" ובהיסטוריה', async () => {
+    const { ctx, sid, take, app, history } = await setup();
+    const before = await history();
+    expect(before.running).toEqual([]);
+    expect(before.items.map((i: { kind: string }) => i.kind)).toEqual(['take']);
+
+    const r = await app.inject({ method: 'POST', url: `/api/media/${take.id}/fix`, payload: { feedback: 'הירוקה כמו ב-v3' } });
+    expect(r.statusCode).toBe(200);
+    expect(getMedia(ctx.db, take.id)!.status).toBe('rejected');
+
+    const after = await history();
+    // יש הרצה אמיתית בתור — לא רק הערה שנשמרה
+    expect(after.running).toHaveLength(1);
+    expect(after.running[0].state).toBe('queued');
+    expect(after.running[0].text).toContain('Higgsfield');
+    const kinds = after.items.map((i: { kind: string }) => i.kind);
+    expect(kinds).toContain('redo');
+    expect(kinds).toContain('run');
+    const note = after.items.find((i: { kind: string }) => i.kind === 'redo');
+    expect(note.text).toBe('תמונה: הירוקה כמו ב-v3');
+  });
+
+  it('הערה על השוט בסטורי בורד נכנסת להיסטוריה, ו-Claude שמתקן אותה מוצג כרץ ברקע', async () => {
+    const { ctx, p, sid, history } = await setup();
+    cmd.reopenStoryboard(ctx, p.id);
+    expect(currentStoryboard(ctx.db, p.id)!.status).toBe('draft');
+    cmd.requestShotFix(ctx, sid, 'מצלמה נמוכה יותר');
+    const h = await history();
+    expect(h.items[0]).toMatchObject({ kind: 'note', text: 'מצלמה נמוכה יותר' });
+    expect(h.running.some((r: { text: string }) => r.text.includes('Claude מתקן'))).toBe(true);
+  });
+
+  it('שוט שלא קיים — 404', async () => {
+    const { app } = await setup();
+    const r = await app.inject({ method: 'GET', url: '/api/shots/no-such-shot/history' });
+    expect(r.statusCode).toBe(404);
+  });
+});

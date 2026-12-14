@@ -1,5 +1,5 @@
 import { hfCostLabel, mediaEngine, type CostEstimate, type Media, type MediaKind, type Shot } from '@apos/shared';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ConfirmButton, Empty, ErrorBox, InlineError, Loading, Modal, MoreMenu, Tag } from '../components/ui';
 import { api, thumbUrl, useAction, useApi } from '../lib/api';
@@ -10,6 +10,7 @@ import { HfRouteToggle, hfRouteCost } from '../components/HfRoute';
 import { AgentStageControls, QaBadge, useAgentTasks, type AgentTask } from '../components/AgentTasks';
 import { AnimationRunPanel } from '../components/AnimationRunPanel';
 import { LikeButton } from '../components/LikeButton';
+import '../shot-history.css';
 
 type Stage = 'images' | 'animation' | 'audio' | 'editing' | 'delivery';
 
@@ -134,10 +135,13 @@ export function ShotFrameControls({ p, shotId, shotApproved }: { p: Production; 
   const external = o.generator === 'higgsfield';
   if (!it.media)
     return view.canStart ? (
-      <div className="shot-frame row between gap-s wrap">
-        <span className="small muted">תמונה: {external ? 'ממתין ל-Higgsfield' : 'טרם נוצרה'}</span>
-        {canUpload && <UploadButton kind="frame" onFile={(f) => void p.upload('frame', shotId, f)} />}
-      </div>
+      <>
+        <div className="shot-frame row between gap-s wrap">
+          <span className="small muted">תמונה: {external ? 'ממתין ל-Higgsfield' : 'טרם נוצרה'}</span>
+          {canUpload && <UploadButton kind="frame" onFile={(f) => void p.upload('frame', shotId, f)} />}
+        </div>
+        <ShotFixHistory shotId={shotId} />
+      </>
     ) : null;
   const m = it.media;
   const [tone, text] = STATUS[m.status];
@@ -155,8 +159,71 @@ export function ShotFrameControls({ p, shotId, shotApproved }: { p: Production; 
         busy={p.act.busy}
         onItem={(path, body) => void p.onItem(path, body)}
         onUpload={canUpload ? (f) => void p.upload('frame', shotId, f) : undefined}
+        external={external}
         lead={shotApproved && m.status === 'approved' ? undefined : <Tag tone={tone}>{text === 'מאושר ✓' ? 'תמונה מאושרת ✓' : text}</Tag>}
       />
+      <ShotFixHistory shotId={shotId} signal={`${m.id}:${m.status}:${m.version}`} />
+    </div>
+  );
+}
+
+interface ShotHistoryData {
+  running: Array<{ text: string; state: 'queued' | 'running'; since: string }>;
+  items: Array<{ at: string; kind: 'note' | 'revised' | 'redo' | 'run' | 'take'; text: string; state?: string; version?: number }>;
+}
+const HIST_ICON: Record<ShotHistoryData['items'][number]['kind'], string> = { note: '✎', redo: '✎', revised: '✦', run: '▶', take: '🖼' };
+const HIST_STATE: Record<string, [string, string]> = {
+  queued: ['muted', 'בתור'],
+  running: ['muted', 'רץ עכשיו'],
+  done: ['hs-ok', 'הסתיים'],
+  partial: ['hs-warn', 'הסתיים חלקית'],
+  failed: ['hs-bad', 'נכשל'],
+  blocked: ['hs-bad', 'נעצר'],
+  cancelled: ['muted', 'בוטל'],
+};
+
+/**
+ * בכרטיס השוט: מה רץ עליו עכשיו ברקע (שורה בולטת עם ספינר), והיסטוריית התיקונים — הערות, מה Claude שינה,
+ * הרצות בהיגספילד ומה יצא מהן, והטייקים שנוצרו. signal משתנה כשהטייק משתנה (נשלח תיקון) → טעינה מיידית.
+ */
+function ShotFixHistory({ shotId, signal }: { shotId: string; signal?: string }) {
+  const [open, setOpen] = useState(false);
+  const [busyNow, setBusyNow] = useState(false);
+  const { data, reload } = useApi<ShotHistoryData>(`/api/shots/${shotId}/history`, { pollMs: busyNow ? 5000 : 30000 });
+  useEffect(() => setBusyNow((data?.running.length ?? 0) > 0), [data]);
+  useEffect(() => {
+    if (signal) void reload();
+  }, [signal, reload]);
+  if (!data) return null;
+  const fixes = data.items.filter((i) => i.kind !== 'take').length;
+  return (
+    <div className="shot-hist">
+      {data.running.map((r, i) => (
+        <div key={i} className="shot-hist-running small" title={r.since ? `מאז ${fmtDateTime(r.since)}` : undefined}>
+          <span className="spinner" /> {r.state === 'running' ? 'רץ ברקע:' : 'בתור:'} {r.text}
+        </div>
+      ))}
+      {data.items.length > 0 && (
+        <button type="button" className="shot-hist-toggle small" aria-expanded={open} onClick={() => setOpen(!open)}>
+          🕘 היסטוריית תיקונים{fixes ? ` (${fixes})` : ''} {open ? '▴' : '▾'}
+        </button>
+      )}
+      {open && (
+        <ol className="shot-hist-list small">
+          {data.items.map((it, i) => (
+            <li key={i}>
+              <span className="shot-hist-ico" aria-hidden>
+                {HIST_ICON[it.kind]}
+              </span>
+              <span className="shot-hist-body">
+                <span className="muted">{fmtDateTime(it.at)}</span> · {it.kind === 'note' || it.kind === 'redo' ? <strong>הערה: </strong> : null}
+                <span className="shot-hist-text">{it.text}</span>
+                {it.state && HIST_STATE[it.state] && <span className={HIST_STATE[it.state][0]}> · {HIST_STATE[it.state][1]}</span>}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   );
 }
@@ -431,6 +498,7 @@ function StageCard(props: {
                 busy={props.busy}
                 onItem={props.onItem}
                 onUpload={v.canStart && !approved ? (f) => props.onUpload(it.kind, it.shotId, f) : undefined}
+                external={props.external}
               />
             ) : (
               <div key={i} className="media-card media-empty">
@@ -475,6 +543,7 @@ function MediaCard({
   busy,
   onItem,
   onUpload,
+  external,
 }: {
   m: Media;
   label: string;
@@ -483,6 +552,7 @@ function MediaCard({
   busy: boolean;
   onItem: (p: string, b?: unknown) => void;
   onUpload?: (f: File) => void;
+  external?: boolean;
 }) {
   const [tone, text] = STATUS[m.status];
   const ratio = aspect.replace(':', ' / ');
@@ -515,7 +585,7 @@ function MediaCard({
           <audio src={fileUrl(m)} controls preload="metadata" />
         )}
       </div>
-      <MediaControls m={m} aspect={aspect} locked={locked} busy={busy} onItem={onItem} onUpload={onUpload} />
+      <MediaControls m={m} aspect={aspect} locked={locked} busy={busy} onItem={onItem} onUpload={onUpload} external={external} />
     </div>
   );
 }
@@ -529,6 +599,7 @@ function MediaControls({
   onItem,
   onUpload,
   lead,
+  external,
 }: {
   m: Media;
   aspect: string;
@@ -538,12 +609,14 @@ function MediaControls({
   onUpload?: (f: File) => void;
   /** בראש שורת הפעולות: הסטטוס, כדי שהמצב והפעולות עליו יהיו במקום אחד */
   lead?: ReactNode;
+  /** הפרויקט על היגספילד: גם טייק שהועלה ידנית (ChatGPT / קובץ) מתוקן בהרצה אמיתית ברקע, לא רק נשמרת הערה */
+  external?: boolean;
 }) {
   const [redo, setRedo] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [comparing, setComparing] = useState(false);
   // תוצר מהיגספילד: תיקון שנשלח לריצה בעצמו, וריאציות והשוואת טייקים
-  const hfItem = m.provider === 'higgsfield' && (m.kind === 'frame' || m.kind === 'clip');
+  const hfItem = (m.kind === 'frame' || m.kind === 'clip') && (m.provider === 'higgsfield' || (!!external && !!m.shotId));
   const qaNote = (m.params as { qa?: { verdict?: string; note?: string } }).qa?.verdict === 'fail' ? ((m.params as { qa?: { note?: string } }).qa?.note ?? '') : '';
   const [showPrompt, setShowPrompt] = useState(false);
   const [more, setMore] = useState(false);
