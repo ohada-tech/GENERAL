@@ -29,6 +29,7 @@ import {
 import { dnaChecks } from './dna.js';
 import { artifactOf, cleanIssue, saveQualityReport } from './quality.js';
 import { beat } from './worker-beats.js';
+import { needsOwner, resolveAttention } from './attention.js';
 
 export { AGENT_KINDS, type AgentKind, type AgentStage, type AnimPlanItem };
 
@@ -616,8 +617,51 @@ export function reportTask(ctx: Ctx, id: string, body: { status?: string; log?: 
       message: `${mark} ${t.title}${counts}: ${(result || t.blockedBy.map((b) => b.detail).join(' · ')).slice(0, 300)}`,
       payload: { agentTask: id, status, outcome: t.outcome },
     });
+    alertOwner(ctx, t, !!now.shot_ids);
     return t;
   });
+}
+
+/** שולח ההתראות "מחכה לך" על הרצות ברקע שנעצרו */
+export const BG_BY = 'Claude ברקע';
+
+const BLOCK_FIX: Record<string, string> = {
+  not_logged_in: 'להתחבר ב-Chrome הנפרד (היגספילד: חשבון ohadhiggs דרך גוגל של GNSS)',
+  chrome_offline: 'לפתוח את ה-Chrome הנפרד או להעיר את המחשב',
+  upgrade_required: 'לבדוק את המנוי בהיגספילד',
+  no_unlimited: 'לבדוק שיש אנלימיטד לדגם הזה בהיגספילד',
+  credits_button: 'להחליט אם להריץ בקרדיטים',
+  captcha: 'לפתור את ה-captcha ב-Chrome הנפרד',
+  disk: 'לפנות מקום בכונן',
+};
+
+/**
+ * הרצה ברקע שנעצרה על משהו שרק אוהד יכול לפתור (היגספילד התנתק, Chrome סגור, captcha) — או תיקון שוט שנכשל —
+ * קופצת מיד כ"מחכה לך" (פעמון + Push), במקום להיקבר בהיסטוריה עד שמישהו שם לב שהתיקונים "לא זזים" (KAMI, 14.12).
+ * הודעה חדשה על אותו פרויקט מחליפה את הקודמת, והרצה שהצליחה אחריה סוגרת אותה.
+ */
+function alertOwner(ctx: Ctx, t: AgentTask, shotRun: boolean) {
+  try {
+    if (t.outcome === 'done' || t.outcome === 'partial') {
+      resolveAttention(ctx, { projectId: t.projectId, titlePrefix: `⏳ ${BG_BY} מחכה לך` });
+      return;
+    }
+    const blocked = t.outcome === 'blocked';
+    if (!blocked && !(t.outcome === 'failed' && t.kind === 'hf_unlimited')) return;
+    const why = blocked
+      ? t.blockedBy.map((b) => b.detail).find(Boolean) || 'ההרצה נעצרה'
+      : String(t.result || 'ההרצה נכשלה').trim().split(/\n/)[0] || 'ההרצה נכשלה';
+    const fix = blocked ? t.blockedBy.map((b) => BLOCK_FIX[b.code]).find(Boolean) : '';
+    const again = shotRun ? 'ואז "↻ הרץ שוב" בכרטיס השוט' : 'ואז לשלוח את המשימה שוב';
+    needsOwner(ctx, {
+      projectId: t.projectId,
+      by: BG_BY,
+      text: `⛔ "${t.title}" לא רץ: ${why.slice(0, 200)}. מה צריך ממך: ${fix || 'לבדוק מה עצר'} ${again}.`,
+      link: `/projects/${t.projectId}`,
+    });
+  } catch {
+    // ההתראה לא מפילה את דיווח העובד
+  }
 }
 
 /**
@@ -709,6 +753,16 @@ export function requeueStuckAgentTasks(ctx: Ctx): number {
       if (!u.changes) return;
       n++;
       emit(ctx, { projectId: r.project_id, type: 'project.progress', actor: 'Claude', message: `✗ ${r.title}: ${msg}`, payload: { agentTask: r.id, status: 'failed', outcome: 'failed' } });
+      try {
+        needsOwner(ctx, {
+          projectId: r.project_id,
+          by: BG_BY,
+          text: `⛔ "${r.title}" לא רץ: העובד ברקע במחשב הפסיק לענות (המחשב כבוי, ישן או שהעובד נסגר). מה צריך ממך: להעיר את המחשב ${r.shot_ids ? 'ואז "↻ הרץ שוב" בכרטיס השוט' : 'ואז לשלוח את המשימה שוב'}.`,
+          link: `/projects/${r.project_id}`,
+        });
+      } catch {
+        // ההתראה לא מפילה את הניקוי
+      }
     });
   return n;
 }

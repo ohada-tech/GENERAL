@@ -84,6 +84,30 @@ describe('היסטוריית תיקונים של שוט (GET /api/shots/:sid/his
     expect(after.running).toHaveLength(1);
   });
 
+  it('הרצה שנעצרה קופצת מיד כ"מחכה לך" עם מה צריך מאוהד, והרצה שהצליחה אחריה סוגרת את ההתראה', async () => {
+    const { ctx, p, take, app } = await setup();
+    const open = () =>
+      ctx.db
+        .prepare("SELECT title, body FROM notifications WHERE dedupe_key LIKE 'attention:%' AND read_at IS NULL AND project_id = ?")
+        .all(p.id) as Array<{ title: string; body: string }>;
+    await app.inject({ method: 'POST', url: `/api/media/${take.id}/fix`, payload: { feedback: 'החלוק לבן יותר' } });
+    const tid = (await app.inject({ method: 'GET', url: '/api/agent/next?worker=test' })).json().id as string;
+    const result = 'לא נוצרה תמונה.\nRESULT_JSON: {"produced":0,"expected":1,"blockedBy":[{"code":"not_logged_in","detail":"היגספילד לא מחובר ב-Chrome הנפרד"}]}';
+    await app.inject({ method: 'POST', url: `/api/agent/${tid}`, payload: { status: 'done', result, worker: 'test' } });
+
+    const alerts = open();
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].title).toContain('Claude ברקע מחכה לך');
+    expect(alerts[0].body).toContain('היגספילד לא מחובר');
+    expect(alerts[0].body).toContain('הרץ שוב');
+
+    // הרץ שוב → הפעם עבר: ההתראה נסגרת לבד
+    const again = (await app.inject({ method: 'POST', url: `/api/agent/${tid}/retry` })).json().id as string;
+    expect((await app.inject({ method: 'GET', url: '/api/agent/next?worker=test' })).json().id).toBe(again);
+    await app.inject({ method: 'POST', url: `/api/agent/${again}`, payload: { status: 'done', result: 'בוצע', worker: 'test' } });
+    expect(open()).toHaveLength(0);
+  });
+
   it('שוט שלא קיים — 404', async () => {
     const { app } = await setup();
     const r = await app.inject({ method: 'GET', url: '/api/shots/no-such-shot/history' });
