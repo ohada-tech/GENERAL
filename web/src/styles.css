@@ -478,6 +478,14 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .version-item { width: 100%; text-align: start; font: inherit; color: var(--text); cursor: pointer; display: flex; flex-direction: column; gap: 2px; padding: 9px 11px; border-radius: var(--r-md); border: 1px solid var(--border); background: var(--surface-2); }
 .version-item:hover { border-color: var(--border-strong); }
 .version-item.on { border-color: var(--brand-violet); box-shadow: 0 0 0 1px var(--brand-violet); }
+/* מעקב מול הלקוח: תגים בכרטיס הגרסה + כרטיס "מול הלקוח" */
+.trail-chips { margin-top: 3px; }
+.trail-chips .tag { font-size: 11px; padding: 2px 7px; }
+.client-trail h3 { margin: 0; }
+.trail-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.trail-log summary { cursor: pointer; color: var(--muted); }
+.trail-log .trail-list { margin-top: 6px; }
+.trail-here { font-weight: 600; }
 .script-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .logline { font-style: italic; color: var(--text-2); margin: 4px 0 8px; }
 .scenes-table, .diff-table { width: 100%; border-collapse: collapse; margin-top: 10px; }

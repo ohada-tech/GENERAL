@@ -720,4 +720,15 @@ export const MIGRATIONS: string[] = [
   /* לייק על טייק (אוהד 14.12: "סימון לייק על טייקים שאהבתי") — סימון אישי, לא משנה סטטוס או בחירה */ `
   ALTER TABLE media ADD COLUMN liked INTEGER NOT NULL DEFAULT 0;
   `,
+  /* מעקב מול הלקוח (אוהד 14.12): "נשלח ללקוח" שסומן ידנית — וואטסאפ, Word, מייל — בנוסף לקישורים של "שלח ללקוח" */ `
+  CREATE TABLE script_sends (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    script_version_id TEXT NOT NULL,
+    via TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    sent_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_script_sends_project ON script_sends(project_id, sent_at);
+  `,
 ];

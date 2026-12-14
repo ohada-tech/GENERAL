@@ -22,6 +22,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { Link } from 'react-router-dom';
 import { ShareDialog, videoNameFor } from '../components/ShareDialog';
 import { ClientFeedbackChanges, ClientFeedbackImport, type FeedbackImport } from '../components/ClientFeedback';
+import { ClientTrailCard, TrailChips, type ClientTrailData } from '../components/ClientTrail';
 import { ConfirmButton, Empty, ErrorBox, Field, InlineError, Loading, ModeTag, StatusBadge, Tag } from '../components/ui';
 import { api, isCloud, useAction, useApi } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
@@ -74,6 +75,8 @@ interface ScriptsData {
   approvals: Approval[];
   comments: Record<string, Comment[]>;
   deleted?: Array<{ id: string; label: string; createdAt: string; changeNote: string }>;
+  /** מעקב מול הלקוח: מה נשלח, מה חזר ומה תוקן (רק בגרסת השרת) */
+  clientTrail?: ClientTrailData;
 }
 
 const SOURCE_LABEL: Record<string, string> = { ai: 'AI', ai_revision: 'תיקון AI', manual: 'ידני', demo: 'DEMO' };
@@ -194,6 +197,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
                     {v.changeNote}
                   </span>
                 )}
+                <TrailChips t={data?.clientTrail?.versions[v.id]} />
               </button>
             </li>
           ))}
@@ -269,6 +273,15 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
               }}
               onChanged={refresh}
             />
+            {data?.clientTrail && (
+              <ClientTrailCard
+                versionId={selected.id}
+                label={selected.label}
+                trail={data.clientTrail.versions[selected.id]}
+                events={data.clientTrail.events}
+                onChanged={refresh}
+              />
+            )}
             {fromClient && <ClientFeedbackChanges imp={fromClient} base={versions.find((v) => v.id === fromClient.baseVersionId)} result={selected} />}
             <VersionQa version={selected} onDone={reload} />
             <ImproveBar projectId={project.id} version={selected} isLatest={selected.id === latest?.id} running={running} onDone={refresh} />
