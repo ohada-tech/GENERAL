@@ -38,14 +38,27 @@ export function videoNameFor(p: { name: string; clientName: string; brief?: { vi
 }
 
 /** "היי שימי, מה שלומך?" — השם הפרטי של איש הקשר בפרויקט (נשמר פעם אחת ומשמש גם לתזכורות) */
-function greeting(contactName: string) {
+function greeting(contactName: string, after = false) {
   const first = contactName.trim().split(/\s+/)[0] ?? '';
-  return `היי${first ? ` ${first}` : ''}, מה שלומך?`;
+  return `היי${first ? ` ${first}` : ''}, ${after ? 'מה העניינים?' : 'מה שלומך?'}`;
 }
 
-/** הגרסה בהודעה היא המספר שהלקוח רואה (1, 2…), לא המספור הפנימי (v5) */
+/**
+ * הגרסה בהודעה היא המספר שהלקוח רואה (1, 2…), לא המספור הפנימי (v5).
+ * מגרסה 2 ואילך זו הודעה אחרי הערות של הלקוח — הנוסח של אוהד (14.12, Roll Taxi).
+ */
 function message(contactName: string, videoName: string, clientNo: number, url: string) {
-  return [greeting(contactName), `מצרף את התסריט ל${videoName || 'סרטון'}, גרסה ${clientNo}:`, url, `אשמח לשמוע מה דעתך, בזמנך :)`].join('\n');
+  const video = videoName || 'סרטון';
+  if (clientNo >= 2)
+    return [
+      greeting(contactName, true),
+      'תיקנתי את התסריט לפי ההערות ששלחת 🙌🏼',
+      `מצרף את התסריט ל${video}, גרסה ${clientNo}:`,
+      url,
+      'אשמח לשמוע מה דעתך. אם יש עוד הערות, מוזמן לשלוח לי',
+      'ואם התסריט מאושר, תעדכן אותי 🙂',
+    ].join('\n');
+  return [greeting(contactName), `מצרף את התסריט ל${video}, גרסה ${clientNo}:`, url, `אשמח לשמוע מה דעתך, בזמנך :)`].join('\n');
 }
 
 /** שם שנשמר בחלון בסשן הזה, עד שהפרויקט נטען מחדש מהשרת */
@@ -97,7 +110,7 @@ export function ShareDialog({
     setName(n);
     setText((t) => {
       const [first, ...rest] = t.split('\n');
-      return /^היי(\s|,|$)/.test(first ?? '') ? [greeting(n), ...rest].join('\n') : t;
+      return /^היי(\s|,|$)/.test(first ?? '') ? [greeting(n, (link?.clientNo ?? 1) >= 2), ...rest].join('\n') : t;
     });
   };
   const saveName = async () => {
