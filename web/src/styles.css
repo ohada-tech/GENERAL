@@ -502,6 +502,8 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .approval-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .approval-row input { flex: 1; min-width: 160px; }
 .approval-row select { width: auto; }
+/* אישור מהיר בראש דף התסריט */
+.fast-approve { background: var(--info-bg); border: 1px solid color-mix(in srgb, var(--info) 25%, transparent); border-radius: var(--r-md); padding: 8px 14px; margin-bottom: 12px; flex-wrap: wrap; }
 .approval-more summary { cursor: pointer; font-weight: 500; padding: 4px 0; }
 .approval-more { display: flex; flex-direction: column; gap: 8px; }
 .approval-log { margin: 0; padding-inline-start: 18px; color: var(--muted); }

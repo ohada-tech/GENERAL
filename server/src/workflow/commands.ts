@@ -527,6 +527,28 @@ export function recordClientApproval(ctx: Ctx, versionId: string, input: { appro
   });
 }
 
+/**
+ * אישור מהיר (אוהד 15.12: "כפתור יותר מהיר לתסריט שאושר והתקדמות לשלב הסטוריבורד"):
+ * לחיצה אחת עושה את כל מה שנשאר — אישור פנימי, סימון אישור לקוח, ויצירת סטורי בורד מהגרסה —
+ * ומדלגת על מה שכבר נעשה. הסטורי בורד נוצר פעם אחת לכל גרסה: אם כבר יש אחד (או שהוא בתור), לא נוצר עוד.
+ */
+export function approveScriptToStoryboard(ctx: Ctx, versionId: string, input: { approvedBy?: string } = {}) {
+  let v = mustLatestScript(ctx, versionId);
+  const project = mustProject(ctx, v.projectId);
+  const note = 'אישור מהיר: תסריט מאושר ← סטורי בורד';
+  if (v.status === 'draft' || v.status === 'changes_requested') v = approveScriptInternal(ctx, v.id, note);
+  if (v.status === 'internal_approved') {
+    v = recordClientApproval(ctx, v.id, { approvedBy: input.approvedBy?.trim() || project.clientName?.trim() || 'הלקוח', note });
+  }
+  const hasStoryboard = !!ctx.db.prepare('SELECT 1 FROM storyboards WHERE script_version_id = ? LIMIT 1').get(v.id);
+  const pending = !!ctx.db
+    .prepare("SELECT 1 FROM jobs WHERE project_id = ? AND type = 'storyboard.generate' AND status IN ('queued', 'running') AND json_extract(payload, '$.scriptVersionId') = ? LIMIT 1")
+    .get(v.projectId, v.id);
+  const storyboard: 'exists' | 'queued' | 'started' = hasStoryboard ? 'exists' : pending ? 'queued' : 'started';
+  if (storyboard === 'started') requestStoryboardGeneration(ctx, v.projectId);
+  return { script: getScript(ctx.db, v.id)!, storyboard };
+}
+
 export function requestScriptChanges(ctx: Ctx, versionId: string, input: { from: 'internal' | 'client'; note: string; by?: string }) {
   const v = mustLatestScript(ctx, versionId);
   if (v.status === 'client_approved') throw new GateError('הגרסה אושרה ע"י הלקוח. לשינוי — שמור גרסה חדשה.');

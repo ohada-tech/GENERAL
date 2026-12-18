@@ -49,6 +49,7 @@ import * as prod from '../workflow/production.js';
 import * as vo from '../workflow/voiceover.js';
 import { importProjects, importStoryboard } from '../workflow/import.js';
 import { restoreDeletedShot } from '../workflow/shot-restore.js';
+import { takeToNewShot } from '../workflow/take-to-shot.js';
 import { getMedia } from '../db/repo.js';
 import { mediaEngine, type MediaEngine } from '@apos/shared';
 import { setShotImage } from '../services/shot-image.js';
@@ -226,6 +227,10 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   );
   app.post('/api/scripts/:vid/client-approval', async (req) =>
     cmd.recordClientApproval(ctx, (req.params as any).vid, (req.body ?? {}) as any),
+  );
+  // אישור מהיר: אישור פנימי + אישור לקוח + סטורי בורד, בלחיצה אחת
+  app.post('/api/scripts/:vid/approve-to-storyboard', async (req) =>
+    cmd.approveScriptToStoryboard(ctx, (req.params as any).vid, (req.body ?? {}) as { approvedBy?: string }),
   );
   app.post('/api/scripts/:vid/request-changes', async (req) =>
     cmd.requestScriptChanges(ctx, (req.params as any).vid, (req.body ?? {}) as any),
@@ -684,6 +689,11 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   });
   // לייק על טייק: { liked: true|false }
   app.post('/api/media/:mid/like', async (req) => prod.setLiked(ctx, (req.params as any).mid, ((req.body ?? {}) as Body).liked !== false));
+  // טייק ← שוט חדש: הטייק נכנס לשוט חדש מיד אחרי השוט שלו, באותה סצנה (בלי ג'נרציה)
+  app.post('/api/media/:mid/new-shot', async (req, reply) => {
+    reply.code(201);
+    return takeToNewShot(ctx, (req.params as any).mid);
+  });
   // מחיקת טייק (לא מאושר ולא בתהליך יצירה) — יוצא מהסטורי בורד ומההיסטוריה
   app.delete('/api/media/:mid', async (req) => prod.deleteMedia(ctx, (req.params as any).mid));
   app.post('/api/media/:mid/fix', async (req) => act.fixItem(ctx, (req.params as any).mid, String(((req.body ?? {}) as Body).feedback ?? '')));

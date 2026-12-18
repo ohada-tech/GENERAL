@@ -151,6 +151,13 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
     if (r !== undefined) await refresh();
     return r;
   };
+  /** טייק ← שוט חדש: הטייק נכנס לשוט חדש מיד אחרי השוט שלו, באותה סצנה (בלי ג'נרציה, בלי עלות) */
+  const newShotFromTake = async (take: { id: string; version: number }) => {
+    if (!window.confirm(`לפתוח את טייק v${take.version} כשוט חדש מיד אחרי השוט הזה? הטייק נשאר גם בשוט המקורי.`)) return;
+    const r = await post(`/api/media/${take.id}/new-shot`);
+    const n = (r as { shot?: { number?: number } } | undefined)?.shot?.number;
+    if (n) window.alert(`נפתח שוט ${n} מהטייק. השוט נכנס באותה סצנה, בלי קריינות ובאורך 2 שניות.`);
+  };
   /** מחיקת טייק (תמונה או הנפשה) — אחרי אישור; טייק מאושר השרת מסרב, וההודעה שלו מוצגת */
   const deleteTake = async (shotId: string, take: { id: string; version: number }): Promise<boolean> => {
     if (!window.confirm(`למחוק את טייק v${take.version}? אי אפשר לשחזר.`)) return false;
@@ -271,6 +278,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           canPick={sb.status !== 'superseded'}
           onPeek={(id) => setPeek((p) => ({ ...p, [s.id]: id }))}
           onDelete={(t) => deleteTake(s.id, t)}
+          onNewShot={(t) => newShotFromTake(t)}
           onPick={async (id) => {
             await post(`/api/media/${id}/pick`);
             setPeek((p) => {
@@ -291,6 +299,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
             await post(`/api/media/${id}/pick`);
           }}
           onDelete={(t) => deleteTake(s.id, t)}
+          onNewShot={(t) => newShotFromTake(t)}
         />
       </>
     );
@@ -614,6 +623,7 @@ function TakesStrip({
   onPeek,
   onPick,
   onDelete,
+  onNewShot,
 }: {
   takes: FrameTake[];
   /** בסינון "רק לייקים" — גם טייק יחיד מוצג */
@@ -626,6 +636,8 @@ function TakesStrip({
   onPeek: (id: string) => void;
   onPick: (id: string) => Promise<void>;
   onDelete: (take: FrameTake) => Promise<boolean>;
+  /** טייק ← שוט חדש באותה סצנה */
+  onNewShot?: (take: FrameTake) => Promise<void>;
 }) {
   // טייק יחיד מוצג בפס רק כשאפשר למחוק אותו (אחרת אין כאן מה לבחור)
   if (takes.length === 0 || (takes.length === 1 && !forceShow && !(canPick && canDeleteTake(takes[0])))) return null;
@@ -654,18 +666,25 @@ function TakesStrip({
         ))}
       </div>
       {/* הטייק שמוצג כבר מתואר בפאנל התמונה שמתחת — השורה מופיעה רק כשמציצים בטייק אחר */}
-      {sel && sel.id !== shownId && (
+      {sel && (sel.id !== shownId || peekId === sel.id) && (
         <div className="takes-info small">
           <span>
             v{sel.version}
             {sel.engine ? ` · ${sel.engine.label}` : ''} · {TAKE_STATUS[sel.status] ?? sel.status}
             {sel.note ? ` · ${sel.note}` : ''}
           </span>
-          {canPick && (
-            <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void onPick(sel.id)}>
-              ✓ קבע כטייק של השוט
-            </button>
-          )}
+          <span className="row gap-s">
+            {canPick && onNewShot && sel.status !== 'generating' && sel.status !== 'failed' && (
+              <button type="button" className="btn btn-sm" disabled={busy} title="פותח את הטייק כשוט חדש מיד אחרי השוט הזה, באותה סצנה" onClick={() => void onNewShot(sel)}>
+                ➕ שוט חדש מהטייק
+              </button>
+            )}
+            {canPick && sel.id !== shownId && (
+              <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void onPick(sel.id)}>
+                ✓ קבע כטייק של השוט
+              </button>
+            )}
+          </span>
         </div>
       )}
     </div>
@@ -713,6 +732,7 @@ function ClipTakes({
   onPick,
   onDelete,
   onLiked,
+  onNewShot,
 }: {
   takes: ClipTake[];
   poster?: string;
@@ -722,6 +742,8 @@ function ClipTakes({
   onPick: (id: string) => Promise<void>;
   onDelete: (take: ClipTake) => Promise<boolean>;
   onLiked?: () => void;
+  /** הנפשה ← שוט חדש באותה סצנה */
+  onNewShot?: (take: ClipTake) => Promise<void>;
 }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -817,6 +839,11 @@ function ClipTakes({
             {canPick && sel.status !== 'approved' && (
               <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void onPick(sel.id)}>
                 {lip && sel.kind !== 'lipsync' ? '✓ לבחור כקליפ הבסיס לליפסינק' : '✓ להפוך לטייק של השוט'}
+              </button>
+            )}
+            {canPick && onNewShot && sel.status !== 'generating' && sel.status !== 'failed' && (
+              <button type="button" className="btn btn-sm" disabled={busy} title="פותח את ההנפשה כשוט חדש מיד אחרי השוט הזה, באותה סצנה" onClick={() => void onNewShot(sel)}>
+                ➕ שוט חדש מההנפשה
               </button>
             )}
           </div>

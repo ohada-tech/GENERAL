@@ -61,6 +61,7 @@ const ROUTES: Array<[ActionKind | null, string[]]> = [
     'approve',
     [
       'scripts/:vid/approve-internal',
+      'scripts/:vid/approve-to-storyboard',
       'scripts/:vid/choose-final',
       'scripts/:vid/client-approval',
       'projects/:id/storyboard/approve',
@@ -88,7 +89,7 @@ const ROUTES: Array<[ActionKind | null, string[]]> = [
     ],
   ],
   ['script', ['projects/:id/scripts', 'PUT scripts/:vid', 'DELETE scripts/:vid', 'scripts/:vid/restore']],
-  ['storyboard', ['projects/:id/storyboard/reopen', 'projects/:id/storyboard/import','projects/:id/shots', 'PATCH shots/:sid', 'DELETE shots/:sid', 'shots/:sid/move']],
+  ['storyboard', ['projects/:id/storyboard/reopen', 'projects/:id/storyboard/import','projects/:id/shots', 'PATCH shots/:sid', 'DELETE shots/:sid', 'shots/:sid/move', 'media/:mid/new-shot']],
   ['brief', ['projects/:id/brief', 'projects/:id/brief/autofill', 'projects/:id/brief/reopen']],
   ['client', ['projects/:id/feedback/import', 'projects/:id/calls', 'calls/:cid/feedback', 'PUT feedback/:fid', 'feedback/:fid/apply']],
   ['revision', ['projects/:id/revisions', 'projects/:id/review/send', 'revisions/:rid/close', 'revisions/:rid/items', 'revisions/:rid/items/:i']],

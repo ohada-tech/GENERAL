@@ -19,7 +19,7 @@ import {
   type ScriptVersion,
 } from '@apos/shared';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ShareDialog, videoNameFor } from '../components/ShareDialog';
 import { ClientFeedbackChanges, ClientFeedbackImport, type FeedbackImport } from '../components/ClientFeedback';
 import { ClientTrailCard, TrailChips, type ClientTrailData } from '../components/ClientTrail';
@@ -211,6 +211,9 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
       </aside>
 
       <div className="script-main">
+        {latest && !editing && !running && !isCloud() && latest.content.scenes.length > 0 && (
+          <FastApproveBar projectId={project.id} version={latest} clientName={project.clientName} onDone={refresh} />
+        )}
         {manualOpen && !editing && (
           <ManualScriptAdd
             projectId={project.id}
@@ -874,6 +877,34 @@ function ScriptEditor({
         + הוסף סצנה
       </button>}
     </section>
+  );
+}
+
+/**
+ * אישור מהיר בראש דף התסריט (אוהד 15.12): לחיצה אחת על הגרסה האחרונה — אישור פנימי, אישור לקוח
+ * ויצירת סטורי בורד — ומעבר ללשונית הסטורי בורד. מה שכבר נעשה מדלגים עליו; סטורי בורד קיים לא נוצר שוב.
+ */
+function FastApproveBar({ projectId, version, clientName, onDone }: { projectId: string; version: ScriptVersion; clientName: string; onDone: () => Promise<unknown> }) {
+  const act = useAction();
+  const navigate = useNavigate();
+  const approved = version.status === 'client_approved';
+  const go = async () => {
+    if (!approved && !window.confirm(`לסמן את תסריט v${version.label} כמאושר (פנימי + לקוח${clientName ? `: ${clientName}` : ''}) ולעבור לסטורי בורד?`)) return;
+    const r = await act.run(() => api.post<{ storyboard: string }>(`/api/scripts/${version.id}/approve-to-storyboard`, {}));
+    if (r === undefined) return;
+    await onDone();
+    navigate(`/projects/${projectId}/storyboard`);
+  };
+  return (
+    <div className="fast-approve row between gap-s" dir="rtl">
+      <span className="small muted">
+        {approved ? `תסריט v${version.label} מאושר ע"י הלקוח` : `גרסה אחרונה: v${version.label} · ${SCRIPT_STATUS_LABELS[version.status]}`}
+      </span>
+      <button type="button" className="btn btn-primary" disabled={act.busy} onClick={() => void go()}>
+        {approved ? '← לסטורי בורד' : '⚡ התסריט מאושר ← לסטורי בורד'}
+      </button>
+      <InlineError error={act.error} onClose={act.clearError} />
+    </div>
   );
 }
 
