@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { listScripts } from '../src/db/repo.js';
 import { drain } from '../src/jobs/worker.js';
+import { recordedAt } from '../src/services/client-trail.js';
 import * as cmd from '../src/workflow/commands.js';
 import { makeCtx, projectWithBrief } from './helpers.js';
 
@@ -37,6 +38,34 @@ describe('What changed in the script', { timeout: 30_000 }, () => {
     const d = wordDiff('א ב ג ד', 'א ג ה ד');
     expect(d.beforeParts.map((p) => p.text).join('')).toBe('א ב ג ד');
     expect(d.afterParts.map((p) => p.text).join('')).toBe('א ג ה ד');
+  });
+
+  it('keeps the client words on the version the client had, also when a newer draft already exists', async () => {
+    expect(recordedAt('שיחה: WhatsApp Ptt 2026-12-13 at 14.45.02.ogg')).toBe('2026-12-13T12:45:02.000Z');
+    expect(recordedAt('WhatsApp Ptt 2026-07-13 at 14.45.02.ogg')).toBe('2026-07-13T11:45:02.000Z');
+    expect(recordedAt('call.m4a')).toBeNull();
+    const ctx = makeCtx();
+    const p = projectWithBrief(ctx);
+    cmd.completeBrief(ctx, p.id);
+    await drain(ctx);
+    const v1 = listScripts(ctx.db, p.id)[0];
+    const app = await buildApp(ctx);
+    ctx.advance(60);
+    await app.inject({ method: 'POST', url: `/api/scripts/${v1.id}/share`, payload: {} });
+    ctx.advance(60);
+    const v2 = cmd.saveScriptVersion(ctx, p.id, { content: v1.content, parentId: v1.id });
+    ctx.advance(60);
+    await app.inject({ method: 'POST', url: `/api/projects/${p.id}/feedback/import`, payload: { text: 'המשפט הראשון לא ברור לי' } });
+    const r = await app.inject({ method: 'POST', url: `/api/scripts/${v1.id}/client-words`, payload: { text: 'הכול ממש יפה', at: '2026-01-02T10:00:00Z', scenes: [0, 99], resultVersionId: v2.id } });
+    expect(r.statusCode).toBe(201);
+    expect((await app.inject({ method: 'POST', url: `/api/scripts/${v1.id}/client-words`, payload: { text: ' ' } })).statusCode).toBe(400);
+    const t = (await app.inject({ url: `/api/projects/${p.id}/scripts` })).json().clientTrail;
+    const words = t.versions[v1.id].words;
+    expect(words.map((w: { text: string }) => w.text).sort()).toEqual(['הכול ממש יפה', 'המשפט הראשון לא ברור לי'].sort());
+    expect(words.find((w: { text: string }) => w.text === 'הכול ממש יפה')).toMatchObject({ at: '2026-01-02T10:00:00.000Z', notes: [{ scenes: [0] }] });
+    expect(t.versions[v2.id].words).toEqual([]);
+    expect(t.versions[v2.id].fixOf).toMatchObject({ versionId: v1.id });
+    await app.close();
   });
 
   it('compares to what the client last got, also when the version between was deleted or the sent one was edited in place', async () => {

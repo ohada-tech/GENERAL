@@ -731,4 +731,8 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_script_sends_project ON script_sends(project_id, sent_at);
   `,
+  /* מילים של הלקוח (אוהד 20.12): מתי כתב/הקליט, ועל איזו גרסה — כשזה ידוע במפורש */ `
+  ALTER TABLE client_feedback ADD COLUMN received_at TEXT;
+  ALTER TABLE client_feedback ADD COLUMN about_version_id TEXT;
+  `,
 ];

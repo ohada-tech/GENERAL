@@ -9,6 +9,7 @@ import { api, useAction } from '../lib/api';
 import { fmtDate, fmtDateTime } from '../lib/format';
 import { ConfirmButton, InlineError, Tag } from './ui';
 import { Icon } from './Icon';
+import type { ClientWordsItem } from './ClientWords';
 
 export interface TrailSend {
   id: string;
@@ -29,12 +30,14 @@ export interface TrailFeedback {
   status: string;
   resultVersionId: string | null;
   resultLabel: string | null;
+  laterSent?: string | null;
 }
 export interface VersionTrail {
   clientNo: number | null;
   sends: TrailSend[];
   asSent?: ScriptContent | null;
   feedback: TrailFeedback[];
+  words?: ClientWordsItem[];
   fixOf: { versionId: string; label: string; kind: 'feedback' | 'client_edit' } | null;
   after: { versionId: string; label: string; clientNo: number | null; viaFeedback: boolean } | null;
   clientDecision: { decision: 'approved' | 'changes_requested'; at: string; note: string } | null;
@@ -58,7 +61,7 @@ export function TrailChips({ t }: { t: VersionTrail | undefined }) {
   if (!t) return null;
   const sent = t.sends.length > 0;
   const viewed = t.sends.some((s) => s.views && s.views > 0);
-  const pending = t.feedback.filter((f) => !f.resultVersionId).length;
+  const pending = t.feedback.filter((f) => !f.resultVersionId && !f.laterSent).length;
   const chips = [];
   if (sent) {
     const first = t.sends[0];
@@ -78,7 +81,7 @@ export function TrailChips({ t }: { t: VersionTrail | undefined }) {
   if (t.feedback.length)
     chips.push(
       <Tag key="fb" tone={pending ? 'warn' : 'neutral'}>
-        <Icon n="chat" /> הערות לקוח{pending ? ' · ממתין לתיקון' : ` ← v${t.feedback[t.feedback.length - 1].resultLabel}`}
+        <Icon n="chat" /> הערות לקוח{pending ? ' · ממתין לתיקון' : ` ← v${t.feedback[t.feedback.length - 1].resultLabel ?? t.feedback[t.feedback.length - 1].laterSent}`}
       </Tag>,
     );
   if (t.clientDecision)

@@ -31,6 +31,19 @@ export interface TrailFeedback {
   status: string;
   resultVersionId: string | null;
   resultLabel: string | null;
+  /** גרסה שנשלחה ללקוח אחרי ההערות (כשהתיקון נעשה בלי "החל הערות") */
+  laterSent: string | null;
+}
+
+/** מה שהלקוח אמר או כתב על הגרסה, במילים שלו */
+export interface ClientWords {
+  id: string;
+  at: string;
+  source: string;
+  sourceName: string;
+  /** ההודעה המלאה (הודעה כתובה או הקלטה קצרה של הלקוח לבד); אחרת null ומוצגים הקטעים */
+  text: string | null;
+  notes: Array<{ words: string; scenes: number[] }>;
 }
 
 export interface VersionTrail {
@@ -41,6 +54,7 @@ export interface VersionTrail {
   asSent: ScriptContent | null;
   /** הערות לקוח שהתקבלו על הגרסה הזו */
   feedback: TrailFeedback[];
+  words: ClientWords[];
   /** הגרסה הזו היא תיקון לפי הערות לקוח / נוסח שהלקוח ערך */
   fixOf: { versionId: string; label: string; kind: 'feedback' | 'client_edit' } | null;
   /** הגרסה הקודמת שנשלחה ללקוח בשושלת של הגרסה הזו, והאם בדרך יש תיקון לפי הערות לקוח */
@@ -59,6 +73,24 @@ export interface TrailEvent {
 const VIA_LABEL: Record<string, string> = { link: 'קישור', whatsapp: 'וואטסאפ', word: 'Word', email: 'מייל', other: '' };
 const SOURCE_LABEL: Record<string, string> = { gdoc: 'Google Doc', docx: 'Word', text: 'טקסט', call: 'שיחה', link: 'עריכה בקישור' };
 
+const ISRAEL = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jerusalem', dateStyle: 'short', timeStyle: 'medium' });
+
+/** שעת ההקלטה מתוך שם קובץ של וואטסאפ: "WhatsApp Ptt 2026-12-13 at 14.45.02.ogg" (שעון ישראל) */
+export function recordedAt(name: string): string | null {
+  const m = name.match(/(\d{4})-(\d{2})-(\d{2}) at (\d{1,2})\.(\d{2})(?:\.(\d{2}))?/);
+  if (!m) return null;
+  const utc = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] ?? 0));
+  if (Number.isNaN(utc)) return null;
+  const offset = Date.parse(`${ISRAEL.format(new Date(utc)).replace(' ', 'T')}Z`) - utc;
+  return new Date(utc - offset).toISOString();
+}
+
+/** הקלטה קצרה של דובר אחד = הודעה קולית של הלקוח: מציגים את כולה, בלי שעות ותוויות דובר */
+function voiceNote(transcript: string): string | null {
+  if (transcript.length > 1500 || /דובר 2:/.test(transcript)) return null;
+  return transcript.replace(/^\[[\d:]+\] דובר \d+: /gm, '').trim() || null;
+}
+
 export function viaLabel(via: string) {
   return VIA_LABEL[via] ?? via;
 }
@@ -68,7 +100,7 @@ export function clientTrail(ctx: Ctx, projectId: string) {
   const byId = new Map(versions.map((v) => [v.id, v]));
   const trail: Record<string, VersionTrail> = {};
   const get = (id: string) =>
-    (trail[id] ??= { clientNo: null, sends: [], asSent: null, feedback: [], fixOf: null, after: null, clientDecision: null });
+    (trail[id] ??= { clientNo: null, sends: [], asSent: null, feedback: [], words: [], fixOf: null, after: null, clientDecision: null });
 
   const links = ctx.db.prepare('SELECT * FROM share_links WHERE project_id = ? ORDER BY created_at').all(projectId) as any[];
   for (const l of links) {
@@ -115,27 +147,47 @@ export function clientTrail(ctx: Ctx, projectId: string) {
   }
 
   const fb = ctx.db.prepare('SELECT * FROM client_feedback WHERE project_id = ? ORDER BY created_at').all(projectId) as any[];
+  const sentOrder = Object.entries(trail).flatMap(([id, t]) => t.sends.map((s) => ({ id, at: s.at }))).sort((a, b) => a.at.localeCompare(b.at));
+  const transcripts = new Map((ctx.db.prepare('SELECT id, transcript FROM client_calls WHERE project_id = ?').all(projectId) as any[]).map((c) => [c.id, String(c.transcript)]));
+  const seenWords = new Set<string>();
   for (const f of fb) {
-    if (!byId.has(f.base_version_id)) continue;
+    const at: string = f.received_at || (f.source === 'call' ? recordedAt(f.source_name ?? '') : null) || f.created_at;
+    // הודעה או הקלטה מדברת על מה שהיה אצל הלקוח באותו רגע, לא על הגרסה האחרונה במערכת. במסמך הגרסה כתובה בקובץ
+    const atClient = f.source === 'call' || f.source === 'text' ? sentOrder.filter((s) => s.at <= at).pop()?.id : undefined;
+    const about = [f.about_version_id, atClient, f.base_version_id].find((id) => id && byId.has(id)) as string | undefined;
+    if (!about) continue;
     let count = 0;
     try {
-      const items = JSON.parse(f.items || '[]') as Array<{ include?: boolean }>;
+      const items = JSON.parse(f.items || '[]') as Array<{ include?: boolean; text?: string; quote?: string; scenes?: number[] }>;
       count = items.filter((i) => i.include !== false).length;
+      const scenes = byId.get(about)!.content.scenes.length;
+      const notes = items
+        .map((i) => ({ words: String((f.source === 'call' && i.quote) || i.text || '').trim(), scenes: (i.scenes ?? []).filter((n) => n < scenes) }))
+        .filter((n) => n.words);
+      const text = f.call_id ? voiceNote(transcripts.get(f.call_id) ?? '') : f.source === 'text' || f.source === 'call' ? notes.map((n) => n.words).join('\n') : null;
+      // אותו קובץ שיובא פעמיים מוצג פעם אחת
+      const key = `${about}|${text ?? notes.map((n) => n.words).join('|')}`;
+      if (notes.length && !seenWords.has(key)) {
+        seenWords.add(key);
+        get(about).words.push({ id: f.id, at, source: f.source, sourceName: f.source_name ?? '', text, notes });
+      }
     } catch {
       /* פריטים פגומים — בלי מספר */
     }
     const result = f.result_version_id ? byId.get(f.result_version_id) : undefined;
-    get(f.base_version_id).feedback.push({
+    const later = sentOrder.find((s) => s.at > at && s.id !== about);
+    get(about).feedback.push({
       id: f.id,
       source: f.source,
       sourceName: f.source_name ?? '',
       count,
-      at: f.created_at,
+      at,
       status: f.status,
       resultVersionId: result?.id ?? null,
       resultLabel: result?.label ?? null,
+      laterSent: later ? byId.get(later.id)!.label : null,
     });
-    if (result) get(result.id).fixOf = { versionId: f.base_version_id, label: byId.get(f.base_version_id)!.label, kind: 'feedback' };
+    if (result) get(result.id).fixOf = { versionId: about, label: byId.get(about)!.label, kind: 'feedback' };
   }
   for (const v of versions) {
     if (v.changeNote.startsWith('נוסח שהלקוח ערך') && v.parentId && byId.has(v.parentId) && !trail[v.id]?.fixOf) {
@@ -190,7 +242,7 @@ export function clientTrail(ctx: Ctx, projectId: string) {
         kind: 'feedback',
         versionId: id,
         label,
-        text: `התקבלו הערות לקוח על v${label}${f.count ? ` · ${f.count} הערות` : ''}${SOURCE_LABEL[f.source] ? ` · ${SOURCE_LABEL[f.source]}` : ''}${f.resultLabel ? ` ← תוקן ב-v${f.resultLabel}` : f.status === 'draft' ? ' · ממתין לתיקון' : ''}`,
+        text: `התקבלו הערות לקוח על v${label}${f.count ? ` · ${f.count} הערות` : ''}${SOURCE_LABEL[f.source] ? ` · ${SOURCE_LABEL[f.source]}` : ''}${f.resultLabel ? ` ← תוקן ב-v${f.resultLabel}` : f.laterSent ? ` · אחריהן נשלחה v${f.laterSent}` : f.status === 'draft' ? ' · ממתין לתיקון' : ''}`,
       });
     }
     if (t.fixOf) {
@@ -217,6 +269,29 @@ export function clientTrail(ctx: Ctx, projectId: string) {
   }
   events.sort((a, b) => b.at.localeCompare(a.at));
   return { versions: trail, events };
+}
+
+/** רישום מה שהלקוח כתב או הקליט (וואטסאפ, שיחה) על גרסה מסוימת — לרקורד בלבד, לא מפעיל תיקון */
+export function recordClientWords(ctx: Ctx, versionId: string, input: { text?: string; at?: string; name?: string; source?: string; scenes?: number[]; resultVersionId?: string }) {
+  const v = getScript(ctx.db, versionId);
+  if (!v) throw new NotFoundError('גרסת תסריט');
+  const text = String(input.text ?? '').trim().slice(0, 8000);
+  if (!text) throw new GateError('חסר מה שהלקוח כתב', 400);
+  const at = input.at ? new Date(input.at) : ctx.now();
+  if (Number.isNaN(at.getTime())) throw new GateError('תאריך לא תקין', 400);
+  const result = input.resultVersionId ? getScript(ctx.db, input.resultVersionId) : null;
+  if (input.resultVersionId && result?.projectId !== v.projectId) throw new NotFoundError('גרסת התיקון');
+  const source = input.source === 'call' ? 'call' : 'text';
+  const scenes = (Array.isArray(input.scenes) ? input.scenes : []).filter((n) => Number.isInteger(n) && n >= 0 && n < v.content.scenes.length);
+  const id = uid();
+  ctx.db
+    .prepare(
+      `INSERT INTO client_feedback (id, project_id, base_version_id, result_version_id, source, source_name, items, status, created_at, received_at, about_version_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'applied', ?, ?, ?)`,
+    )
+    .run(id, v.projectId, v.id, result?.id ?? null, source, String(input.name ?? '').slice(0, 300), JSON.stringify([{ id: uid(), kind: 'note', author: '', quote: '', text, scenes, include: true }]), ctx.now().toISOString(), at.toISOString(), v.id);
+  emit(ctx, { projectId: v.projectId, type: 'script.client_words', actor: ctx.config.ownerName, message: `נרשם מה שהלקוח כתב על v${v.label}`, payload: { scriptVersionId: v.id, feedbackId: id } });
+  return { id };
 }
 
 const VIAS = new Set(['whatsapp', 'word', 'email', 'other']);

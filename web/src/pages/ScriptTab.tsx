@@ -24,6 +24,7 @@ import { ShareDialog, videoNameFor } from '../components/ShareDialog';
 import { ClientFeedbackChanges, ClientFeedbackImport, type FeedbackImport } from '../components/ClientFeedback';
 import { ClientTrailCard, TrailChips, type ClientTrailData } from '../components/ClientTrail';
 import { allVersionChanges, ChangeLine, ChangeRecord, Marked, MarkedText, pickChanges, useChangeMode, type VersionChanges } from '../components/ScriptChanges';
+import { ClientWordsBlock, SceneWords, wordsFor, type ShownWords } from '../components/ClientWords';
 import { ConfirmButton, Empty, ErrorBox, Field, InlineError, Loading, ModeTag, StatusBadge, Tag } from '../components/ui';
 import { api, isCloud, useAction, useApi } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
@@ -267,6 +268,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
             <VersionView
               version={selected}
               changes={changes[selected.id]}
+              words={wordsFor(selected.id, changes[selected.id], data?.clientTrail)}
               isLatest={selected.id === latest?.id}
               language={project.brief.language}
               target={project.brief.durationSec}
@@ -279,7 +281,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
               }}
               onChanged={refresh}
             />
-            <ChangeRecord versions={versions} all={changes} trail={data?.clientTrail} selectedId={selected.id} onSelect={(id) => { setSelectedId(id); window.scrollTo({ top: 0 }); }} />
+            <ChangeRecord who={project.settings.contactName || 'הלקוח'} versions={versions} all={changes} trail={data?.clientTrail} selectedId={selected.id} onSelect={(id) => { setSelectedId(id); window.scrollTo({ top: 0 }); }} />
             {data?.clientTrail && (
               <ClientTrailCard
                 versionId={selected.id}
@@ -396,6 +398,7 @@ function mostlyHebrew(c: ScriptContent) {
 function VersionView({
   version,
   changes,
+  words,
   isLatest,
   language,
   target,
@@ -406,6 +409,7 @@ function VersionView({
 }: {
   version: ScriptVersion;
   changes: VersionChanges | undefined;
+  words: ShownWords[];
   isLatest: boolean;
   language: string;
   target: number | null;
@@ -588,6 +592,7 @@ function VersionView({
         </div>
       )}
       {/* תסריט באנגלית: משמאל לימין; בעברית: מימין לשמאל. בשניהם: קריינות, טקסט על המסך, ויזואל, ואז השאר */}
+      <ClientWordsBlock words={words} who={contact.name || 'הלקוח'} />
       {view === 'table' && <table className={`scenes-table ${ltr ? 'scenes-ltr' : ''}`} dir={ltr ? 'ltr' : 'rtl'}>
         <thead>
           <tr>
@@ -602,6 +607,7 @@ function VersionView({
               <td className="narration">
                 <div className="scene-tag">
                   <b>{i + 1}</b> <Tag>{STORY_ROLE_LABELS[s.storyRole] ?? s.storyRole}</Tag>
+                  {!translated && <SceneWords words={words} scene={i} />}
                   {chg(i)?.status === 'added' && <span className="chg-note">סצנה חדשה</span>}
                 </div>
                 <Marked change={chg(i)?.fields.narration} showBefore={showBefore}>{s.narration}</Marked>

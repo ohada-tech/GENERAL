@@ -500,6 +500,12 @@ button.chg-note:hover { text-decoration: underline; }
 .chg-was { display: block; margin-top: 4px; font-size: 12px; font-weight: 400; color: var(--faint); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--faint) 55%, transparent); }
 .chg-line-top select { width: auto; font-size: 12px; padding: 4px 8px; min-height: 0; }
 .motion-marked { white-space: pre-line; }
+/* מה שהלקוח כתב, במילים שלו */
+.client-words { border-inline-start: 2px solid var(--brand-violet); padding: 2px 12px; margin: 10px 0; }
+.client-words-text { font-size: 13px; line-height: 1.65; white-space: pre-line; }
+.client-words-text.is-clamped { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.scene-tag:has(.client-words-scene) { flex-wrap: wrap; }
+.client-words-scene { display: block; flex: 1 0 100%; margin: 4px 0; padding-inline-start: 8px; border-inline-start: 2px solid var(--brand-violet); font-size: 12px; font-weight: 400; color: var(--muted); }
 .chg-version { border-top: 1px solid var(--border); padding-top: 8px; }
 .chg-version summary { cursor: pointer; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .chg-details { margin: 8px 0; }

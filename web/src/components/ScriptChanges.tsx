@@ -5,6 +5,7 @@
 import { changeBases, changesSummary, scriptChanges, type ChangeBase, type ChangeField, type FieldChange, type ScriptChanges, type ScriptVersion } from '@apos/shared';
 import { useState, type ReactNode } from 'react';
 import { fmtDateTime } from '../lib/format';
+import { ClientWordsBlock } from './ClientWords';
 import type { ClientTrailData, TrailEvent } from './ClientTrail';
 import { Tag } from './ui';
 
@@ -144,7 +145,7 @@ function ChangeDetails({ changes }: { changes: ScriptChanges }) {
 }
 
 /** רקורד התהליך: כל הגרסאות, מה השתנה בכל אחת, ומה קרה מול הלקוח */
-export function ChangeRecord({ versions, all, trail, selectedId, onSelect }: { versions: ScriptVersion[]; all: Record<string, VersionChanges>; trail: ClientTrailData | undefined; selectedId: string; onSelect: (id: string) => void }) {
+export function ChangeRecord({ who, versions, all, trail, selectedId, onSelect }: { who: string; versions: ScriptVersion[]; all: Record<string, VersionChanges>; trail: ClientTrailData | undefined; selectedId: string; onSelect: (id: string) => void }) {
   if (versions.length < 2 && !trail?.events.length) return null;
   const events = (id: string): TrailEvent[] => (trail?.events ?? []).filter((e) => e.versionId === id && e.kind !== 'fixed' && e.kind !== 'client_edit');
   return (
@@ -177,6 +178,7 @@ export function ChangeRecord({ versions, all, trail, selectedId, onSelect }: { v
                   ))}
               </ul>
             )}
+            <ClientWordsBlock who={who} words={(trail?.versions[v.id]?.words ?? []).map((w) => ({ ...w, label: v.label }))} />
             {main?.changes.any && <ChangeDetails changes={main.changes} />}
             {v.id !== selectedId && (
               <button className="btn btn-sm btn-ghost" onClick={() => onSelect(v.id)}>
