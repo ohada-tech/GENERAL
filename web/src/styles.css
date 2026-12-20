@@ -545,6 +545,16 @@ button.chg-dot:hover { background: var(--brand-violet); }
    ו"מחק" יושב בפינת התמונה במקום שורה משלו */
 .shot-grid { align-items: start; }
 .shot-card { position: relative; }
+/* פלוס אפור קטן ברווח שבין שני שוטים: מוסיף שוט במקום הזה */
+.shot-insert { position: absolute; top: 40px; inset-inline-end: -11px; z-index: 3; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--bg, var(--surface)); color: var(--faint); font-size: 13px; line-height: 16px; text-align: center; cursor: pointer; opacity: 0.55; transition: opacity .15s, color .15s; }
+.shot-insert.is-before { inset-inline-end: auto; inset-inline-start: -11px; }
+.shot-grid.ar-9x16 .shot-insert, .shot-grid.ar-4x5 .shot-insert { inset-inline-end: -10px; }
+.shot-grid.ar-9x16 .shot-insert.is-before, .shot-grid.ar-4x5 .shot-insert.is-before { inset-inline-end: auto; inset-inline-start: -10px; }
+.shot-insert:hover, .shot-insert:focus-visible { opacity: 1; color: var(--text); }
+.shot-insert:disabled { cursor: default; opacity: 0.3; }
+/* הפלוס יושב ברווח שמחוץ לכרטיס, ולכן הכרטיס לא חותך; הפינות העליונות של התמונה מעוגלות במקומו */
+.shot-card:has(> .shot-insert) { overflow: visible; }
+.shot-card:has(> .shot-insert) .shot-thumb { border-radius: 18px 18px 0 0; }
 .shot-card > .row.end.shot-del { position: absolute; top: 6px; inset-inline-end: 6px; padding: 0; z-index: 2; max-width: calc(100% - 12px); }
 .shot-card > .row.end.shot-del .btn { background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(4px); padding: 2px 10px; min-height: 0; white-space: normal; }
 .shot-card .shot-vo { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

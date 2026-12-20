@@ -720,19 +720,34 @@ export function setShotLipsync(ctx: Ctx, shotId: string, on: unknown) {
   });
 }
 
-export function addShot(ctx: Ctx, projectId: string, fields: unknown = {}) {
-  const sb = currentStoryboard(ctx.db, projectId);
+/** הוספת שוט. at = המיקום של השוט החדש (1 = ראשון); בלי at — בסוף. בסטורי בורד מאושר הוא נפתח קודם לעריכה, כמו במחיקה */
+export function addShot(ctx: Ctx, projectId: string, fields: unknown = {}, at?: number) {
+  let sb = currentStoryboard(ctx.db, projectId);
   if (!sb) throw new GateError('אין סטורי בורד פעיל');
+  if (sb.status === 'approved' && at !== undefined) {
+    reopenStoryboard(ctx, projectId);
+    sb = currentStoryboard(ctx.db, projectId)!;
+  }
   if (sb.status !== 'draft') throw new GateError('הסטורי בורד אושר. פתח אותו מחדש לעריכה.');
-  const f = shotFieldsSchema.parse(fields);
+  const existing = listShots(ctx.db, sb.id);
+  const pos = at === undefined || !Number.isFinite(at) ? existing.length + 1 : Math.min(Math.max(1, Math.round(at)), existing.length + 1);
+  // שוט באמצע: אותה סצנה כמו השוט שלפניו (או שאחריו, כשהוא ראשון)
+  const neighbour = existing[pos - 2] ?? existing[pos - 1];
+  const raw = (fields && typeof fields === 'object' ? fields : {}) as Record<string, unknown>;
+  const f = shotFieldsSchema.parse(raw.sceneIndex === undefined && neighbour && at !== undefined ? { ...raw, sceneIndex: neighbour.sceneIndex } : raw);
   return tx(ctx.db, () => {
-    const number = listShots(ctx.db, sb.id).length + 1;
     const id = uid();
     ctx.db
       .prepare(
         "INSERT INTO shots (id, storyboard_id, project_id, number, fields, approval, updated_at) VALUES (?, ?, ?, ?, ?, 'pending', ?)",
       )
-      .run(id, sb.id, projectId, number, json(f), ts(ctx));
+      .run(id, sb!.id, projectId, existing.length + 1, json(f), ts(ctx));
+    if (pos <= existing.length) {
+      const ids = existing.map((s) => s.id);
+      ids.splice(pos - 1, 0, id);
+      renumber(ctx, sb!.id, ids);
+    }
+    const number = pos;
     emit(ctx, { projectId, type: 'shot.added', actor: owner(ctx), message: `נוסף שוט ${number}`, payload: { shotId: id } });
     return getShot(ctx.db, id)!;
   });

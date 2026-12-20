@@ -484,6 +484,18 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
             const preview = shotImage(s);
             return (
               <div key={s.id} className={`shot-card ap-${s.approval}`}>
+                {(sb.status === 'draft' || sb.status === 'approved') && (
+                  <>
+                    {s.number === 1 && (
+                      <button type="button" className="shot-insert is-before" disabled={act.busy} title="הוסף שוט לפני שוט 1" aria-label="הוסף שוט לפני שוט 1" onClick={() => void post(`/api/projects/${project.id}/shots`, { at: 1 })}>
+                        +
+                      </button>
+                    )}
+                    <button type="button" className="shot-insert" disabled={act.busy} title={`הוסף שוט אחרי שוט ${s.number}`} aria-label={`הוסף שוט אחרי שוט ${s.number}`} onClick={() => void post(`/api/projects/${project.id}/shots`, { at: s.number + 1 })}>
+                      +
+                    </button>
+                  </>
+                )}
                 <button type="button" className="shot-open" onClick={() => setOpenShot(s.id)} title="פתח את השוט לעריכה">
                 <div className={`shot-thumb ar-${project.brief.aspectRatio.replace(':', 'x') || '16x9'}`}>
                   {preview ? <img src={thumbUrl(preview)} alt={`שוט ${s.number}`} loading="lazy" referrerPolicy="no-referrer" /> : <span>שוט {s.number}</span>}

@@ -317,7 +317,8 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/api/projects/:id/storyboard/reopen', async (req) => cmd.reopenStoryboard(ctx, (req.params as any).id));
   app.post('/api/projects/:id/shots', async (req, reply) => {
     reply.code(201);
-    return cmd.addShot(ctx, (req.params as any).id, req.body ?? {});
+    const { at, ...fields } = (req.body ?? {}) as { at?: number } & Record<string, unknown>;
+    return cmd.addShot(ctx, (req.params as any).id, fields, typeof at === 'number' ? at : undefined);
   });
   app.patch('/api/shots/:sid', async (req) => cmd.updateShot(ctx, (req.params as any).sid, req.body ?? {}));
   app.delete('/api/shots/:sid', async (req) => cmd.deleteShot(ctx, (req.params as any).sid));
