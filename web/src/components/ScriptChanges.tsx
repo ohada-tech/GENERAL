@@ -1,12 +1,11 @@
 /**
- * "מה השתנה" בתוך התסריט (אוהד 20.12): כל תיבה שהשתנתה מאז השליחה ללקוח מסומנת במקום, עם הנוסח הקודם מתחתיה,
+ * "מה השתנה" בתוך התסריט (אוהד 20.12): המילים שהשתנו מאז השליחה ללקוח מסומנות בעדינות במקום (בלי לשנות את מבנה התסריט),
  * ורקורד קבוע של השינויים בכל גרסה. מחושב לבד מהגרסאות השמורות.
  */
 import { changeBases, changesSummary, scriptChanges, type ChangeBase, type ChangeField, type FieldChange, type ScriptChanges, type ScriptVersion } from '@apos/shared';
 import { useState, type ReactNode } from 'react';
-import { fmtDate, fmtDateTime } from '../lib/format';
+import { fmtDateTime } from '../lib/format';
 import type { ClientTrailData, TrailEvent } from './ClientTrail';
-import { Icon } from './Icon';
 import { Tag } from './ui';
 
 export type ChangeMode = 'sent' | 'previous' | 'off';
@@ -50,46 +49,24 @@ export function allVersionChanges(versions: ScriptVersion[], trail: ClientTrailD
   return out;
 }
 
-const sentName = (b: ChangeBase) => (b.clientNo ? `גרסה ${b.clientNo} אצל הלקוח (v${b.label})` : `v${b.label}`);
-
-/** שורת הבחירה והסיכום מעל התסריט */
-export function ChangeBar({ vc, mode, setMode, translated }: { vc: VersionChanges | undefined; mode: ChangeMode; setMode: (m: ChangeMode) => void; translated: boolean }) {
+/** שורה אחת שקטה ליד בחירת התצוגה: מול מה משווים, כמה השתנה, והצגת הנוסח הקודם */
+export function ChangeLine({ vc, mode, setMode, showBefore, setShowBefore }: { vc: VersionChanges | undefined; mode: ChangeMode; setMode: (m: ChangeMode) => void; showBefore: boolean; setShowBefore: (b: boolean) => void }) {
   if (!vc || (!vc.sent && !vc.previous)) return null;
-  const cur = mode === 'off' ? null : pickChanges(vc, mode);
+  const cur = pickChanges(vc, mode);
   return (
-    <div className={`change-bar ${cur?.changes.any && !translated ? 'has-changes' : ''}`}>
-      <div className="row between wrap gap-s">
-        <strong className="row gap-s">
-          <Icon n="history" /> מה השתנה בתסריט
-        </strong>
-        <div className="seg" role="group" aria-label="מול מה להשוות">
-          {vc.sent && (
-            <button className={cur?.base.kind === 'sent' ? 'on' : ''} onClick={() => setMode('sent')}>
-              מאז השליחה ללקוח
-            </button>
-          )}
-          {vc.previous && (
-            <button className={cur?.base.kind === 'previous' ? 'on' : ''} onClick={() => setMode('previous')}>
-              מול v{vc.previous.base.label}
-            </button>
-          )}
-          <button className={mode === 'off' ? 'on' : ''} onClick={() => setMode('off')}>
-            בלי סימון
-          </button>
-        </div>
-      </div>
-      {translated ? (
-        <div className="small muted">הסימון מוצג על המקור. חזור לשפת המקור כדי לראות אותו.</div>
-      ) : (
-        cur && (
-          <div className="small">
-            {cur.base.kind === 'sent' ? `מול ${sentName(cur.base)}, שנשלחה ${fmtDate(cur.base.at)}` : `מול הגרסה הקודמת v${cur.base.label}`}:{' '}
-            <strong>{cur.changes.any ? changesSummary(cur.changes) : 'לא השתנה כלום'}</strong>
-            {mode === 'sent' && !vc.sent && <span className="muted"> · עוד לא נשלחה גרסה ללקוח לפני הגרסה הזו</span>}
-          </div>
-        )
+    <span className="row gap-s wrap small muted chg-line-top">
+      {cur && <span>{cur.changes.any ? changesSummary(cur.changes) : 'לא השתנה כלום'}</span>}
+      <select value={mode === 'off' ? 'off' : cur!.base.kind} onChange={(e) => setMode(e.target.value as ChangeMode)} aria-label="מה השתנה בתסריט">
+        {vc.sent && <option value="sent">שינויים מאז השליחה ללקוח (v{vc.sent.base.label})</option>}
+        {vc.previous && <option value="previous">שינויים מול v{vc.previous.base.label}</option>}
+        <option value="off">בלי סימון שינויים</option>
+      </select>
+      {cur?.changes.any && (
+        <button className="btn-link small" onClick={() => setShowBefore(!showBefore)}>
+          {showBefore ? 'הסתר נוסח קודם' : 'הצג נוסח קודם'}
+        </button>
       )}
-    </div>
+    </span>
   );
 }
 
@@ -98,29 +75,29 @@ export function pickChanges(vc: VersionChanges | undefined, mode: ChangeMode) {
   return mode === 'sent' ? (vc.sent ?? vc.previous) : (vc.previous ?? vc.sent);
 }
 
-/** תיבה בתסריט: אם השתנתה — תווית, המילים החדשות מודגשות, והנוסח הקודם מתחת */
-export function ChangedBox({ change, isNew, children }: { change: FieldChange | undefined | null; isNew?: boolean; children: ReactNode }) {
-  if (!change || isNew) return <>{children}</>;
+/** הטקסט בתסריט נשאר כמו שהוא; המילים שהשתנו בגוון עדין, ולידן "עודכן" קטן שפותח את הנוסח הקודם */
+export function Marked({ change, showBefore, children }: { change: FieldChange | undefined | null; showBefore?: boolean; children?: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  if (!change) return <>{children}</>;
+  const label = change.before ? (change.after ? 'עודכן' : 'הוסר') : 'נוסף';
+  const shown = !!change.before && (open || showBefore);
   return (
-    <div className="chg-box">
-      <span className="chg-tag">{change.before ? (change.after ? 'השתנה' : 'הוסר') : 'נוסף'}</span>
-      {change.after && (
-        <div className="chg-now">
-          {change.afterParts.map((p, i) => (p.changed ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}
-        </div>
+    <>
+      <MarkedText change={change} />{' '}
+      {change.before ? (
+        <button className="chg-note" onClick={() => setOpen(!open)} title={`הנוסח הקודם: ${change.before}`} aria-expanded={shown}>
+          {label}
+        </button>
+      ) : (
+        <span className="chg-note">{label}</span>
       )}
-      {change.before && <BeforeText change={change} />}
-    </div>
+      {shown && <span className="chg-was">{change.before}</span>}
+    </>
   );
 }
 
-function BeforeText({ change }: { change: FieldChange }) {
-  return (
-    <div className="chg-was">
-      <b>היה: </b>
-      {change.beforeParts.map((p, i) => (p.changed ? <del key={i}>{p.text}</del> : <span key={i}>{p.text}</span>))}
-    </div>
-  );
+export function MarkedText({ change }: { change: FieldChange }) {
+  return <>{change.afterParts.map((p, i) => (p.changed ? <mark key={i} className="chg-mark">{p.text.trimEnd()}</mark> : <span key={i}>{p.text}</span>)).flatMap((el, i) => (change.afterParts[i].changed ? [el, ' '] : [el]))}</>;
 }
 
 const FIELD_LABEL: Array<[ChangeField, string]> = [
@@ -132,44 +109,36 @@ const FIELD_LABEL: Array<[ChangeField, string]> = [
 ];
 
 function ChangeDetails({ changes }: { changes: ScriptChanges }) {
-  const rows = changes.scenes.filter((s) => s.status !== 'same');
+  const line = (key: string, label: string, c: FieldChange) => (
+    <div key={key} className="small">
+      <span className="muted">{label}: </span>
+      <Marked change={c} showBefore />
+    </div>
+  );
   return (
-    <div className="chg-details">
-      {changes.title && (
-        <div className="chg-line">
-          <b>כותרת</b>
-          <ChangedBox change={changes.title}>{null}</ChangedBox>
-        </div>
-      )}
-      {changes.logline && (
-        <div className="chg-line">
-          <b>תקציר</b>
-          <ChangedBox change={changes.logline}>{null}</ChangedBox>
-        </div>
-      )}
-      {rows.map((s, k) => (
-        <div key={k} className="chg-scene">
-          <strong>
-            סצנה {(s.index ?? s.beforeIndex ?? 0) + 1}
-            {s.status === 'added' ? ' · נוספה' : s.status === 'removed' ? ' · ירדה' : ''}
-          </strong>
-          {s.status === 'changed'
-            ? FIELD_LABEL.filter(([f]) => s.fields[f]).map(([f, label]) => (
-                <div key={f} className="chg-line">
-                  <b>{label}</b>
-                  <ChangedBox change={s.fields[f]}>{null}</ChangedBox>
-                </div>
-              ))
-            : FIELD_LABEL.slice(0, 3)
-                .filter(([f]) => (s.after ?? s.before)![f])
-                .map(([f, label]) => (
-                  <div key={f} className="chg-line">
-                    <b>{label}</b>
-                    <div dir="auto">{s.status === 'removed' ? <del>{String(s.before![f])}</del> : String(s.after![f])}</div>
-                  </div>
-                ))}
-        </div>
-      ))}
+    <div className="stack chg-details">
+      {changes.title && line('title', 'כותרת', changes.title)}
+      {changes.logline && line('logline', 'תקציר', changes.logline)}
+      {changes.scenes
+        .filter((s) => s.status !== 'same')
+        .map((s, k) => (
+          <div key={k}>
+            <strong className="small">
+              סצנה {(s.index ?? s.beforeIndex ?? 0) + 1}
+              {s.status === 'added' ? ' · נוספה' : s.status === 'removed' ? ' · ירדה' : ''}
+            </strong>
+            {s.status === 'changed'
+              ? FIELD_LABEL.filter(([f]) => s.fields[f]).map(([f, label]) => line(f, label, s.fields[f]!))
+              : FIELD_LABEL.slice(0, 3)
+                  .filter(([f]) => (s.after ?? s.before)![f])
+                  .map(([f, label]) => (
+                    <div key={f} className="small">
+                      <span className="muted">{label}: </span>
+                      {String((s.after ?? s.before)![f])}
+                    </div>
+                  ))}
+          </div>
+        ))}
     </div>
   );
 }
@@ -180,17 +149,14 @@ export function ChangeRecord({ versions, all, trail, selectedId, onSelect }: { v
   const events = (id: string): TrailEvent[] => (trail?.events ?? []).filter((e) => e.versionId === id && e.kind !== 'fixed' && e.kind !== 'client_edit');
   return (
     <section className="card stack change-record">
-      <div className="row between wrap gap-s">
-        <h2>רקורד השינויים בתסריט</h2>
-        <span className="small muted">נרשם לבד בכל גרסה</span>
-      </div>
+      <h2>רקורד השינויים בתסריט</h2>
       {versions.map((v) => {
         const sentNo = trail?.versions[v.id]?.sends.length ? trail.versions[v.id].clientNo : null;
         const vc = all[v.id];
         // גרסה שנשלחה ללקוח: מה השתנה מאז השליחה הקודמת אליו. גרסת ביניים: מול הגרסה שממנה נבנתה
         const main = sentNo && vc?.sent ? vc.sent : vc?.previous;
         return (
-          <details key={v.id} className={`chg-version ${v.id === selectedId ? 'on' : ''}`} open={v.id === selectedId || undefined}>
+          <details key={v.id} className="chg-version">
             <summary>
               <strong>v{v.label}</strong>
               {sentNo ? <Tag tone="info">גרסה {sentNo} אצל הלקוח</Tag> : null}
