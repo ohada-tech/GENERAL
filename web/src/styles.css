@@ -492,6 +492,45 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .scenes-table th, .diff-table th { text-align: start; font-size: 11px; letter-spacing: 0.04em; color: var(--faint); padding: 7px 8px; border-bottom: 1px solid var(--border); }
 .scenes-table td, .diff-table td { padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: top; font-size: 13px; }
 .narration { font-weight: 500; }
+/* מה השתנה בתסריט: סימון בתוך התיבות + רקורד לכל גרסה (אוהד 20.12) */
+.change-bar { border: 1px solid var(--border); border-radius: var(--r-md); padding: 10px 14px; margin: 8px 0 10px; display: flex; flex-direction: column; gap: 6px; background: var(--surface-2); }
+.change-bar.has-changes { border-color: color-mix(in srgb, var(--warn) 55%, transparent); background: var(--warn-bg); }
+.chg-box { border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); border-inline-start: 4px solid var(--warn); border-radius: 8px; background: var(--warn-bg); padding: 7px 9px; display: flex; flex-direction: column; align-items: stretch; gap: 5px; }
+.chg-tag { align-self: flex-start; display: inline-block; font-style: normal; font-size: 11px; font-weight: 700; line-height: 1.5; padding: 0 8px; border-radius: 999px; background: var(--warn); color: var(--bg); }
+.chg-now { white-space: pre-line; }
+.chg-now mark { background: var(--hl); color: inherit; border-radius: 3px; font-weight: 700; }
+.chg-was { font-size: 12px; font-weight: 400; color: var(--muted); border-top: 1px dashed var(--border-strong); padding-top: 4px; white-space: pre-line; }
+.chg-was del, .chg-removed del { color: var(--danger); text-decoration-thickness: 1px; }
+.chg-added td { background: var(--ok-bg); }
+.chg-added .chg-tag { background: var(--ok); }
+.chg-removed td { background: var(--danger-bg); }
+.chg-removed .chg-tag { background: var(--danger); }
+.chg-chip { color: var(--warn); font-weight: 600; }
+.chg-version { border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 12px; }
+.chg-version.on { border-color: var(--brand-violet); }
+.chg-version summary { cursor: pointer; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.chg-version[open] summary { margin-bottom: 8px; }
+.chg-details { display: flex; flex-direction: column; gap: 10px; margin: 8px 0; }
+.chg-scene { display: flex; flex-direction: column; gap: 6px; }
+.chg-line { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; font-size: 13px; align-items: start; }
+@media (max-width: 700px) { .chg-line { grid-template-columns: 1fr; } }
+/* טלפון: תיבות התסריט אחת מתחת לשנייה, עם שם לכל תיבה (חמש עמודות לא נכנסות) */
+@media (max-width: 700px) {
+  .scenes-table, .scenes-table tbody, .scenes-table tr, .scenes-table td { display: block; }
+  .scenes-table thead { display: none; }
+  .scenes-table tr { border-bottom: 1px solid var(--border-strong); padding: 8px 0; }
+  .scenes-table td { border: 0; padding: 5px 4px; }
+  .scenes-table td:empty { display: none; }
+  .scenes-table td:nth-child(n + 2)::before { display: block; font-size: 11px; font-weight: 600; color: var(--faint); }
+  .scenes-table td:nth-child(2)::before { content: 'טקסט על המסך'; }
+  .scenes-table td:nth-child(3)::before { content: 'מה רואים'; }
+  .scenes-table td:nth-child(4)::before { content: 'משך'; }
+  .scenes-table td:nth-child(5)::before { content: 'הערות'; }
+  .scenes-ltr td:nth-child(2)::before { content: 'On-screen text'; }
+  .scenes-ltr td:nth-child(3)::before { content: 'Visual'; }
+  .scenes-ltr td:nth-child(4)::before { content: 'Duration'; }
+  .scenes-ltr td:nth-child(5)::before { content: 'Notes'; }
+}
 .scene-edit { border: 1px solid var(--border); border-radius: var(--r-md); padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--surface-2); }
 .scene-edit select { width: auto; }
 .gates { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }

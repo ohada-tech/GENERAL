@@ -1,5 +1,6 @@
 import { VersionQa } from '../components/QaPanel';
 import {
+  changesSummary,
   nextScriptNumbers,
   scriptChangeSize,
   versionLabel,
@@ -23,6 +24,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ShareDialog, videoNameFor } from '../components/ShareDialog';
 import { ClientFeedbackChanges, ClientFeedbackImport, type FeedbackImport } from '../components/ClientFeedback';
 import { ClientTrailCard, TrailChips, type ClientTrailData } from '../components/ClientTrail';
+import { allVersionChanges, ChangeBar, ChangedBox, ChangeRecord, pickChanges, useChangeMode, type VersionChanges } from '../components/ScriptChanges';
 import { ConfirmButton, Empty, ErrorBox, Field, InlineError, Loading, ModeTag, StatusBadge, Tag } from '../components/ui';
 import { api, isCloud, useAction, useApi } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
@@ -104,6 +106,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
   const feedback = useApi<{ imports: FeedbackImport[] }>(isCloud() ? null : `/api/projects/${project.id}/feedback`, { pollMs: running ? 4000 : 0 });
 
   const versions = data?.versions ?? [];
+  const changes = useMemo(() => allVersionChanges(data?.versions ?? [], data?.clientTrail), [data]);
   const latest = versions[0] ?? null;
   const selected = versions.find((v) => v.id === selectedId) ?? latest;
 
@@ -198,6 +201,11 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
                   </span>
                 )}
                 <TrailChips t={data?.clientTrail?.versions[v.id]} />
+                {changes[v.id]?.sent?.changes.any && (
+                  <span className="small chg-chip" title={changesSummary(changes[v.id].sent!.changes)}>
+                    <Icon n="history" /> {changes[v.id].sent!.changes.total > 1 ? `${changes[v.id].sent!.changes.total} שינויים` : changes[v.id].sent!.changes.total ? 'שינוי אחד' : 'שינוי קטן'} מאז v{changes[v.id].sent!.base.label} שנשלחה ללקוח
+                  </span>
+                )}
               </button>
             </li>
           ))}
@@ -264,6 +272,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
           <>
             <VersionView
               version={selected}
+              changes={changes[selected.id]}
               isLatest={selected.id === latest?.id}
               language={project.brief.language}
               target={project.brief.durationSec}
@@ -276,6 +285,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
               }}
               onChanged={refresh}
             />
+            <ChangeRecord versions={versions} all={changes} trail={data?.clientTrail} selectedId={selected.id} onSelect={(id) => { setSelectedId(id); window.scrollTo({ top: 0 }); }} />
             {data?.clientTrail && (
               <ClientTrailCard
                 versionId={selected.id}
@@ -391,6 +401,7 @@ function mostlyHebrew(c: ScriptContent) {
 
 function VersionView({
   version,
+  changes,
   isLatest,
   language,
   target,
@@ -400,6 +411,7 @@ function VersionView({
   onChanged,
 }: {
   version: ScriptVersion;
+  changes: VersionChanges | undefined;
   isLatest: boolean;
   language: string;
   target: number | null;
@@ -450,6 +462,11 @@ function VersionView({
       /* אין אחסון */
     }
   };
+  // מה השתנה: מסומן בתוך התיבות עצמן (על המקור, לא על תרגום)
+  const [changeMode, setChangeMode] = useChangeMode();
+  const diff = translated ? null : (pickChanges(changes, changeMode)?.changes ?? null);
+  const chg = (i: number) => diff?.scenes.find((s) => s.index === i);
+  const removed = diff?.scenes.filter((s) => s.status === 'removed') ?? [];
   const textScenes = c.scenes.filter((s) => s.onScreenText.trim()).length;
   return (
     <section className="card">
@@ -526,7 +543,9 @@ function VersionView({
       {sharing && <ShareDialog version={version} lang={translated ? toLang : null} videoName={videoName} contact={contact} onClose={() => setSharing(false)} />}
       <InlineError error={del.error} onClose={del.clearError} />
       {translated && <div className="notice small">מוצג תרגום ל{toLang === 'he' ? 'עברית' : 'אנגלית'} · Word ו-PDF מורידים עכשיו את התרגום · "{srcLang === 'he' ? 'to Hebrew' : 'to English'}" מחזיר למקור</div>}
-      {c.logline && <p className="logline" dir={ltr ? 'ltr' : 'rtl'}>{c.logline}</p>}
+      <ChangeBar vc={changes} mode={changeMode} setMode={setChangeMode} translated={!!translated} />
+      {diff?.title && <div className="small"><b>כותרת</b> <ChangedBox change={diff.title}>{null}</ChangedBox></div>}
+      {(c.logline || diff?.logline) && <div className="logline" dir={ltr ? 'ltr' : 'rtl'}><ChangedBox change={diff?.logline}>{c.logline}</ChangedBox></div>}
       <TimingSummary content={version.content} language={language} target={target} />
       <div className="row between wrap gap-s">
         <div className="seg editor-mode" role="tablist" aria-label="תצוגה">
@@ -555,7 +574,9 @@ function VersionView({
                   <span className="muted">{s.estDurationSec}{ltr ? 's' : ' ש׳'}</span>
                 </div>
                 <div>
-                  {st.lines ? (
+                  {chg(i)?.fields.onScreenText ? (
+                    <ChangedBox change={chg(i)!.fields.onScreenText}>{null}</ChangedBox>
+                  ) : st.lines ? (
                     <div className="motion-text">
                       {s.onScreenText.split('\n').map((l) => l.trim()).filter(Boolean).map((l, k) => (
                         <div key={k}>{l}</div>
@@ -582,24 +603,40 @@ function VersionView({
         </thead>
         <tbody>
           {c.scenes.map((s, i) => (
-            <tr key={s.id}>
+            <tr key={s.id} className={chg(i)?.status === 'added' ? 'chg-added' : ''}>
               <td className="narration">
                 <div className="scene-tag">
                   <b>{i + 1}</b> <Tag>{STORY_ROLE_LABELS[s.storyRole] ?? s.storyRole}</Tag>
+                  {chg(i)?.status === 'added' && <span className="chg-tag">סצנה חדשה</span>}
                 </div>
-                {s.narration}
+                <ChangedBox change={chg(i)?.fields.narration}>{s.narration}</ChangedBox>
               </td>
-              <td>{s.onScreenText}</td>
-              <td>{s.visualAction}</td>
+              <td><ChangedBox change={chg(i)?.fields.onScreenText}>{s.onScreenText}</ChangedBox></td>
+              <td><ChangedBox change={chg(i)?.fields.visualAction}>{s.visualAction}</ChangedBox></td>
               <td className={timing.scenes[i]?.tooDense ? 'warn-text' : ''}>
                 {s.estDurationSec}
                 {ltr ? 's' : 'ש׳'}
+                {chg(i)?.fields.estDurationSec && <div className="chg-was">היה: {chg(i)!.fields.estDurationSec!.before}</div>}
                 <div className="small muted">
                   {ltr ? 'read' : 'הקראה'} ~{timing.scenes[i]?.narrationSec}
                   {ltr ? 's' : 'ש׳'}
                 </div>
               </td>
-              <td className="small">{s.notes}</td>
+              <td className="small"><ChangedBox change={chg(i)?.fields.notes}>{s.notes}</ChangedBox></td>
+            </tr>
+          ))}
+          {removed.map((r) => (
+            <tr key={`removed-${r.beforeIndex}`} className="chg-removed">
+              <td className="narration">
+                <div className="scene-tag">
+                  <span className="chg-tag">סצנה שירדה (הייתה {r.beforeIndex! + 1})</span>
+                </div>
+                <del>{r.before!.narration}</del>
+              </td>
+              <td><del>{r.before!.onScreenText}</del></td>
+              <td><del>{r.before!.visualAction}</del></td>
+              <td />
+              <td />
             </tr>
           ))}
         </tbody>

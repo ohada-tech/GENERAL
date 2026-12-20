@@ -394,6 +394,10 @@ export function updateScriptVersion(ctx: Ctx, versionId: string, input: { conten
   const content = scriptContentSchema.parse(input.content);
   content.scenes = content.scenes.map((s) => ({ ...s, id: s.id || uid() }));
   const reset = v.status === 'internal_approved';
+  // גרסה שכבר נשלחה ללקוח ונערכת במקום: הנוסח שנשלח נשמר, כדי ש"מה השתנה מאז השליחה" יישאר נכון
+  const wasSent = !!ctx.db
+    .prepare('SELECT 1 FROM share_links WHERE script_version_id = ? AND (revoked_at IS NULL OR view_count > 0) UNION ALL SELECT 1 FROM script_sends WHERE script_version_id = ? LIMIT 1')
+    .get(v.id, v.id);
   return tx(ctx.db, () => {
     ctx.db
       .prepare(`UPDATE script_versions SET content = ?, change_note = ?, status = ? WHERE id = ?`)
@@ -403,7 +407,7 @@ export function updateScriptVersion(ctx: Ctx, versionId: string, input: { conten
       type: 'script.version_updated',
       actor: owner(ctx),
       message: `תסריט v${v.label} עודכן (עריכה ידנית)${reset ? ' · חזר לטיוטה — צריך לאשר שוב' : ''}`,
-      payload: { scriptVersionId: v.id, version: v.version, label: v.label },
+      payload: { scriptVersionId: v.id, version: v.version, label: v.label, ...(wasSent ? { before: v.content } : {}) },
     });
     return getScript(ctx.db, v.id)!;
   });

@@ -3,6 +3,7 @@
  * הכול נגזר ממה שכבר נשמר במערכת — קישורי "שלח ללקוח" (share_links), הערות לקוח (client_feedback),
  * אישורי לקוח (approvals) ו"נוסח שהלקוח ערך" — ובנוסף "סומן כנשלח" ידנית (script_sends) לשליחה מחוץ למערכת.
  */
+import type { ScriptContent } from '@apos/shared';
 import { GateError, NotFoundError, type Ctx } from '../context.js';
 import { uid } from '../db/db.js';
 import { getScript, listApprovals, listScripts } from '../db/repo.js';
@@ -36,6 +37,8 @@ export interface VersionTrail {
   /** מספר הגרסה אצל הלקוח (1, 2…) — לפי סדר השליחה */
   clientNo: number | null;
   sends: TrailSend[];
+  /** הנוסח כפי שנשלח, אם הגרסה נערכה במקום אחרי השליחה (אחרת null — התוכן של הגרסה הוא מה שנשלח) */
+  asSent: ScriptContent | null;
   /** הערות לקוח שהתקבלו על הגרסה הזו */
   feedback: TrailFeedback[];
   /** הגרסה הזו היא תיקון לפי הערות לקוח / נוסח שהלקוח ערך */
@@ -65,7 +68,7 @@ export function clientTrail(ctx: Ctx, projectId: string) {
   const byId = new Map(versions.map((v) => [v.id, v]));
   const trail: Record<string, VersionTrail> = {};
   const get = (id: string) =>
-    (trail[id] ??= { clientNo: null, sends: [], feedback: [], fixOf: null, after: null, clientDecision: null });
+    (trail[id] ??= { clientNo: null, sends: [], asSent: null, feedback: [], fixOf: null, after: null, clientDecision: null });
 
   const links = ctx.db.prepare('SELECT * FROM share_links WHERE project_id = ? ORDER BY created_at').all(projectId) as any[];
   for (const l of links) {
@@ -98,6 +101,18 @@ export function clientTrail(ctx: Ctx, projectId: string) {
     trail[r.id].clientNo = i + 1;
     trail[r.id].sends.sort((a, b) => a.at.localeCompare(b.at));
   });
+
+  // העריכה הראשונה אחרי השליחה שומרת את הנוסח שיצא ללקוח
+  const edits = ctx.db.prepare("SELECT payload, created_at FROM events WHERE project_id = ? AND type = 'script.version_updated' ORDER BY created_at, rowid").all(projectId) as any[];
+  for (const e of edits) {
+    try {
+      const p = JSON.parse(e.payload) as { scriptVersionId?: string; before?: ScriptContent };
+      const s = p.scriptVersionId ? trail[p.scriptVersionId] : undefined;
+      if (s?.sends.length && p.before && !s.asSent && e.created_at >= s.sends[0].at) s.asSent = p.before;
+    } catch {
+      /* אירוע פגום — מתעלמים */
+    }
+  }
 
   const fb = ctx.db.prepare('SELECT * FROM client_feedback WHERE project_id = ? ORDER BY created_at').all(projectId) as any[];
   for (const f of fb) {

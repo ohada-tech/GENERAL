@@ -3,6 +3,7 @@
  * ואם היא תיקון לפי הערות לקוח — ועל איזו גרסה. ובנוסף יומן אחד לכל הפרויקט.
  * הנתונים מגיעים מהשרת (`clientTrail` ב-GET /api/projects/:id/scripts) — כולל קישורי "שלח ללקוח" והערות שיובאו.
  */
+import type { ScriptContent } from '@apos/shared';
 import { useState } from 'react';
 import { api, useAction } from '../lib/api';
 import { fmtDate, fmtDateTime } from '../lib/format';
@@ -32,6 +33,7 @@ export interface TrailFeedback {
 export interface VersionTrail {
   clientNo: number | null;
   sends: TrailSend[];
+  asSent?: ScriptContent | null;
   feedback: TrailFeedback[];
   fixOf: { versionId: string; label: string; kind: 'feedback' | 'client_edit' } | null;
   after: { versionId: string; label: string; clientNo: number | null; viaFeedback: boolean } | null;
