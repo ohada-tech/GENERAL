@@ -493,19 +493,22 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .scenes-table td, .diff-table td { padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: top; font-size: 13px; }
 .narration { font-weight: 500; }
 /* מה השתנה בתסריט: סימון עדין על הטקסט, בלי לשנות את המבנה (אוהד 20.12) */
-.chg-mark { background: color-mix(in srgb, var(--brand-violet) 24%, transparent); color: inherit; border-radius: 3px; padding: 1px 2px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.chg-note { font: inherit; font-size: 11px; font-weight: 500; line-height: 1; color: var(--link); background: none; border: 0; padding: 0; white-space: nowrap; }
+.chg-mark { background: none; color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--brand-violet) 45%, transparent); text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.chg-note { font: inherit; font-size: 11px; font-weight: 400; line-height: 1; color: var(--faint); background: none; border: 0; padding: 0; white-space: nowrap; }
 button.chg-note { cursor: pointer; }
 button.chg-note:hover { text-decoration: underline; }
+.chg-dot { display: inline-block; width: 5px; height: 5px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--brand-violet) 70%, transparent); vertical-align: middle; margin-inline-start: 2px; }
+button.chg-dot { cursor: pointer; box-shadow: 0 0 0 5px transparent; }
+button.chg-dot:hover { background: var(--brand-violet); }
 .chg-was { display: block; margin-top: 4px; font-size: 12px; font-weight: 400; color: var(--faint); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--faint) 55%, transparent); }
 .chg-line-top select { width: auto; font-size: 12px; padding: 4px 8px; min-height: 0; }
 .motion-marked { white-space: pre-line; }
 /* מה שהלקוח כתב, במילים שלו */
-.client-words { border-inline-start: 2px solid var(--brand-violet); padding: 2px 12px; margin: 10px 0; }
-.client-words-text { font-size: 13px; line-height: 1.65; white-space: pre-line; }
-.client-words-text.is-clamped { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.client-words { padding: 0; margin: 10px 0 12px; color: var(--muted); }
+.client-words-text { font-size: 12.5px; line-height: 1.65; white-space: pre-line; }
+.client-words-text.is-clamped { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .scene-tag:has(.client-words-scene) { flex-wrap: wrap; }
-.client-words-scene { display: block; flex: 1 0 100%; margin: 4px 0; padding-inline-start: 8px; border-inline-start: 2px solid var(--brand-violet); font-size: 12px; font-weight: 400; color: var(--muted); }
+.client-words-scene { display: block; flex: 1 0 100%; margin: 4px 0; font-size: 12px; font-weight: 400; color: var(--muted); }
 .chg-version { border-top: 1px solid var(--border); padding-top: 8px; }
 .chg-version summary { cursor: pointer; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .chg-details { margin: 8px 0; }

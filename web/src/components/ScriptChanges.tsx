@@ -76,7 +76,7 @@ export function pickChanges(vc: VersionChanges | undefined, mode: ChangeMode) {
   return mode === 'sent' ? (vc.sent ?? vc.previous) : (vc.previous ?? vc.sent);
 }
 
-/** הטקסט בתסריט נשאר כמו שהוא; המילים שהשתנו בגוון עדין, ולידן "עודכן" קטן שפותח את הנוסח הקודם */
+/** הטקסט בתסריט נשאר כמו שהוא; המילים שהשתנו בקו תחתון דק, ולידן נקודה קטנה שפותחת את הנוסח הקודם */
 export function Marked({ change, showBefore, children }: { change: FieldChange | undefined | null; showBefore?: boolean; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   if (!change) return <>{children}</>;
@@ -86,11 +86,9 @@ export function Marked({ change, showBefore, children }: { change: FieldChange |
     <>
       <MarkedText change={change} />{' '}
       {change.before ? (
-        <button className="chg-note" onClick={() => setOpen(!open)} title={`הנוסח הקודם: ${change.before}`} aria-expanded={shown}>
-          {label}
-        </button>
+        <button className="chg-dot" onClick={() => setOpen(!open)} title={`${label} · הנוסח הקודם: ${change.before}`} aria-label={`${label}, הצג את הנוסח הקודם`} aria-expanded={shown} />
       ) : (
-        <span className="chg-note">{label}</span>
+        <span className="chg-dot" title={label} aria-label={label} />
       )}
       {shown && <span className="chg-was">{change.before}</span>}
     </>
