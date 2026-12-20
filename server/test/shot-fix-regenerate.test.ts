@@ -207,6 +207,22 @@ describe('✨ תקן וייצר מחדש', () => {
     ctx.advance(60);
     upload(shots[0].id);
     expect(prod.stalePreviewShots(ctx, p.id).size).toBe(0);
+
+    // תמונה שנוצרה קודם, ואז השוט עודכן לפיה ורק אחר כך היא הוצמדה (כך עובדת עבודה מסשן) — לא "ישנה"
+    ctx.advance(60);
+    const aid = `a-late-${ctx.clock.t}`;
+    ctx.db
+      .prepare("INSERT INTO assets (id, project_id, filename, stored_path, mime, size, kind, created_at) VALUES (?, ?, 'x.jpg', '/x', 'image/jpeg', 1, 'shot_image', ?)")
+      .run(aid, p.id, ctx.now().toISOString());
+    ctx.advance(5);
+    cmd.updateShot(ctx, shots[1].id, { action: 'פעולה חדשה', imagePrompt: 'prompt חדש' });
+    ctx.advance(5);
+    cmd.updateShot(ctx, shots[1].id, { previewAssetId: aid });
+    expect(prod.stalePreviewShots(ctx, p.id).size).toBe(0);
+    // ושינוי אמיתי אחרי ההצמדה עדיין מסמן אותה
+    ctx.advance(5);
+    cmd.updateShot(ctx, shots[1].id, { imagePrompt: 'prompt אחר' });
+    expect([...prod.stalePreviewShots(ctx, p.id)]).toEqual([shots[1].id]);
   });
 
   it('תיקון מהיר ומדויק: באנלימיטד — בלי סקילים, הכל במקביל, עריכה של התמונה הנוכחית; בקרדיטים — הטייק הקודם הוא הרפרנס הראשון', async () => {
