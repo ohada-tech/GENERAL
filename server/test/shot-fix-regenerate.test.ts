@@ -223,6 +223,10 @@ describe('✨ תקן וייצר מחדש', () => {
     ctx.advance(5);
     cmd.updateShot(ctx, shots[1].id, { imagePrompt: 'prompt אחר' });
     expect([...prod.stalePreviewShots(ctx, p.id)]).toEqual([shots[1].id]);
+    // אוהד אישר את השוט אחרי השינוי (Roll Taxi 20.12, שוטים 3/7/13) — ראה וקיבל, אז זה לא "תמונה ישנה"
+    ctx.advance(5);
+    cmd.setShotApproval(ctx, shots[1].id, 'approved');
+    expect(prod.stalePreviewShots(ctx, p.id).size).toBe(0);
   });
 
   it('תיקון מהיר ומדויק: באנלימיטד — בלי סקילים, הכל במקביל, עריכה של התמונה הנוכחית; בקרדיטים — הטייק הקודם הוא הרפרנס הראשון', async () => {

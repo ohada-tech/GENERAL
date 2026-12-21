@@ -193,7 +193,11 @@ export function stalePreviewShots(ctx: Ctx, projectId: string): Set<string> {
   if (!sb || sb.status !== 'draft') return out;
   const { latest } = latestMedia(ctx, projectId);
   const changedAfter = ctx.db.prepare(
-    "SELECT type, payload FROM events WHERE project_id = ? AND type IN ('shot.revised','shot.updated') AND json_extract(payload, '$.shotId') = ? AND created_at > ?",
+    "SELECT type, payload, created_at FROM events WHERE project_id = ? AND type IN ('shot.revised','shot.updated') AND json_extract(payload, '$.shotId') = ? AND created_at > ?",
+  );
+  // אוהד אישר את השוט אחרי השינוי — הוא ראה את התמונה עם התיאור החדש וקיבל אותה, אז היא לא "ישנה"
+  const lastApproved = ctx.db.prepare(
+    "SELECT MAX(created_at) AS at FROM events WHERE project_id = ? AND type = 'shot.approved' AND json_extract(payload, '$.shotId') = ?",
   );
   const lastAttach = ctx.db.prepare(
     "SELECT MAX(e.created_at) AS at FROM events e, json_each(e.payload, '$.changed') c WHERE e.project_id = ? AND e.type = 'shot.updated' AND json_extract(e.payload, '$.shotId') = ? AND c.value = 'previewAssetId'",
@@ -207,14 +211,18 @@ export function stalePreviewShots(ctx: Ctx, projectId: string): Set<string> {
     // מתי התמונה הוצמדה לשוט: תמונה שהועלתה קודם וחוברה אחרי עדכון השוט נוצרה בשבילו, והיא לא "ישנה"
     const attached = (lastAttach.get(projectId, s.id) as { at: string | null } | undefined)?.at ?? null;
     const since = attached && attached > asset.created_at ? attached : asset.created_at;
-    const rows = changedAfter.all(projectId, s.id, since) as Array<{ type: string; payload: string }>;
-    const stale = rows.some((r) => {
+    const rows = changedAfter.all(projectId, s.id, since) as Array<{ type: string; payload: string; created_at: string }>;
+    const visual = rows.filter((r) => {
       if (r.type === 'shot.revised') return true;
       // אירועים ישנים בלי "changed" לא אומרים מה השתנה באמת — לא מסמנים לפיהם
       const changed = (JSON.parse(r.payload).changed ?? []) as string[];
       return changed.some((f) => !NON_VISUAL_FIELDS.has(f));
     });
-    if (stale) out.add(s.id);
+    if (!visual.length) continue;
+    const lastChange = visual.reduce((a, r) => (r.created_at > a ? r.created_at : a), '');
+    const approvedAt = (lastApproved.get(projectId, s.id) as { at: string | null } | undefined)?.at ?? null;
+    if (approvedAt && approvedAt > lastChange) continue;
+    out.add(s.id);
   }
   return out;
 }
