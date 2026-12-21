@@ -329,6 +329,11 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
         </div>
         <div className="row gap-s">
           {shots.length > 0 && <StoryboardDocxButton url={`/api/projects/${project.id}/storyboard/docx?version=${sb.version}`} />}
+          {shots.length > 0 && (
+            <a className="btn" href={`/api/projects/${project.id}/storyboard/view?version=${sb.version}`} target="_blank" rel="noopener" title="מצגת ללקוח: כל שוט בעמוד משלו בגודל מלא, עם הקריינות — ומשם 'שמור כ-PDF'">
+              <Icon n="eye" /> מצגת / PDF
+            </a>
+          )}
           {sb.status === 'draft' && (
             <>
               <button className="btn" onClick={() => post(`/api/projects/${project.id}/shots`, {})} disabled={act.busy}>

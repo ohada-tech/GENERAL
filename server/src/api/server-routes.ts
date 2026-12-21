@@ -5,6 +5,7 @@ import { NotFoundError, type Ctx } from '../context.js';
 import { currentStoryboard, getAssetRow, getProject, getScript, listRefsForStoryboard, listShots, listStoryboards } from '../db/repo.js';
 import { latestMedia } from '../workflow/production.js';
 import { storyboardDocx, type StoryboardDocShot } from '../services/storyboard-docx.js';
+import { storyboardHtml } from '../services/storyboard-html.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { docImage } from '../services/doc-images.js';
@@ -123,6 +124,41 @@ export function registerServerOnlyRoutes(app: FastifyInstance, ctx: Ctx) {
       .header('content-type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
       .header('content-disposition', `attachment; filename="storyboard-v${sb.version}.docx"; filename*=UTF-8''${encodeURIComponent(name)}`);
     return reply.send(buf);
+  });
+
+  // הסטורי בורד כמצגת ללקוח: עמוד לכל שוט, התמונה בגודל מלא עם הקריינות והטקסט — נפתח בדפדפן ומשם "שמור כ-PDF".
+  // ה-Word נשאר כמו שהוא (לעבודה עם הערות); זה הדף "לשואו".
+  app.get('/api/projects/:id/storyboard/view', async (req, reply) => {
+    const id = (req.params as { id: string }).id;
+    const p = getProject(ctx.db, id);
+    if (!p) throw new NotFoundError('פרויקט');
+    const q = req.query as { version?: string };
+    const sb = q.version ? (listStoryboards(ctx.db, id).find((v) => String(v.version) === q.version) ?? null) : currentStoryboard(ctx.db, id);
+    if (!sb) throw new NotFoundError('סטורי בורד');
+    const shots = listShots(ctx.db, sb.id);
+    // אותה תמונה שמוצגת בסטורי בורד: פריים שנוצר, אחרת תמונה שהועלתה, אחרת רפרנס מאושר
+    const frames = new Map<string, string>();
+    for (const m of latestMedia(ctx, id).latest.values()) if (m.kind === 'frame' && m.shotId && m.assetId) frames.set(m.shotId, m.assetId);
+    const refs = listRefsForStoryboard(ctx.db, sb.id);
+    const fileUrl = (aid: string | null | undefined) => (aid && getAssetRow(ctx.db, aid) ? `/api/assets/${aid}/file` : null);
+    const script = getScript(ctx.db, sb.scriptVersionId);
+    const html = storyboardHtml({
+      shots: shots.map((s) => {
+        const refUrl = refs.find((r) => r.shotId === s.id && r.status === 'approved' && r.imageUrl)?.imageUrl ?? null;
+        return { shot: s, imageUrl: fileUrl(frames.get(s.id)) ?? fileUrl(s.previewAssetId) ?? refUrl };
+      }),
+      script: script?.content ?? null,
+      projectName: p.name,
+      clientName: p.clientName,
+      version: sb.version,
+      createdAt: sb.createdAt,
+      aspectRatio: p.brief.aspectRatio || '16:9',
+      english: script ? isEnglishScript(script.content) : p.brief.language === 'en',
+      brand: p.settings.brand,
+      genesisLogo: p.settings.brand === 'genesis' ? branding.genesisLogo(ctx) : null,
+      ownerName: 'Ohad Alfi',
+    });
+    return reply.header('content-type', 'text/html; charset=utf-8').header('cache-control', 'no-store').send(html);
   });
 
   // תרגום תסריט לתצוגה בלבד (ה-Word ללקוח נשאר בשפת המקור)
