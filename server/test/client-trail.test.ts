@@ -58,6 +58,19 @@ describe('Client trail (what was sent, what came back, what was fixed)', { timeo
     t = (await app.inject({ url: `/api/projects/${p.id}/scripts` })).json().clientTrail;
     expect(t.versions[v3id].sends).toHaveLength(0);
     expect(t.versions[v3id].after).toMatchObject({ versionId: v1.id });
+
+    // שליחה כ-Google Docs: הקישור נשמר על הגרסה, מסומן רק בלחיצה, ונספר במספור של הלקוח
+    const doc = (url: string) => app.inject({ method: 'POST', url: `/api/scripts/${v2id}/doc-link`, payload: { url } });
+    expect((await doc('https://example.com/document/d/abcdef')).statusCode).toBe(400);
+    expect((await doc('javascript:alert(1)//docs.google.com/document/')).statusCode).toBe(400);
+    const gdoc = 'https://docs.google.com/document/d/abc_DEF-123/edit?usp=sharing';
+    expect((await doc(gdoc)).json()).toEqual({ url: gdoc, clientNo: 2 });
+    t = (await app.inject({ url: `/api/projects/${p.id}/scripts` })).json().clientTrail;
+    expect(t.versions[v2id].sends).toHaveLength(0);
+    expect((await app.inject({ method: 'POST', url: `/api/scripts/${v2id}/sent`, payload: { via: 'gdoc' } })).statusCode).toBe(201);
+    t = (await app.inject({ url: `/api/projects/${p.id}/scripts` })).json().clientTrail;
+    expect(t.versions[v2id]).toMatchObject({ clientNo: 2, sends: [{ via: 'gdoc', url: gdoc }] });
+    expect((await app.inject({ url: `/api/scripts/${v3id}/doc-link` })).json()).toEqual({ url: '', clientNo: 3 });
     await app.close();
   });
 });

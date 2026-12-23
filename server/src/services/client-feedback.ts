@@ -226,12 +226,11 @@ export const editText = (who: string, field: keyof typeof FIELD_LABEL, now: stri
 const TEMPLATE_LINE = /^(הערות:?\s*_*|Notes:?\s*_*|_+|שם:\s*_+.*|Name:\s*_+.*|.*☐\s*(מאושר|Approved).*)$/;
 
 /** סצנות שההערה מכוונת אליהן: ציטוט/שם סצנה (כמו בתיקון ממוקד), או מספר בתחילת ההערה ("7 — לחדד", "7.5 לחדד" = משך של סצנה) */
-export function scenesFor(base: ScriptContent, quote: string, text: string): number[] {
+export function scenesFor(base: ScriptContent, quote: string, text: string, options = hookOptions(base)): number[] {
   // כשיש כמה הוקים לבחירה, המספר שהלקוח רואה שונה מהאינדקס: "קטע 4" במסמך ← הסצנה האמיתית
-  const options = hookOptions(base);
-  if (options.length) text = text.replace(/((?:סצנה|קטע|סקשן|scene|section)\s*)(\d+)/gi, (all, w, d) => {
+  text = text.replace(/((?:סצנה|קטע|סקשן|scene|section)\s*)(\d+)/gi, (all, w, d) => {
     const i = sectionIndex(options, Number(d));
-    return i === null ? w : `${w}${i + 1}`;
+    return i === null ? w : `סצנה ${i + 1}`;
   });
   const found = new Set(targetScenes(base, `${quote}\n${text}`));
   const lead = text.match(/^\s*(\d+(?:\.\d+)?)(?=[\s\-–—:.)]|$)/)?.[1];
@@ -247,13 +246,13 @@ export function scenesFor(base: ScriptContent, quote: string, text: string): num
   return [...found].sort((a, b) => a - b);
 }
 
-const item = (kind: FeedbackKind, author: string, quote: string, text: string, base: ScriptContent): FeedbackItem => ({
+const item = (kind: FeedbackKind, author: string, quote: string, text: string, base: ScriptContent, options = hookOptions(base)): FeedbackItem => ({
   id: uid(),
   kind,
   author,
   quote,
   text,
-  scenes: scenesFor(base, quote, text),
+  scenes: scenesFor(base, quote, text, options),
   include: true,
 });
 
@@ -273,9 +272,12 @@ export const isHebrewAside = (t: string) => letters(t, HEB) > letters(t, LAT);
 /** הערות מתוך מסמך Word שנקרא */
 export function itemsFromDocx(p: Parsed, base: ScriptContent): FeedbackItem[] {
   const out: FeedbackItem[] = [];
-  for (const c of p.comments) if (c.text) out.push(item('comment', c.author, c.quote, c.text, base));
+  // בלי כרטיסי הוקים המסמך יצא בפורמט הקודם: ההוקים הם שורות רגילות והמספור רציף
+  const hookTable = p.tables.find((t) => /^(אפשרות|Option)\s+\d+/.test(t[0]?.[0] ?? ''));
+  const options = hookTable ? hookOptions(base) : [];
+  for (const c of p.comments) if (c.text) out.push(item('comment', c.author, c.quote, c.text, base, options));
   for (const s of p.suggestions) {
-    out.push(item('suggestion', s.author, s.context, s.kind === 'ins' ? `להוסיף: "${s.text}"` : `למחוק: "${s.text}"`, base));
+    out.push(item('suggestion', s.author, s.context, s.kind === 'ins' ? `להוסיף: "${s.text}"` : `למחוק: "${s.text}"`, base, options));
   }
 
   // עריכה ישירה בטבלת התסריט שהמערכת ייצאה: # | קריינות | טקסט על המסך | מה רואים | שניות
@@ -285,8 +287,6 @@ export function itemsFromDocx(p: Parsed, base: ScriptContent): FeedbackItem[] {
   const note = (text: string, scene: number) => out.push({ id: uid(), kind: 'comment', author: '', quote: '', text, scenes: [scene], include: true });
 
   // כרטיסי ההוקים לבחירה: שם | קריינות | מה רואים | הערות | בחירה, עמודה לכל אפשרות
-  const hookTable = p.tables.find((t) => /^(אפשרות|Option)\s+\d+/.test(t[0]?.[0] ?? ''));
-  const options = hookTable ? hookOptions(base) : [];
   const unlabel = (s: string | undefined) => (s ?? '').replace(/^\s*(קריינות|Narration|הערות|Notes):?\s*/, '').trim();
   for (const [k, o] of options.entries()) {
     const now = unlabel(hookTable![1]?.[k]);
@@ -346,7 +346,7 @@ export function itemsFromDocx(p: Parsed, base: ScriptContent): FeedbackItem[] {
   const free = notesAt >= 0 ? p.paragraphs.slice(notesAt + 1) : scriptTable || out.length ? [] : p.paragraphs;
   for (const raw of free) {
     const t = raw.replace(/^(הערות|Notes):\s*/, '').trim();
-    if (t && !TEMPLATE_LINE.test(t)) out.push(item('note', '', '', t, base));
+    if (t && !TEMPLATE_LINE.test(t)) out.push(item('note', '', '', t, base, options));
   }
   return out;
 }

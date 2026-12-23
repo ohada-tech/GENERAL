@@ -16,6 +16,7 @@ export interface TrailSend {
   via: string;
   note: string;
   at: string;
+  url?: string;
   lang?: string | null;
   views?: number;
   lastViewedAt?: string | null;
@@ -54,7 +55,7 @@ export interface ClientTrailData {
   events: TrailEvent[];
 }
 
-const VIA: Record<string, string> = { link: 'קישור', whatsapp: 'וואטסאפ', word: 'Word', email: 'מייל', other: 'אחר' };
+const VIA: Record<string, string> = { link: 'קישור', whatsapp: 'וואטסאפ', word: 'Word', email: 'מייל', gdoc: 'Google Docs', other: 'אחר' };
 
 /** שורת התגים בכרטיס הגרסה ברשימה */
 export function TrailChips({ t }: { t: VersionTrail | undefined }) {
@@ -186,7 +187,7 @@ export function ClientTrailCard({
           {t.sends.map((s) => (
             <li key={s.id} className="row between gap-s">
               <span className="small">
-                נשלחה {fmtDateTime(s.at)} · {VIA[s.via] ?? s.via}
+                נשלחה {fmtDateTime(s.at)} · {s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer">{VIA[s.via] ?? s.via}</a> : (VIA[s.via] ?? s.via)}
                 {t.clientNo ? ` · גרסה ${t.clientNo} אצל הלקוח` : ''}
                 {s.lang ? ` · ${s.lang === 'en' ? 'אנגלית' : 'עברית'}` : ''}
                 {s.via === 'link' ? (s.views ? ` · נפתח ${s.views}× (אחרון ${fmtDateTime(s.lastViewedAt)})` : ' · עוד לא נפתח') : ''}
@@ -224,6 +225,7 @@ export function ClientTrailCard({
               <select value={via} onChange={(e) => setVia(e.target.value)}>
                 <option value="whatsapp">וואטסאפ</option>
                 <option value="word">Word</option>
+                <option value="gdoc">Google Docs</option>
                 <option value="email">מייל</option>
                 <option value="other">אחר</option>
               </select>

@@ -34,16 +34,18 @@ const map = (r: any): ShareLink => ({
 /**
  * מספר הגרסה כפי שהלקוח רואה אותה: 1 לגרסה הראשונה שנשלחה אליו, 2 לשנייה וכו'.
  * המספור הפנימי (v5) נשאר למערכת. נספרות גרסאות שיש להן קישור פעיל או שהלקוח כבר פתח;
- * קישור שבוטל בלי שנפתח לא נחשב כשליחה. גרסה שעוד לא נשלחה מקבלת את המספר הבא.
+ * קישור שבוטל בלי שנפתח לא נחשב כשליחה. גם גרסה שסומנה כנשלחה ב-Google Docs נספרת. גרסה שעוד לא נשלחה מקבלת את המספר הבא.
  */
 export function clientVersionNo(ctx: Ctx, projectId: string, versionId: string): number {
   const rows = ctx.db
     .prepare(
-      `SELECT script_version_id AS vid, MIN(created_at) AS first FROM share_links
-       WHERE project_id = ? AND (revoked_at IS NULL OR view_count > 0 OR script_version_id = ?)
-       GROUP BY script_version_id ORDER BY first, vid`,
+      `SELECT vid, MIN(at) AS first FROM (
+         SELECT script_version_id AS vid, created_at AS at FROM share_links
+         WHERE project_id = ? AND (revoked_at IS NULL OR view_count > 0 OR script_version_id = ?)
+         UNION ALL SELECT script_version_id, sent_at FROM script_sends WHERE project_id = ? AND via = 'gdoc'
+       ) GROUP BY vid ORDER BY first, vid`,
     )
-    .all(projectId, versionId) as { vid: string }[];
+    .all(projectId, versionId, projectId) as { vid: string }[];
   const i = rows.findIndex((r) => r.vid === versionId);
   return i >= 0 ? i + 1 : rows.length + 1;
 }

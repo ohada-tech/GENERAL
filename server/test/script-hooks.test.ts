@@ -46,6 +46,9 @@ describe('כמה הוקים לבחירה באותו תסריט', () => {
     expect([1, 2, 3].map((n) => sectionIndex(o, n))).toEqual([null, 2, 3]);
     expect(sectionIndex([], 1)).toBe(0);
     expect(scenesFor(base, '', '3 לקצר')).toEqual([3]);
+    // גם כותרת בנוסח "הוק N - שם", עם שורה אחת או שורה ריקה אחריה
+    const dash = hookOptions({ scenes: [sc('a', 'hook', 'הוק 1 - בוקר\nקמים מוקדם.', 5), sc('b', 'hook', 'הוק 2 - ערב\n \nחוזרים מאוחר.', 0)] as any });
+    expect(dash.map((x) => [x.n, x.name, x.narration, x.prefix])).toEqual([[1, 'בוקר', 'קמים מוקדם.', 'הוק 1 - בוקר\n'], [2, 'ערב', 'חוזרים מאוחר.', 'הוק 2 - ערב\n \n']]);
   });
 
   it('בדף: ההוקים בכרטיסים ולא בטבלת הקריינות', () => {
@@ -77,6 +80,11 @@ describe('כמה הוקים לבחירה באותו תסריט', () => {
       ['comment', 2, 'לדבר לאט'],
       ['comment', 3, 'להוסיף טלפון'],
     ]);
+  });
+
+  it('מסמך בפורמט הקודם (בלי כרטיסים): המספור רציף, גם בהערות צד', () => {
+    const doc = { paragraphs: [], suggestions: [], comments: [{ author: 'דנה', quote: '', text: 'קטע 3: לקצר' }], tables: [[['#', 'קריינות', 'טקסט על המסך', 'מה רואים', 'שניות'], ...base.scenes.map((s, i) => [String(i + 1), i === 3 ? 'מתקשרים עכשיו.' : s.narration, '—', s.visualAction, ''])]] };
+    expect(itemsFromDocx(doc as any, base).map((x) => [x.kind, x.scenes])).toEqual([['comment', [2]], ['edit', [3]]]);
   });
 
   it('ב-Word בלי חלופות: תיבת הערות לכל קטע, והקובץ חוזר לאותן סצנות', async () => {

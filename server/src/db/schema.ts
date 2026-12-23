@@ -738,4 +738,7 @@ export const MIGRATIONS: string[] = [
   /* לב אדום על תסריט (אוהד 23.12: "לסמן תסריט כמועדף") — סימון אישי, לא משנה סטטוס או אישור */ `
   ALTER TABLE script_versions ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;
   `,
+  /* קישור לתסריט ב-Google Docs (אוהד 23.12: "לשלוח קישור ישיר לתסריט בדוקס ולסמן שנשלח") */ `
+  ALTER TABLE script_versions ADD COLUMN doc_url TEXT NOT NULL DEFAULT '';
+  `,
 ];

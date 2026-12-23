@@ -159,6 +159,9 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     reply.code(201);
     return trail.recordClientWords(ctx, (req.params as any).vid, (req.body ?? {}) as Parameters<typeof trail.recordClientWords>[2]);
   });
+  // הקישור לתסריט ב-Google Docs ("שלח כ-Docs")
+  app.get('/api/scripts/:vid/doc-link', async (req) => trail.getDocLink(ctx, (req.params as any).vid));
+  app.post('/api/scripts/:vid/doc-link', async (req) => trail.setDocLink(ctx, (req.params as any).vid, String(((req.body ?? {}) as Body).url ?? '')));
   app.delete('/api/scripts/:vid/sent/:sid', async (req) => trail.unmarkSent(ctx, (req.params as any).vid, (req.params as any).sid));
   app.post('/api/projects/:id/scripts/generate', async (req) =>
     cmd.requestScriptGeneration(ctx, (req.params as any).id, { fast: ((req.body ?? {}) as { fast?: boolean }).fast === true }),

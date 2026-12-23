@@ -8,6 +8,7 @@ import { GateError, NotFoundError, type Ctx } from '../context.js';
 import { uid } from '../db/db.js';
 import { getScript, listApprovals, listScripts } from '../db/repo.js';
 import { emit } from '../workflow/events.js';
+import { clientVersionNo } from './share.js';
 
 export interface TrailSend {
   id: string;
@@ -15,6 +16,8 @@ export interface TrailSend {
   via: string;
   note: string;
   at: string;
+  /** המסמך שנשלח (Google Docs) */
+  url?: string;
   /** רק בקישור */
   lang?: string | null;
   views?: number;
@@ -70,7 +73,7 @@ export interface TrailEvent {
   text: string;
 }
 
-const VIA_LABEL: Record<string, string> = { link: 'קישור', whatsapp: 'וואטסאפ', word: 'Word', email: 'מייל', other: '' };
+const VIA_LABEL: Record<string, string> = { link: 'קישור', whatsapp: 'וואטסאפ', word: 'Word', email: 'מייל', gdoc: 'Google Docs', other: '' };
 const SOURCE_LABEL: Record<string, string> = { gdoc: 'Google Doc', docx: 'Word', text: 'טקסט', call: 'שיחה', link: 'עריכה בקישור' };
 
 const ISRAEL = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jerusalem', dateStyle: 'short', timeStyle: 'medium' });
@@ -118,10 +121,10 @@ export function clientTrail(ctx: Ctx, projectId: string) {
       revoked: !!l.revoked_at,
     });
   }
-  const manual = ctx.db.prepare('SELECT * FROM script_sends WHERE project_id = ? ORDER BY sent_at').all(projectId) as any[];
+  const manual = ctx.db.prepare('SELECT s.*, v.doc_url FROM script_sends s LEFT JOIN script_versions v ON v.id = s.script_version_id WHERE s.project_id = ? ORDER BY s.sent_at').all(projectId) as any[];
   for (const m of manual) {
     if (!byId.has(m.script_version_id)) continue;
-    get(m.script_version_id).sends.push({ id: m.id, via: m.via || 'other', note: m.note ?? '', at: m.sent_at });
+    get(m.script_version_id).sends.push({ id: m.id, via: m.via || 'other', note: m.note ?? '', at: m.sent_at, ...(m.via === 'gdoc' && m.doc_url ? { url: m.doc_url } : {}) });
   }
 
   // מספר אצל הלקוח: לפי השליחה הראשונה של כל גרסה
@@ -294,7 +297,23 @@ export function recordClientWords(ctx: Ctx, versionId: string, input: { text?: s
   return { id };
 }
 
-const VIAS = new Set(['whatsapp', 'word', 'email', 'other']);
+const VIAS = new Set(['whatsapp', 'word', 'email', 'gdoc', 'other']);
+
+/** הקישור לתסריט ב-Google Docs, ומספר הגרסה שהלקוח יראה בהודעה */
+export function getDocLink(ctx: Ctx, versionId: string) {
+  const v = getScript(ctx.db, versionId);
+  if (!v) throw new NotFoundError('גרסת תסריט');
+  const r = ctx.db.prepare('SELECT doc_url FROM script_versions WHERE id = ?').get(v.id) as { doc_url: string };
+  return { url: r.doc_url, clientNo: clientVersionNo(ctx, v.projectId, v.id) };
+}
+
+export function setDocLink(ctx: Ctx, versionId: string, input: string) {
+  const url = input.trim();
+  if (url && !/^https:\/\/(docs\.google\.com\/document\/|drive\.google\.com\/)[^\s<>"']{5,500}$/.test(url)) throw new GateError('זה לא קישור למסמך ב-Google Docs', 400);
+  const r = ctx.db.prepare('UPDATE script_versions SET doc_url = ? WHERE id = ?').run(url, versionId);
+  if (!r.changes) throw new NotFoundError('גרסת תסריט');
+  return getDocLink(ctx, versionId);
+}
 
 /** "סמן כנשלח ללקוח" — לשליחה מחוץ למערכת (וואטסאפ, Word, מייל). נרשם גם בהיסטוריה של הפרויקט. */
 export function markSent(ctx: Ctx, versionId: string, input: { via?: string; note?: string; at?: string }) {

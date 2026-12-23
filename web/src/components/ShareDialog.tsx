@@ -47,7 +47,7 @@ function greeting(contactName: string, after = false) {
  * הגרסה בהודעה היא המספר שהלקוח רואה (1, 2…), לא המספור הפנימי (v5).
  * מגרסה 2 ואילך זו הודעה אחרי הערות של הלקוח — הנוסח של אוהד (14.12, Roll Taxi).
  */
-function message(contactName: string, videoName: string, clientNo: number, url: string) {
+export function message(contactName: string, videoName: string, clientNo: number, url: string) {
   const video = videoName || 'סרטון';
   if (clientNo >= 2)
     return [
@@ -64,7 +64,7 @@ function message(contactName: string, videoName: string, clientNo: number, url: 
 /** שם שנשמר בחלון בסשן הזה, עד שהפרויקט נטען מחדש מהשרת */
 const savedContacts = new Map<string, string>();
 
-async function copy(text: string) {
+export async function copy(text: string) {
   try {
     await navigator.clipboard.writeText(text);
     return true;

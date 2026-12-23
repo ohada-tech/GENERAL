@@ -22,6 +22,7 @@ import {
 } from '@apos/shared';
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { DocsSendDialog } from '../components/DocsSendDialog';
 import { ShareDialog, videoNameFor } from '../components/ShareDialog';
 import { ClientFeedbackChanges, ClientFeedbackImport, type FeedbackImport } from '../components/ClientFeedback';
 import { ClientTrailCard, TrailChips, type ClientTrailData } from '../components/ClientTrail';
@@ -278,6 +279,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
               target={project.brief.durationSec}
               videoName={videoNameFor(project)}
               contact={{ projectId: project.id, name: project.settings.contactName ?? '' }}
+              docsSent={!!data?.clientTrail?.versions[selected.id]?.sends.some((s) => s.via === 'gdoc')}
               onEdit={(mode) => {
                 setManualNote(null);
                 setEditMode(mode);
@@ -408,6 +410,7 @@ function VersionView({
   target,
   videoName,
   contact,
+  docsSent,
   onEdit,
   onChanged,
 }: {
@@ -419,11 +422,14 @@ function VersionView({
   target: number | null;
   videoName: string;
   contact: { projectId: string; name: string };
+  /** הגרסה כבר סומנה כנשלחה ב-Google Docs */
+  docsSent: boolean;
   onEdit: (mode?: EditorMode) => void;
   onChanged: () => Promise<void> | void;
 }) {
   const fin = useAction();
   const [sharing, setSharing] = useState(false);
+  const [docs, setDocs] = useState(false);
   const del = useAction();
   const isFinal = isLatest && (version.status === 'internal_approved' || version.status === 'client_approved');
   const chooseFinal = async () => {
@@ -536,6 +542,11 @@ function VersionView({
             </button>
           )}
           {!isCloud() && (
+            <button className="btn" onClick={() => setDocs(true)} title="קישור ישיר לתסריט ב-Google Docs + הודעת וואטסאפ, וסימון שנשלח ללקוח">
+              <Icon n="link" /> שלח כ-Docs
+            </button>
+          )}
+          {!isCloud() && (
             <button className="btn btn-primary" onClick={() => setSharing(true)} title="קישור פרטי ללקוח + הודעת וואטסאפ מוכנה, ומעקב אם הוא פתח">
               <Icon n="send" /> שלח ללקוח
             </button>
@@ -544,6 +555,9 @@ function VersionView({
       </div>
       <InlineError error={tr.error} onClose={tr.clearError} />
       <InlineError error={fin.error} onClose={fin.clearError} />
+      {docs && (
+        <DocsSendDialog version={version} videoName={videoName} contactName={contact.name} alreadySent={docsSent} onChanged={onChanged} onClose={() => setDocs(false)} />
+      )}
       {sharing && <ShareDialog version={version} lang={translated ? toLang : null} videoName={videoName} contact={contact} onClose={() => setSharing(false)} />}
       <InlineError error={del.error} onClose={del.clearError} />
       {translated && <div className="notice small">מוצג תרגום ל{toLang === 'he' ? 'עברית' : 'אנגלית'} · Word ו-PDF מורידים עכשיו את התרגום · "{srcLang === 'he' ? 'to Hebrew' : 'to English'}" מחזיר למקור</div>}
