@@ -8,6 +8,8 @@ import {
   SCRIPT_STATUS_LABELS,
   STORY_ROLE_LABELS,
   countWords,
+  hookOptions,
+  sectionNumber,
   wordsPerSecond,
   parseEditedScriptText,
   qaFixNote,
@@ -18,7 +20,7 @@ import {
   type ScriptContent,
   type ScriptVersion,
 } from '@apos/shared';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ShareDialog, videoNameFor } from '../components/ShareDialog';
 import { ClientFeedbackChanges, ClientFeedbackImport, type FeedbackImport } from '../components/ClientFeedback';
@@ -465,6 +467,8 @@ function VersionView({
   const [showBefore, setShowBefore] = useState(false);
   const diff = translated ? null : (pickChanges(changes, changeMode)?.changes ?? null);
   const chg = (i: number) => diff?.scenes.find((s) => s.index === i);
+  // כמה הוקים לבחירה: מוצגים כחלופות, לא כשורות קריינות ברצף
+  const hooks = hookOptions(c);
   const textScenes = c.scenes.filter((s) => s.onScreenText.trim()).length;
   return (
     <section className="card">
@@ -603,14 +607,20 @@ function VersionView({
         </thead>
         <tbody>
           {c.scenes.map((s, i) => (
-            <tr key={s.id}>
+            <Fragment key={s.id}>
+            {hooks.length > 0 && (i === 0 || i === hooks.length) && (
+              <tr className="hooks-head">
+                <td colSpan={5}>{i === 0 ? <><b>קודם בוחרים פתיחה: {hooks.length} אפשרויות</b> <span className="muted">רק אחת מהן תיכנס לסרטון</span></> : <b>המשך התסריט</b>}</td>
+              </tr>
+            )}
+            <tr className={hooks[i] ? 'hook-option' : undefined}>
               <td className="narration">
                 <div className="scene-tag">
-                  <b>{i + 1}</b> <Tag>{STORY_ROLE_LABELS[s.storyRole] ?? s.storyRole}</Tag>
+                  {hooks[i] ? <><b>אפשרות {hooks[i].n}</b> <Tag>{hooks[i].name}</Tag></> : <><b>{sectionNumber(hooks, i)}</b> <Tag>{STORY_ROLE_LABELS[s.storyRole] ?? s.storyRole}</Tag></>}
                   {!translated && <SceneWords words={words} scene={i} />}
                   {chg(i)?.status === 'added' && <span className="chg-note">סצנה חדשה</span>}
                 </div>
-                <Marked change={chg(i)?.fields.narration} showBefore={showBefore}>{s.narration}</Marked>
+                <Marked change={chg(i)?.fields.narration} showBefore={showBefore}>{hooks[i]?.narration ?? s.narration}</Marked>
               </td>
               <td><Marked change={chg(i)?.fields.onScreenText} showBefore={showBefore}>{s.onScreenText}</Marked></td>
               <td><Marked change={chg(i)?.fields.visualAction} showBefore={showBefore}>{s.visualAction}</Marked></td>
@@ -624,6 +634,7 @@ function VersionView({
               </td>
               <td className="small"><Marked change={chg(i)?.fields.notes} showBefore={showBefore}>{s.notes}</Marked></td>
             </tr>
+            </Fragment>
           ))}
         </tbody>
       </table>}

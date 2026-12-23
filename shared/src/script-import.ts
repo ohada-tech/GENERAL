@@ -150,19 +150,31 @@ export function parseEditedScriptText(text: string, base: ScriptContent | null):
   return mergeEditedScenes(base, chunks.map((c) => parseBlock(c.split('\n'))));
 }
 
+/** תיבת ההערות שמתחת לכל קטע בקובץ ה-Word: "הערות לקטע 3: …" */
+export const SECTION_NOTES = /^\s*(?:הערות לקטע|Notes on section)\s*(\d+)\s*:?\s*/;
+
 /**
  * שורות הטבלה של קובץ ה-Word שהמערכת שולחת ללקוח (# | קריינות | טקסט על המסך | מה רואים | שניות),
  * אחרי שהלקוח ערך אותו. null אם אין בקובץ טבלה כזו.
  */
 export function scenesFromDocTable(tables: string[][][]): EditedSceneFields[] | null {
+  // כרטיסי ההוקים לבחירה (עמודה לכל אפשרות) חוזרים לסצנות הפתיחה שלהם
+  const cards = tables.find((t) => /^(אפשרות|Option)\s+\d+/.test(t[0]?.[0] ?? ''));
+  const body = (s: string | undefined) => (s ?? '').split('\n').slice(1).join('\n').trim();
+  const hooks: EditedSceneFields[] = (cards?.[0] ?? []).map((h, k) => {
+    const [, word, n] = h.match(/^(אפשרות|Option)\s+(\d+)/) ?? [];
+    const head = word === 'Option' ? `Hook ${n} option: ${body(h)}` : `הוק ${n} לבחירה: ${body(h)}`;
+    return { storyRole: 'hook', narration: `${head}\n\n${body(cards![1]?.[k])}`, visualAction: body(cards![2]?.[k]) };
+  });
   for (const t of tables) {
     const hi = t.findIndex((row) => row.some((c) => fieldOf(c) === 'narration'));
     if (hi < 0) continue;
     const head = t[hi].map((c) => (c.trim() === '#' ? 'num' : fieldOf(c)));
     const col = (k: string) => head.indexOf(k as never);
-    const rows = t.slice(hi + 1).filter((r) => r.some((c) => !EMPTY.test(c)));
+    // תיבות "הערות לקטע N" הן הערות של הלקוח, לא סצנות
+    const rows = t.slice(hi + 1).filter((r) => r.some((c) => !EMPTY.test(c)) && !SECTION_NOTES.test(r[0] ?? ''));
     if (!rows.length) continue;
-    return rows.map((r) => {
+    return [...hooks, ...rows.map((r) => {
       const out: EditedSceneFields = {};
       const get = (k: string) => (col(k) >= 0 ? (r[col(k)] ?? '') : undefined);
       for (const k of ['narration', 'onScreenText', 'visualAction'] as const) {
@@ -177,7 +189,7 @@ export function scenesFromDocTable(tables: string[][][]): EditedSceneFields[] | 
         if (role) out.storyRole = role;
       }
       return out;
-    });
+    })];
   }
   return null;
 }

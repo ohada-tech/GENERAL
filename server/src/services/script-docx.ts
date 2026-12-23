@@ -9,6 +9,7 @@ import {
   BorderStyle,
   Document,
   Footer,
+  HeightRule,
   ImageRun,
   Packer,
   PageNumber,
@@ -22,7 +23,7 @@ import {
   VerticalAlign,
   WidthType,
 } from 'docx';
-import { computeTiming, isEnglishScript, STORY_ROLE_LABELS, STORY_ROLE_LABELS_EN, type ScriptVersion } from '@apos/shared';
+import { computeTiming, hookOptions, isEnglishScript, sectionNumber, STORY_ROLE_LABELS, STORY_ROLE_LABELS_EN, type ScriptVersion } from '@apos/shared';
 import { REPO_ROOT } from '../config.js';
 import type { BrandImage } from './branding.js';
 
@@ -42,30 +43,32 @@ let LTR = false;
 const run = (text: string, o: { bold?: boolean; size?: number; color?: string; italics?: boolean } = {}) =>
   new TextRun({ text, font: FONT, rightToLeft: !LTR, bold: o.bold, italics: o.italics, size: o.size ?? 22, color: o.color ?? INK });
 
-const para = (children: TextRun[] | string, o: { align?: (typeof AlignmentType)[keyof typeof AlignmentType]; after?: number; before?: number } = {}) =>
+const para = (children: TextRun[] | string, o: { align?: (typeof AlignmentType)[keyof typeof AlignmentType]; after?: number; before?: number; keepNext?: boolean } = {}) =>
   new Paragraph({
     bidirectional: !LTR,
+    keepNext: o.keepNext,
     alignment: o.align ?? (LTR ? AlignmentType.LEFT : AlignmentType.RIGHT),
     spacing: { after: o.after ?? 80, before: o.before ?? 0, line: 300 },
     children: typeof children === 'string' ? [run(children)] : children,
   });
 
 /** טקסט עם ירידות שורה → כמה פסקאות בתא */
-const lines = (text: string, o: { size?: number; color?: string; bold?: boolean } = {}) => {
+const lines = (text: string, o: { size?: number; color?: string; bold?: boolean; keepNext?: boolean } = {}) => {
   const parts = (text || '—').split(/\r?\n/);
-  return parts.map((t) => para([run(t || ' ', o)], { after: 40 }));
+  return parts.map((t) => para([run(t || ' ', o)], { after: 40, keepNext: o.keepNext }));
 };
 
 const border = { style: BorderStyle.SINGLE, size: 4, color: LINE };
 const borders = { top: border, bottom: border, left: border, right: border, insideHorizontal: border, insideVertical: border };
 
-function cell(children: Paragraph[], widthPct: number, o: { head?: boolean } = {}) {
+function cell(children: Paragraph[], widthPct: number, o: { head?: boolean; span?: number; fill?: string } = {}) {
   return new TableCell({
     children,
     width: { size: widthPct, type: WidthType.PERCENTAGE },
     verticalAlign: VerticalAlign.TOP,
     margins: { top: 100, bottom: 100, left: 120, right: 120 },
-    shading: o.head ? { type: ShadingType.CLEAR, fill: HEAD_BG, color: 'auto' } : undefined,
+    columnSpan: o.span,
+    shading: o.head || o.fill ? { type: ShadingType.CLEAR, fill: o.fill ?? HEAD_BG, color: 'auto' } : undefined,
   });
 }
 
@@ -108,12 +111,20 @@ const HE = {
   narration: 'קריינות', screen: 'טקסט על המסך', visual: 'מה רואים', sec: 'שניות',
   approvalTitle: 'הערות ואישור הלקוח', notes: 'הערות', name: 'שם', approved: 'מאושר', changes: 'נדרשים שינויים',
   script: 'תסריט', page: 'עמוד',
+  sectionNotes: 'הערות לקטע', option: 'אפשרות', pick: 'בוחרים בפתיחה הזאת',
+  hooksTitle: (n: number) => `קודם בוחרים פתיחה: ${n} אפשרויות`,
+  hooksSub: (sec: number) => `אלה חלופות לאותה פתיחה${sec ? ` של ${sec} שניות` : ''}. רק אחת מהן תיכנס לסרטון.`,
+  restTitle: 'המשך התסריט', restSub: 'זהה בכל אחת מהפתיחות.',
 };
 const EN: typeof HE = {
   project: 'Project', client: 'Client', version: 'Version', date: 'Date', length: 'Est. length', seconds: 'seconds',
   narration: 'Narration', screen: 'On-screen text', visual: 'Visual', sec: 'Sec',
   approvalTitle: 'Client notes & approval', notes: 'Notes', name: 'Name', approved: 'Approved', changes: 'Changes needed',
   script: 'Script', page: 'Page',
+  sectionNotes: 'Notes on section', option: 'Option', pick: 'Choose this opening',
+  hooksTitle: (n: number) => `First, choose an opening: ${n} options`,
+  hooksSub: (sec: number) => `Alternatives for the same${sec ? ` ${sec}-second` : ''} opening. Only one goes into the video.`,
+  restTitle: 'The rest of the script', restSub: 'The same with every opening.',
 };
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(LTR ? 'en-GB' : 'he-IL', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jerusalem' });
@@ -179,22 +190,31 @@ export async function scriptDocx(input: {
       cell([para([run(L.sec, { bold: true, size: 20, color: ACCENT })])], W.dur, { head: true }),
     ],
   });
-  const rows = c.scenes.map(
-    (s, i) =>
+  const options = hookOptions(c);
+  const rows = c.scenes.slice(options.length).flatMap((s, k) => {
+    const n = sectionNumber(options, k + options.length);
+    return [
       new TableRow({
         cantSplit: true,
         children: [
           cell(
-            [para([run(String(i + 1), { bold: true, size: 22 })], { after: 20 }), para([run(roles[s.storyRole] ?? '', { size: 16, color: MUTED })])],
+            [para([run(String(n), { bold: true, size: 22 })], { after: 20, keepNext: true }), para([run(roles[s.storyRole] ?? '', { size: 16, color: MUTED })])],
             W.n,
           ),
-          cell(lines(s.narration, { size: 22 }), W.narration),
+          cell(lines(s.narration, { size: 22, keepNext: true }), W.narration),
           cell(lines(s.onScreenText, { size: 20, bold: !!s.onScreenText }), W.screen),
           cell(lines(s.visualAction, { size: 20, color: MUTED }), W.visual),
           cell([para([run(s.estDurationSec ? String(s.estDurationSec) : '—', { size: 20 })])], W.dur),
         ],
       }),
-  );
+      // תיבת הערות מתחת לכל קטע. client-feedback.ts קורא אותה חזרה לפי הכותרת
+      new TableRow({
+        cantSplit: true,
+        height: { value: 900, rule: HeightRule.ATLEAST },
+        children: [cell([para([run(`${L.sectionNotes} ${n}:`, { bold: true, size: 18, color: ACCENT })], { after: 40 }), para([run(' ', { size: 20 })])], 100, { span: 5, fill: 'FAF9FF' })],
+      }),
+    ];
+  });
   const table = new Table({
     rows: [headRow, ...rows],
     width: { size: 100, type: WidthType.PERCENTAGE },
@@ -202,6 +222,37 @@ export async function scriptDocx(input: {
     visuallyRightToLeft: !LTR,
     borders,
   });
+
+  // כמה הוקים לבחירה: כרטיסים זה לצד זה מעל הטבלה, לא שורות קריינות
+  const optW = Math.floor(100 / (options.length || 1));
+  const optRow = (f: (o: (typeof options)[number]) => Paragraph[], o: { head?: boolean; height?: number } = {}) =>
+    new TableRow({
+      cantSplit: true,
+      height: o.height ? { value: o.height, rule: HeightRule.ATLEAST } : undefined,
+      children: options.map((x) => cell(f(x), optW, { head: o.head })),
+    });
+  const label = (t: string) => para([run(t, { bold: true, size: 16, color: ACCENT })], { after: 40, keepNext: true });
+  const hooks: (Paragraph | Table)[] = options.length
+    ? [
+        para([run(L.hooksTitle(options.length), { bold: true, size: 28 })], { after: 40, keepNext: true }),
+        para([run(L.hooksSub(options[0].scene.estDurationSec), { size: 20, color: MUTED })], { after: 140, keepNext: true }),
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          layout: TableLayoutType.FIXED,
+          visuallyRightToLeft: !LTR,
+          borders: Object.fromEntries(Object.keys(borders).map((k) => [k, { style: BorderStyle.SINGLE, size: 10, color: ACCENT }])),
+          rows: [
+            optRow((o) => [para([run(`${L.option} ${o.n}`, { bold: true, size: 18, color: ACCENT })], { after: 20, keepNext: true }), para([run(o.name, { bold: true, size: 24 })], { keepNext: true })], { head: true }),
+            optRow((o) => [label(L.narration), ...lines(o.narration, { size: 22, bold: true, keepNext: true })]),
+            optRow((o) => [label(L.visual), ...lines(o.scene.visualAction, { size: 18, color: MUTED, keepNext: true })]),
+            optRow(() => [label(`${L.notes}:`), para([run(' ', { size: 20 })], { keepNext: true })], { height: 1100 }),
+            optRow(() => [para([run(`☐ ${L.pick}`, { bold: true, size: 20 })])], { head: true }),
+          ],
+        }),
+        para([run(L.restTitle, { bold: true, size: 28 })], { before: 400, after: 40, keepNext: true }),
+        para([run(L.restSub, { size: 20, color: MUTED })], { after: 140, keepNext: true }),
+      ]
+    : [];
 
   const approval = [
     para([run(L.approvalTitle, { bold: true, size: 24 })], { before: 400, after: 160 }),
@@ -228,7 +279,7 @@ export async function scriptDocx(input: {
             ],
           }),
         },
-        children: [...header, table, ...approval],
+        children: [...header, ...hooks, table, ...approval],
       },
     ],
   });

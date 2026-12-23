@@ -6,7 +6,7 @@
  * וטקסט שהלקוח כתב בחלק "הערות ואישור הלקוח". מסמך שאינו בתבנית שלנו: כל פסקה = הערה.
  */
 import zlib from 'node:zlib';
-import type { ScriptContent, ScriptVersion } from '@apos/shared';
+import { hookOptions, SECTION_NOTES, sectionIndex, type ScriptContent, type ScriptVersion } from '@apos/shared';
 import { GateError, NotFoundError, type Ctx } from '../context.js';
 import { json, tx, uid } from '../db/db.js';
 import { getProject, getScript, listScripts } from '../db/repo.js';
@@ -224,11 +224,18 @@ const TEMPLATE_LINE = /^(הערות:?\s*_*|Notes:?\s*_*|_+|שם:\s*_+.*|Name:\s*
 
 /** סצנות שההערה מכוונת אליהן: ציטוט/שם סצנה (כמו בתיקון ממוקד), או מספר בתחילת ההערה ("7 — לחדד", "7.5 לחדד" = משך של סצנה) */
 export function scenesFor(base: ScriptContent, quote: string, text: string): number[] {
+  // כשיש כמה הוקים לבחירה, המספר שהלקוח רואה שונה מהאינדקס: "קטע 4" במסמך ← הסצנה האמיתית
+  const options = hookOptions(base);
+  if (options.length) text = text.replace(/((?:סצנה|קטע|סקשן|scene|section)\s*)(\d+)/gi, (all, w, d) => {
+    const i = sectionIndex(options, Number(d));
+    return i === null ? w : `${w}${i + 1}`;
+  });
   const found = new Set(targetScenes(base, `${quote}\n${text}`));
   const lead = text.match(/^\s*(\d+(?:\.\d+)?)(?=[\s\-–—:.)]|$)/)?.[1];
   if (lead && !found.size) {
     const n = Number(lead);
-    if (Number.isInteger(n) && n >= 1 && n <= base.scenes.length) found.add(n - 1);
+    const at = Number.isInteger(n) && n >= 1 ? sectionIndex(options, n) : null;
+    if (at !== null && at < base.scenes.length) found.add(at);
     else {
       const byDur = base.scenes.flatMap((s, i) => (s.estDurationSec === n ? [i] : []));
       if (byDur.length === 1) found.add(byDur[0]);
@@ -272,8 +279,32 @@ export function itemsFromDocx(p: Parsed, base: ScriptContent): FeedbackItem[] {
   const scriptTable = p.tables.find((t) => /קריינות|Narration/.test(t[0]?.[1] ?? ''));
   const latin = isLatinScript(base);
   const seen = new Set<number>();
+  const note = (text: string, scene: number) => out.push({ id: uid(), kind: 'comment', author: '', quote: '', text, scenes: [scene], include: true });
+
+  // כרטיסי ההוקים לבחירה: שם | קריינות | מה רואים | הערות | בחירה, עמודה לכל אפשרות
+  const hookTable = p.tables.find((t) => /^(אפשרות|Option)\s+\d+/.test(t[0]?.[0] ?? ''));
+  const options = hookTable ? hookOptions(base) : [];
+  const unlabel = (s: string | undefined) => (s ?? '').replace(/^\s*(קריינות|Narration|הערות|Notes):?\s*/, '').trim();
+  for (const [k, o] of options.entries()) {
+    const now = unlabel(hookTable![1]?.[k]);
+    if (now && norm(now) !== norm(o.narration)) {
+      out.push({ id: uid(), kind: 'edit', author: '', quote: o.scene.narration, text: `הלקוח שינה את "${FIELD_LABEL.narration}" ל: "${now}"`, scenes: [o.index], include: true, field: 'narration', value: o.prefix + now });
+    }
+    const said = unlabel(hookTable![3]?.[k]);
+    if (said) note(said.replace(/\n+/g, ' · '), o.index);
+    if (/[☑☒✓✔✗✘xXvV]/.test((hookTable![4]?.[k] ?? '').replace(/Choose this opening/, ''))) note(`הלקוח בחר בהוק ${o.n}: ${o.name}`, o.index);
+  }
+
   for (const row of scriptTable?.slice(1) ?? []) {
-    const n = Number(row[0]?.match(/^\d+/)?.[0]);
+    const box = row[0]?.match(SECTION_NOTES);
+    if (box) {
+      const said = row[0].slice(box[0].length).trim();
+      const at = sectionIndex(options, Number(box[1]));
+      if (said && at !== null && base.scenes[at]) note(said.replace(/\n+/g, ' · '), at);
+      continue;
+    }
+    const shown = Number(row[0]?.match(/^\d+/)?.[0]);
+    const n = (sectionIndex(options, shown) ?? -1) + 1;
     const scene = base.scenes[n - 1];
     if (!scene) continue;
     // שורה שהלקוח הוסיף מתחת לסצנה ("7 Dana"): מה שאחרי המספר הוא מי שכתב

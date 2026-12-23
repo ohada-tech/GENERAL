@@ -4,7 +4,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { computeTiming, isEnglishScript, STORY_ROLE_LABELS, STORY_ROLE_LABELS_EN, type ScriptVersion } from '@apos/shared';
+import { computeTiming, hookOptions, isEnglishScript, sectionNumber, STORY_ROLE_LABELS, STORY_ROLE_LABELS_EN, type ScriptVersion } from '@apos/shared';
 import { REPO_ROOT } from '../config.js';
 import type { BrandImage } from './branding.js';
 
@@ -54,10 +54,31 @@ export function scriptHtml(input: {
        <div class="maker">${esc(input.ownerName || 'Ohad Alfi')}</div>`
     : `${studioLogo() ? `<img class="studio-logo" src="${studioLogo()}" alt="">` : ''}<div class="maker">Ohad Alfi · AI Production Studio</div>`;
 
+  // כמה הוקים לבחירה: אזור נפרד מעל הטבלה, כרטיס לכל אפשרות
+  const options = hookOptions(c);
+  const optSec = options[0]?.scene.estDurationSec;
+  const T = en
+    ? { title: `First, choose an opening: ${options.length} options`, sub: `Alternatives for the same${optSec ? ` ${optSec}-second` : ''} opening. Only one goes into the video.`, option: 'Option', rest: 'The rest of the script', restSub: 'The same with every opening.' }
+    : { title: `קודם בוחרים פתיחה: ${options.length} אפשרויות`, sub: `אלה חלופות לאותה פתיחה${optSec ? ` של ${optSec} שניות` : ''}. רק אחת מהן תיכנס לסרטון.`, option: 'אפשרות', rest: 'המשך התסריט', restSub: 'זהה בכל אחת מהפתיחות.' };
+  const hooksBlock = options.length
+    ? `<section class="hooks">
+      <h2>${T.title}</h2><p class="sub">${T.sub}</p>
+      <div class="cards" style="grid-template-columns:repeat(${options.length},1fr)">${options
+        .map(
+          (o) => `<article><header><span>${T.option} ${o.n}</span><b dir="auto">${esc(o.name)}</b></header>
+        <small>${L.head[1]}</small><p class="say" dir="auto">${lines(o.narration)}</p>
+        <small>${L.head[3]}</small><p class="see" dir="auto">${lines(o.scene.visualAction)}</p></article>`,
+        )
+        .join('')}</div>
+    </section>
+    <h2 class="rest">${T.rest}</h2><p class="sub">${T.restSub}</p>`
+    : '';
+
   const rows = c.scenes
+    .slice(options.length)
     .map(
       (s, i) => `<tr>
-        <td class="n"><b>${i + 1}</b><span>${esc(roles[s.storyRole] ?? '')}</span></td>
+        <td class="n"><b>${sectionNumber(options, i + options.length)}</b><span>${esc(roles[s.storyRole] ?? '')}</span></td>
         <td dir="auto" class="vo">${lines(s.narration)}</td>
         <td dir="auto" class="ost">${lines(s.onScreenText)}</td>
         <td dir="auto" class="vis">${lines(s.visualAction)}</td>
@@ -96,18 +117,31 @@ export function scriptHtml(input: {
   td.n { width: 8%; } td.n b { display: block; font-size: 15px; } td.n span { color: var(--muted); font-size: 10.5px; }
   td.vo { font-size: 13.5px; } td.ost { font-weight: 700; font-size: 12.5px; } td.vis { color: var(--muted); font-size: 12.5px; } td.dur { width: 8%; text-align: center; }
   tr { break-inside: avoid; }
+  .hooks { margin-top: 22px; }
+  .hooks h2, h2.rest { font-size: 18px; margin: 0 0 2px; }
+  h2.rest { margin-top: 28px; break-after: avoid; }
+  .sub { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+  .cards { display: grid; gap: 12px; }
+  .cards article { border: 2px solid var(--accent); border-radius: 12px; overflow: hidden; padding-bottom: 12px; break-inside: avoid; }
+  .cards header { background: var(--head); padding: 10px 12px; margin-bottom: 10px; }
+  .cards header span { display: block; color: var(--accent); font-weight: 700; font-size: 12px; }
+  .cards header b { font-size: 16px; }
+  .cards small { display: block; padding: 0 12px; color: var(--accent); font-size: 11px; font-weight: 700; }
+  .cards p { margin: 0 0 10px; padding: 0 12px; }
+  .cards .say { font-weight: 700; font-size: 14.5px; }
+  .cards .see { color: var(--muted); font-size: 12px; margin-bottom: 0; }
   .approve { margin-top: 26px; }
   .approve h2 { font-size: 16px; margin: 0 0 10px; }
   .approve .fill { color: var(--muted); border-bottom: 1px solid var(--line); height: 26px; margin-bottom: 10px; }
   .approve .sign { display: flex; gap: 24px; flex-wrap: wrap; color: var(--muted); font-size: 13px; margin-top: 14px; }
   .approve .sign b { color: var(--ink); font-weight: 400; }
-  @media (max-width: 700px) { .page { margin: 0; padding: 18px 14px; box-shadow: none; } table { table-layout: auto; font-size: 12px; } }
+  @media (max-width: 700px) { .page { margin: 0; padding: 18px 14px; box-shadow: none; } table { table-layout: auto; font-size: 12px; } .cards { grid-template-columns: 1fr !important; } }
   @page { size: A4; margin: 12mm; }
   @media print {
     body { background: #fff; }
     .bar { display: none; }
     .page { margin: 0; padding: 0; max-width: none; box-shadow: none; }
-    .band, th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .band, th, .cards header { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   }
 </style>
 </head>
@@ -119,6 +153,7 @@ export function scriptHtml(input: {
     ${c.logline ? `<p class="logline" dir="auto">${esc(c.logline)}</p>` : ''}
     <div class="meta">${showProject ? `<b>${L.project}:</b> <bdi dir="auto">${esc(input.projectName)}</bdi>` : ''}${input.clientName ? `${showProject ? ' &nbsp;·&nbsp; ' : ''}<b>${L.client}:</b> <bdi dir="auto">${esc(input.clientName)}</bdi>` : ''}</div>
     <div class="meta"><b>${L.version}:</b> ${esc(shownLabel)} &nbsp;·&nbsp; <b>${L.date}:</b> ${fmtDate(v.createdAt, en)}${total ? ` &nbsp;·&nbsp; <b>${L.length}:</b> ${Math.round(total)} ${L.seconds}` : ''}</div>
+    ${hooksBlock}
     <table>
       <colgroup><col style="width:8%"><col style="width:36%"><col style="width:20%"><col style="width:28%"><col style="width:8%"></colgroup>
       <thead><tr>${L.head.map((h) => `<th>${h}</th>`).join('')}</tr></thead>
