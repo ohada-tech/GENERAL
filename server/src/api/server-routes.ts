@@ -29,6 +29,7 @@ import { pushAll, subscribe, unsubscribe, vapidKeys } from '../services/push.js'
 import { scriptDocx } from '../services/script-docx.js';
 import { scriptHtml } from '../services/script-html.js';
 import * as share from '../services/share.js';
+import { adoptClientEdits, submitClientEdits, type ClientEditsBody } from '../services/client-edits.js';
 import * as branding from '../services/branding.js';
 import { lastProgressUpdate, postProgressUpdate } from '../services/progress.js';
 import { translateScript, type TranslateLang } from '../services/translate.js';
@@ -380,6 +381,12 @@ export function registerServerOnlyRoutes(app: FastifyInstance, ctx: Ctx) {
     return feedback.applyClientFeedback(ctx, (req.params as { fid: string }).fid, b);
   });
 
+  // העריכות של הלקוח נכנסות מילה במילה כגרסה חדשה, בלי מודל
+  app.post('/api/feedback/:fid/adopt', async (req) => {
+    const b = (req.body ?? {}) as { items?: feedback.FeedbackItem[]; baseVersionId?: string };
+    return adoptClientEdits(ctx, (req.params as { fid: string }).fid, b);
+  });
+
   // התסריט כדף לצפייה ולשמירה כ-PDF — נפתח בכל מחשב וטלפון, בלי Word
   app.get('/api/scripts/:vid/view', async (req, reply) => {
     const { v } = await versionIn((req.params as { vid: string }).vid, (req.query as { lang?: string }).lang);
@@ -435,9 +442,28 @@ export function registerServerOnlyRoutes(app: FastifyInstance, ctx: Ctx) {
       genesisLogo: p.settings.brand === 'genesis' ? branding.genesisLogo(ctx) : null,
       ownerName: 'Ohad Alfi',
       forClient: true,
+      editable: true,
       versionLabel: String(share.clientVersionNo(ctx, p.id, v.id)),
     });
     return reply.type('text/html; charset=utf-8').send(html);
+  });
+
+  // הלקוח שולח את הנוסח שערך בדף. ציבורי (בלי התחברות), ולכן: טוקן פעיל בלבד, גוף קטן ומגבלת קצב לקישור
+  const editHits = new Map<string, number[]>();
+  app.post('/s/:token/edits', { bodyLimit: 512 * 1024 }, async (req, reply) => {
+    reply.header('x-robots-tag', 'noindex, nofollow').header('cache-control', 'no-store');
+    const { token } = req.params as { token: string };
+    try {
+      if (!share.findShare(ctx, token)) return reply.code(404).send({ message: 'Not found · לא נמצא' });
+      const now = Date.now();
+      const hits = (editHits.get(token) ?? []).filter((t) => now - t < 60 * 60_000);
+      if (hits.length >= 30) return reply.code(429).send({ message: 'יותר מדי שליחות בשעה האחרונה. אפשר לנסות שוב מאוחר יותר.' });
+      editHits.set(token, [...hits, now]);
+      return submitClientEdits(ctx, token, (req.body ?? {}) as ClientEditsBody);
+    } catch (e) {
+      if (e instanceof GateError || e instanceof NotFoundError) return reply.code(e instanceof GateError ? e.statusCode : 404).send({ message: e.message });
+      throw e;
+    }
   });
 
   // צ'אט "שינויים במערכת": אתה כותב מהמערכת; Claude (המפתח) עונה עם מפתח המפעיל

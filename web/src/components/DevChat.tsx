@@ -3,6 +3,7 @@ import { api, useAction, useApi } from '../lib/api';
 import { fmtRelative } from '../lib/format';
 import { InlineError, Tag } from './ui';
 import { Icon } from './Icon';
+import { useDictation } from '../lib/dictation';
 import claudeLogo from '../assets/brands/claude.webp';
 
 type Msg = {
@@ -40,6 +41,7 @@ export function DevChat() {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<string[]>([]);
   const [seen, setSeen] = useState(readSeen);
+  const dict = useDictation(text, setText);
   const send = useAction();
   const up = useAction();
   const end = useRef<HTMLDivElement>(null);
@@ -59,6 +61,11 @@ export function DevChat() {
     setSeen(last);
     end.current?.scrollIntoView({ block: 'end' });
   }, [open, msgs.length]);
+
+  // סגירת החלון עוצרת את ההקלטה (הטקסט שכבר תומלל נשאר)
+  useEffect(() => {
+    if (!open) dict.stop();
+  }, [open]);
 
   // לחיצה בכל מקום אחר בדף (או Esc) סוגרת את החלון; הטקסט שהתחלת לכתוב נשמר
   useEffect(() => {
@@ -83,6 +90,7 @@ export function DevChat() {
     }
   };
   const submit = async () => {
+    dict.stop();
     const r = await send.run(() => api.post('/api/dev/messages', { text, attachments: files }));
     if (r) {
       setText('');
@@ -112,7 +120,7 @@ export function DevChat() {
           <div className="devchat-body">
             {msgs.length === 0 && (
               <div className="muted small pad">
-                כתוב כאן מה לשנות או להוסיף במערכת — אפשר להדביק צילום מסך (Ctrl+V). Claude עובר על הבקשות פעם בשעה, מבצע ועונה כאן.
+                כתוב כאן מה לשנות או להוסיף במערכת — אפשר להדביק צילום מסך (Ctrl+V). Claude עובר על הבקשות לפי הסדר, מבצע ועונה כאן.
               </div>
             )}
             {msgs.map((m) => (
@@ -150,7 +158,10 @@ export function DevChat() {
               rows={3}
               placeholder="מה לשנות במערכת? (Ctrl+Enter לשליחה · אפשר להדביק צילום מסך)"
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => {
+                dict.stop(); // עריכה ידנית עוצרת את ההקלטה, כדי שהתמלול לא ידרוס אותה
+                setText(e.target.value);
+              }}
               onPaste={(e) => {
                 const imgs = [...e.clipboardData.files];
                 if (imgs.length) {
@@ -167,12 +178,21 @@ export function DevChat() {
                 <Icon n="clip" /> תמונה
                 <input type="file" accept="image/*" multiple hidden onChange={(e) => void upload([...(e.target.files ?? [])])} />
               </label>
+              <button
+                type="button"
+                className={`btn btn-sm btn-ghost devchat-rec${dict.on ? ' on' : ''}`}
+                aria-pressed={dict.on}
+                onClick={dict.on ? dict.stop : dict.start}
+                title={dict.on ? 'עוצר את ההקלטה. הטקסט נשאר בתיבה' : 'מדברים, והטקסט נכתב בתיבה בזמן אמת'}
+              >
+                {dict.on ? <span className="devchat-rec-dot" aria-hidden /> : <Icon n="mic" />} {dict.on ? 'עצור' : 'הקלט'}
+              </button>
               <span className="grow" />
               <button className="btn btn-primary btn-sm" disabled={send.busy || up.busy || (!text.trim() && !files.length)} onClick={submit}>
                 {send.busy ? 'שולח…' : up.busy ? 'מעלה…' : 'שלח ל-Claude'}
               </button>
             </div>
-            <InlineError error={send.error ?? up.error} onClose={() => (send.clearError(), up.clearError())} />
+            <InlineError error={dict.error ?? send.error ?? up.error} onClose={() => (dict.clearError(), send.clearError(), up.clearError())} />
           </div>
         </div>
       )}

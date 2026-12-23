@@ -84,13 +84,20 @@ export function revokeShare(ctx: Ctx, token: string) {
   return { revoked: true };
 }
 
-/** פתיחה של הלקוח: מחזיר את הקישור ורושם צפייה (בפעם הראשונה גם בהיסטוריה) */
-export function openShare(ctx: Ctx, token: string) {
+/** קישור פעיל לפי הטוקן, בלי לרשום צפייה */
+export function findShare(ctx: Ctx, token: string) {
   if (!/^[\w-]{20,64}$/.test(token)) return null;
   const r = ctx.db.prepare('SELECT * FROM share_links WHERE token = ?').get(token);
   if (!r) return null;
   const link = map(r);
   if (link.revokedAt) throw new GateError('הקישור בוטל', 410);
+  return link;
+}
+
+/** פתיחה של הלקוח: מחזיר את הקישור ורושם צפייה (בפעם הראשונה גם בהיסטוריה) */
+export function openShare(ctx: Ctx, token: string) {
+  const link = findShare(ctx, token);
+  if (!link) return null;
   const now = ctx.now().toISOString();
   ctx.db.prepare('UPDATE share_links SET view_count = view_count + 1, last_viewed_at = ? WHERE token = ?').run(now, token);
   if (link.viewCount === 0) {

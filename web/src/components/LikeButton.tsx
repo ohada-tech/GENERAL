@@ -7,11 +7,12 @@ import { api } from '../lib/api';
  * variant="corner": בפינת תמונה ממוזערת (מופיע במעבר עכבר, ותמיד כשיש לייק). "bar": בשורת הפעולות של הטייק.
  */
 /** onChanged: אחרי שהשמירה הצליחה (למשל לרענן מונה וסינון של לייקים) */
-export function LikeButton({ id, liked, variant = 'bar', onChanged }: { id: string; liked: boolean; variant?: 'corner' | 'bar'; onChanged?: () => void }) {
+/** kind="script": אותו לב על גרסת תסריט ("מועדף") */
+export function LikeButton({ id, liked, variant = 'bar', kind = 'media', onChanged }: { id: string; liked: boolean; variant?: 'corner' | 'bar' | 'version'; kind?: 'media' | 'script'; onChanged?: () => void }) {
   const [on, setOn] = useState(liked);
   const [saving, setSaving] = useState(false);
   useEffect(() => setOn(liked), [liked, id]);
-  const label = on ? 'הסר לייק' : 'לייק לטייק';
+  const label = kind === 'script' ? (on ? 'הסר מהמועדפים' : 'סמן כמועדף') : on ? 'הסר לייק' : 'לייק לטייק';
   return (
     <button
       type="button"
@@ -27,7 +28,7 @@ export function LikeButton({ id, liked, variant = 'bar', onChanged }: { id: stri
         setOn(next);
         setSaving(true);
         api
-          .post(`/api/media/${id}/like`, { liked: next })
+          .post(`/api/${kind === 'script' ? 'scripts' : 'media'}/${id}/like`, { liked: next })
           .then(() => onChanged?.())
           .catch(() => setOn(!next))
           .finally(() => setSaving(false));

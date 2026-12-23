@@ -56,6 +56,10 @@ describe('כמה הוקים לבחירה באותו תסריט', () => {
     expect(table).toContain('<b>2</b>');
     expect(html).not.toContain('לבחירה:');
     expect(scriptHtml(input(plain))).not.toContain('<article>');
+    // בקישור הלקוח גם ההוקים נפתחים לעריכה, והכותרת הפנימית נשמרת בצד
+    const live = scriptHtml({ ...input(base), editable: true });
+    expect(live).toContain('data-i="1" data-id="b" data-f="narration" data-label="קריינות" data-o="חוזרים מאוחר." data-p="הוק 2 לבחירה: ערב\n\n"');
+    expect(live).toContain('data-i="2" data-id="c" data-f="narration"');
   });
 
   it('ב-Word: ההערות, הבחירה והעריכות של הלקוח חוזרות לסצנה הנכונה', async () => {

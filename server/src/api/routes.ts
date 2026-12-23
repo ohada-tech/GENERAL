@@ -19,6 +19,7 @@ import {
   listJobs,
   listRefsForStoryboard,
   listDeletedScripts,
+  listScriptNotes,
   listScripts,
   listShots,
   listMedia,
@@ -223,6 +224,19 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/api/scripts/:vid/revise', async (req) =>
     cmd.requestScriptRevision(ctx, (req.params as any).vid, ((req.body ?? {}) as Body).feedback),
   );
+  // לב אדום על תסריט: סימון אישי, לא נוגע בסטטוס
+  app.post('/api/scripts/:vid/like', async (req) => {
+    const v = getScript(ctx.db, (req.params as any).vid);
+    if (!v) throw new NotFoundError('גרסת תסריט');
+    ctx.db.prepare('UPDATE script_versions SET favorite = ? WHERE id = ?').run(((req.body ?? {}) as Body).liked !== false ? 1 : 0, v.id);
+    return getScript(ctx.db, v.id);
+  });
+  // כל היסטוריית הנחיות התיקון לתסריט
+  app.get('/api/projects/:id/script-notes', async (req) => {
+    const { id } = req.params as { id: string };
+    mustProject(id);
+    return { notes: listScriptNotes(ctx.db, id) };
+  });
   app.delete('/api/scripts/:vid', async (req) => cmd.deleteScriptVersion(ctx, (req.params as any).vid));
   app.post('/api/scripts/:vid/restore', async (req) => cmd.restoreScriptVersion(ctx, (req.params as any).vid));
   app.post('/api/scripts/:vid/choose-final', async (req) => cmd.chooseFinalScript(ctx, (req.params as any).vid));
