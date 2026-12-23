@@ -49,6 +49,10 @@ export interface Shot extends ShotFields {
   updatedAt: string;
 }
 
+/** שוט ריק (נוסף ב-"+" ועוד לא נכתב): הבקשה הראשונה עליו יוצרת אותו, ולא מתקנת. hasImage = יש לו תמונה מההפקה */
+export const isBlankShot = (s: Pick<Shot, 'action' | 'imagePrompt' | 'previewAssetId'>, hasImage: boolean) =>
+  !hasImage && !s.previewAssetId && !s.action.trim() && !s.imagePrompt.trim();
+
 export type StoryboardStatus = 'draft' | 'approved' | 'superseded';
 
 export interface Storyboard {

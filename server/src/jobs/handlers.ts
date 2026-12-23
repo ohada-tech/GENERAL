@@ -3,11 +3,11 @@
  * - run: עבודה אסינכרונית מול ספק (ללא כתיבה ל-DB).
  * - persist: כתיבת התוצר בטרנזקציה, רק אם המשימה עדיין פעילה (לא בוטלה בזמן הריצה).
  */
-import { shotFieldsSchema, versionLabel, type Job, type JobType, type ScriptContent, type ShotFields } from '@apos/shared';
+import { shotFieldsSchema, versionLabel, type Job, type JobType, type ScriptContent, type Shot, type ShotFields } from '@apos/shared';
 import { GateError, type Ctx } from '../context.js';
 import { json, uid } from '../db/db.js';
 import { getProject, getScript, getShot, getStoryboard, listRefsForStoryboard, listShots, nextScriptVersion } from '../db/repo.js';
-import { SHOT_REVISE_JSON_SCHEMA, shotReviseSystemPrompt, shotReviseUserPrompt } from '../providers/prompts.js';
+import { SHOT_REVISE_JSON_SCHEMA, shotCreateSystemPrompt, shotReviseSystemPrompt, shotReviseUserPrompt } from '../providers/prompts.js';
 import type { GenResult, ScriptDraft, TextProvider } from '../providers/types.js';
 import { ProviderError } from '../providers/types.js';
 import { emit } from '../workflow/events.js';
@@ -21,6 +21,7 @@ import { lockToTargets, scopeLabel, targetScenes } from '../workflow/revision-sc
 import { improveScript, type JsonCapableProvider } from '../providers/collab.js';
 import type { FeedbackReview } from '../services/client-feedback.js';
 import { runFeedbackReview, saveReview } from '../services/feedback-review.js';
+import { requestNewShotImage } from '../services/actions.js';
 import { closeClientEditAlerts } from '../services/client-edits.js';
 import { runCreativePipeline, runFastScript } from '../services/creative.js';
 import { needsOwner, resolveAttention } from '../services/attention.js';
@@ -414,6 +415,7 @@ const shotRevise: JobHandler<ShotReviseRun> = {
   async run(ctx, job) {
     const shotId = String(job.payload.shotId ?? '');
     const note = String(job.payload.note ?? '').trim();
+    const create = !!job.payload.create;
     const shot = getShot(ctx.db, shotId);
     if (!shot) throw new GateError('השוט נמחק');
     if (!note) throw new GateError('אין הערה לתיקון');
@@ -422,6 +424,7 @@ const shotRevise: JobHandler<ShotReviseRun> = {
     const { provider: projectProvider } = textProviderFor(ctx, job.projectId);
     if (projectProvider.isDemo) {
       // מצב הדגמה: בלי AI — ההערה נכנסת לדרישות השוט כדי שיראו שהזרימה עובדת
+      if (create) return { shotId, note, fields: shotFieldsSchema.parse({ ...shot, action: note, imagePrompt: note, durationSec: shot.durationSec || 3 }), changed: ['DEMO'], by: 'demo' };
       const fields = shotFieldsSchema.parse({ ...shot, consistencyNotes: [shot.consistencyNotes, `תיקון: ${note}`].filter(Boolean).join('\n') });
       return { shotId, note, fields, changed: ['DEMO — ההערה נוספה לדרישות השוט'], by: 'demo' };
     }
@@ -437,11 +440,15 @@ const shotRevise: JobHandler<ShotReviseRun> = {
     const r = await claude.json<{ shot: unknown; changed: string[] }>(
       'shot_revise',
       SHOT_REVISE_JSON_SCHEMA,
-      shotReviseSystemPrompt(defaults),
-      shotReviseUserPrompt(projectContext(ctx, job.projectId, 'storyboard'), shots, shot, note, attached),
+      create ? shotCreateSystemPrompt(defaults) : shotReviseSystemPrompt(defaults),
+      shotReviseUserPrompt(projectContext(ctx, job.projectId, 'storyboard'), shots, shot, note, attached, create),
     );
     // הקריינות והשיוך לסצנה שייכים לתסריט — נאכף גם בקוד, לא רק בפרומפט
     const fields = shotFieldsSchema.parse({ ...(r.data?.shot as object), narration: shot.narration, sceneIndex: shot.sceneIndex });
+    if (create) {
+      if (!fields.imagePrompt.trim()) throw new ProviderError('Claude החזיר שוט בלי תיאור לתמונה', true, 'bad_output');
+      if (fields.durationSec < 2) fields.durationSec = 3;
+    }
     const changed = Array.isArray(r.data?.changed) ? r.data.changed.map(String).slice(0, 3) : [];
     return { shotId, note, fields, changed, by: r.model };
   },
@@ -449,6 +456,7 @@ const shotRevise: JobHandler<ShotReviseRun> = {
     const shot = getShot(ctx.db, r.shotId);
     if (!shot) return { shotId: r.shotId, skipped: 'deleted' };
     const sb = getStoryboard(ctx.db, shot.storyboardId);
+    if (job.payload.create) return persistNewShot(ctx, job, r, shot, sb?.status === 'draft');
     // אוהד כתב הערה חדשה בזמן הריצה, אישר, או שהסטורי בורד ננעל — לא דורסים
     if (sb?.status !== 'draft' || shot.approval !== 'needs_revision' || shot.revisionNote.trim() !== r.note) {
       closeFixBatch(ctx, job);
@@ -473,6 +481,22 @@ const shotRevise: JobHandler<ShotReviseRun> = {
   // תיקון אחד נכשל — שאר השוטים בסבב עדיין מקבלים תמונה חדשה
   onFinalFail: (ctx, job) => closeFixBatch(ctx, job),
 };
+
+/** שוט חדש מבקשה: השדות נשמרים, השוט מחכה לבדיקה של אוהד, והתמונה נשלחת לבד (אנלימיטד) */
+function persistNewShot(ctx: Ctx, job: Job, r: ShotReviseRun, shot: Shot, draft: boolean) {
+  // אוהד שינה את הבקשה, אישר או כתב בעצמו את השוט בזמן הריצה — לא דורסים
+  if (!draft || shot.approval !== 'pending' || shot.revisionNote.trim() !== r.note || shot.imagePrompt.trim() || shot.action.trim()) return { shotId: r.shotId, skipped: 'stale' };
+  ctx.db.prepare("UPDATE shots SET fields = ?, revision_note = '', updated_at = ? WHERE id = ?").run(json(r.fields), ctx.now().toISOString(), r.shotId);
+  emit(ctx, { projectId: job.projectId, type: 'shot.created', actor: 'claude', message: `שוט ${shot.number} נכתב לפי הבקשה "${r.note}"`, payload: { shotId: r.shotId, note: r.note } });
+  if (job.payload.image) {
+    try {
+      requestNewShotImage(ctx, job.projectId, r.shotId);
+    } catch (e) {
+      emit(ctx, { projectId: job.projectId, type: 'project.progress', actor: 'Claude', message: `שוט ${shot.number} נכתב, אבל התמונה לא נשלחה: ${e instanceof Error ? e.message : String(e)}`, payload: { shotId: r.shotId } });
+    }
+  }
+  return { shotId: r.shotId, created: true };
+}
 
 function closeFixBatch(ctx: Ctx, job: Job) {
   const batch = String(job.payload.batch ?? '');

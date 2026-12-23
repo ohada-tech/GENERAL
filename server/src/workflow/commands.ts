@@ -8,6 +8,7 @@ import {
   BRIEF_FIELD_LABELS,
   briefSchema,
   detectPlatform,
+  isBlankShot,
   projectSettingsSchema,
   referenceInputSchema,
   referencePatchSchema,
@@ -878,6 +879,7 @@ export function approveAllShots(ctx: Ctx, projectId: string) {
  */
 export function requestShotFix(ctx: Ctx, shotId: string, note: string, opts: { apply?: boolean; batch?: string; autoImage?: boolean } = {}) {
   const before = getShot(ctx.db, shotId);
+  if (before && isBlankShot(before, latestMedia(ctx, before.projectId).latest.has(`frame:${shotId}`))) return requestNewShot(ctx, shotId, note, opts);
   // הערה שנייה לאותו שוט בזמן ש-Claude עוד מתקן את הקודמת — שתיהן נכנסות לתיקון (הקודמת לא נדרסת ונעלמת)
   if (
     before &&
@@ -907,6 +909,35 @@ export function requestShotFix(ctx: Ctx, shotId: string, note: string, opts: { a
       ).job
     : null;
   return { shot, jobId: job?.id ?? null };
+}
+
+/**
+ * בקשה על שוט ריק (נוסף ב-"+"): Claude כותב שוט חדש לפי הבקשה, ואז נוצרת לו תמונה בהיגספילד — תמיד באנלימיטד.
+ * זה לא תיקון: השוט נשאר "ממתין לבדיקה", והבקשה לא נרשמת כהערת תיקון שלומדים ממנה.
+ */
+function requestNewShot(ctx: Ctx, shotId: string, text: string, opts: { apply?: boolean; autoImage?: boolean }) {
+  const { shot } = mustDraftStoryboardOfShot(ctx, shotId);
+  let note = text.trim();
+  if (!note) throw new GateError('כתוב איזה שוט ליצור', 400);
+  const p = mustProject(ctx, shot.projectId);
+  // תוספת לבקשה בזמן שהשוט עוד נכתב — שתיהן נכנסות
+  const prev = shot.revisionNote.trim();
+  if (prev && prev !== note && activeShotFixes(ctx, shot.projectId).has(shotId)) note = `${prev}\n${note}`;
+  return tx(ctx.db, () => {
+    ctx.db.prepare("UPDATE shots SET approval = 'pending', revision_note = ?, updated_at = ? WHERE id = ?").run(note, ts(ctx), shotId);
+    emit(ctx, { projectId: shot.projectId, type: 'shot.create_requested', actor: owner(ctx), message: `שוט ${shot.number} — בקשה לשוט חדש: ${note}`, payload: { shotId, note } });
+    const job =
+      opts.apply !== false && p.pipelineState !== 'stopped'
+        ? enqueueJob(ctx, {
+            projectId: shot.projectId,
+            type: 'shot.revise',
+            payload: { shotId, note, create: true, image: !!opts.autoImage && p.settings.generator === 'higgsfield' },
+            idempotencyKey: `shot.revise:${shotId}:${uid()}`,
+            actor: owner(ctx),
+          }).job
+        : null;
+    return { shot: getShot(ctx.db, shotId)!, jobId: job?.id ?? null };
+  });
 }
 
 /** "Claude יתקן את כל השוטים עם הערות" — לשוטים שההערה שלהם עדיין לא טופלה */

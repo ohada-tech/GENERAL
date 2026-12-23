@@ -54,6 +54,14 @@ function currentTakes(ctx: Ctx, projectId: string, shotIds: string[]) {
     .join('; ');
 }
 
+/** מתוך השוטים שנשלחו: אלה שאין להם עדיין שום תמונה — נוצרים מאפס ולא נערכים */
+export function newShotIds(ctx: Ctx, projectId: string, shotIds: string[]) {
+  const { latest } = latestMedia(ctx, projectId);
+  const sb = currentStoryboard(ctx.db, projectId);
+  const shots = new Map((sb ? listShots(ctx.db, sb.id) : []).map((x) => [x.id, x]));
+  return shotIds.filter((id) => shots.has(id) && !shots.get(id)!.previewAssetId && !latest.has(`frame:${id}`));
+}
+
 /** תמונות שאוהד צירף לתיקון השוטים (📎 בתיבת "מה לתקן בשוט") — רפרנסים מאושרים בקטגוריה fix */
 function fixImages(ctx: Ctx, projectId: string, shotIds: string[]) {
   const sb = currentStoryboard(ctx.db, projectId);
@@ -190,10 +198,15 @@ export function buildAgentPrompt(ctx: Ctx, projectId: string, kind: AgentKind, s
   ];
   const rules = guidance(ctx, projectId, dnaStages(kind, stage), quickFix ? 2500 : kind === 'qa' || kind === 'final_qa' ? 7000 : 5000);
   const join = (lines: string[]) => lines.filter(Boolean).join('\n');
+  const fresh = quickFix ? newShotIds(ctx, projectId, target.shotIds!) : [];
+  const newShots = fresh.length
+    ? `NEW SHOTS (ids): ${fresh.join(', ')} — these have NO image yet. This is not a fix: ignore every instruction here about editing, keeping or comparing with the "current image" for them. Create the image from the shot's own prompt fields. For continuity use as references the images of the neighbouring shots (GET /api/projects/:id/storyboard) that share its people, place or product, the shot's approved references and any image Ohad attached; keep the same faces, wardrobe, product and photographic style, but do not copy their composition.`
+    : '';
   const speed = quickFix
     ? [
         'SPEED (Ohad expects to see each new image within 1–2 minutes): open ONE Higgsfield tab and submit ALL the listed shots right away, one after another, without waiting for results (use every Unlimited slot). Then collect them. Upload EACH image the moment it is ready and passes a quick look — do not wait for the others. One take per shot; retry a shot at most once, only for a clear defect (broken anatomy, wrong text, the fix not applied). No long reports.',
-        'ACCURACY: this is an EDIT, not a new shot. Put the current image of the shot as the FIRST reference in Nano Banana Pro and write the prompt as an edit: "Keep this exact image — same place, set and its condition, people, faces, wardrobe, props, framing, light and style. Change only: <the fix>". Never redesign the location (do not make it older, poorer, dirtier or different) unless the fix says so.',
+        newShots,
+        fresh.length === target.shotIds!.length ? '' : 'ACCURACY: this is an EDIT, not a new shot. Put the current image of the shot as the FIRST reference in Nano Banana Pro and write the prompt as an edit: "Keep this exact image — same place, set and its condition, people, faces, wardrobe, props, framing, light and style. Change only: <the fix>". Never redesign the location (do not make it older, poorer, dirtier or different) unless the fix says so.',
       ]
     : [];
 
@@ -204,7 +217,7 @@ export function buildAgentPrompt(ctx: Ctx, projectId: string, kind: AgentKind, s
       ...common,
       ...speed,
       fixImages(ctx, projectId, target.shotIds),
-      "TASK: the storyboard is still a draft. These shots were corrected (Claude rewrote their prompts from Ohad's notes), but the image on each shot is the OLD one. Make a NEW storyboard image for each of them in Higgsfield (higgsfield.ai) in Ohad's Chrome, UNLIMITED ONLY.",
+      fresh.length === target.shotIds.length ? 'TASK: the storyboard is still a draft. Ohad asked for these NEW shots. Make the first storyboard image of each in Higgsfield (higgsfield.ai), UNLIMITED ONLY.' : "TASK: the storyboard is still a draft. These shots were corrected (Claude rewrote their prompts from Ohad's notes), but the image on each shot is the OLD one. Make a NEW storyboard image for each of them in Higgsfield (higgsfield.ai) in Ohad's Chrome, UNLIMITED ONLY.",
       `ONLY these shots (ids): ${ids}. GET /api/projects/:id/storyboard → "shots": for each listed shot use its corrected "imagePrompt" (plus character / wardrobe / composition), and "revisionNote" is what Ohad asked to change. Download the current image (GET /api/assets/<previewAssetId>/file with the auth header) and use it as a reference: change ONLY what the note asks for and keep everything else (characters, faces, framing, light, style) — Ohad said the rest is good. Use the approved references in "references" for that shot when there are any.`,
       `Model: Nano Banana Pro at 2K unless the project says otherwise (project imageModel: ${p.settings.imageModel}). Aspect ratio = the project's (GET /api/projects/:id → brief.aspectRatio).`,
       ...rules,

@@ -6,7 +6,7 @@
 import type { Ctx } from '../context.js';
 import { GateError, NotFoundError } from '../context.js';
 import { getMedia, getProject, getShot } from '../db/repo.js';
-import { externalRequests, latestMedia, regenerateItem, stalePreviewShots } from '../workflow/production.js';
+import { externalRequests, latestMedia, regenerateItem, stalePreviewShots, storyboardEditingAfterApproval } from '../workflow/production.js';
 import { emit } from '../workflow/events.js';
 import { requestAgentTask } from './agent-tasks.js';
 import { autopilotActive } from './autopilot/active.js';
@@ -113,6 +113,14 @@ export function regenerateFixedShots(ctx: Ctx, projectId: string, shotIds: strin
   // נדחה — לא נכשל: זה ייצא לבד בדקה הקרובה שבה אפשר (retryDeferredShotImages)
   if (deferred && !dispatched) dispatched = true;
   return { count: done.length, dispatched, error, deferred };
+}
+
+/**
+ * התמונה הראשונה של שוט שנוצר מבקשה. תמיד באנלימיטד, גם בפרויקט במסלול קרדיטים (כך אוהד ביקש).
+ * סטורי בורד שעוד לא אושר: תמונת סטורי בורד. נפתח לעריכה אחרי אישור: טייק הפקה, כמו לשאר השוטים.
+ */
+export function requestNewShotImage(ctx: Ctx, projectId: string, shotId: string) {
+  return requestAgentTask(ctx, projectId, { kind: 'hf_unlimited', stage: 'images', shotIds: [shotId], preview: !storyboardEditingAfterApproval(ctx, projectId) });
 }
 
 const FIX_NOTE = 'השוטים תוקנו בסטורי בורד — צור תמונה חדשה מהפרומפט המתוקן';

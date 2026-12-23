@@ -92,12 +92,16 @@ export function shotHistory(ctx: Ctx, shotId: string): ShotHistory {
   const events = ctx.db
     .prepare(
       `SELECT type, message, payload, created_at FROM events WHERE project_id = ?
-         AND type IN ('shot.revision_requested','shot.revised','media.redo_requested','media.regenerate') ORDER BY created_at`,
+         AND type IN ('shot.create_requested','shot.created','shot.revision_requested','shot.revised','media.redo_requested','media.regenerate') ORDER BY created_at`,
     )
     .all(pid) as Array<{ type: string; message: string; payload: string; created_at: string }>;
   for (const e of events) {
     const p = parse(e.payload);
-    if (e.type === 'shot.revision_requested') {
+    if (e.type === 'shot.create_requested') {
+      if (p.shotId === shotId) items.push({ at: e.created_at, kind: 'note', text: clip(`שוט חדש: ${String(p.note ?? '')}`) });
+    } else if (e.type === 'shot.created') {
+      if (p.shotId === shotId) items.push({ at: e.created_at, kind: 'revised', text: 'Claude כתב את השוט לפי הבקשה' });
+    } else if (e.type === 'shot.revision_requested') {
       if (p.shotId !== shotId) continue;
       const note = e.message.replace(/^שוט \d+ — נדרש תיקון:\s*/, '').trim();
       // הערה שנייה בזמן תיקון מצורפת לקודמת — מציגים רק את החדש
