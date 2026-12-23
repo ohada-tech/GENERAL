@@ -676,6 +676,20 @@ export function shotReviseSystemPrompt(defaults: { imageModel: string; animation
   ].join('\n');
 }
 
+/** שוט ריק שאוהד הוסיף ב-"+" וכתב מה הוא רוצה בו: כתיבת שוט חדש, לא עריכה */
+export function shotCreateSystemPrompt(defaults: { imageModel: string; animationModel: string }): string {
+  return [
+    storyboardSystemPrompt(defaults),
+    '',
+    "TASK NOW: write ONE new shot from the director's request. The director added an empty shot between existing ones. Fill every visual field (action, shotType, cameraAngle, composition, movement, lens, lighting, colorMood, character, wardrobe, consistencyNotes, imagePrompt, animationPrompt, imageModel, animationModel, animationModelReason). Do exactly what the request says; decide only what it leaves open.",
+    'narration and sceneIndex MUST be returned exactly unchanged — the voiceover belongs to the approved script. An empty narration stays empty.',
+    'durationSec: 2–5 seconds, by what the action needs, unless the request gives a length.',
+    'It must belong to the same film: same characters (identity and wardrobe), product, location logic, light and colour as the neighbouring shots, unless the request says otherwise. Do not repeat the framing or the action of a neighbouring shot.',
+    'imagePrompt describes a complete picture from scratch. There is no current image to edit, so never write "keep the image" or "change only".',
+    'changed: one short line in Hebrew, at most 12 words, saying what the shot shows.',
+  ].join('\n');
+}
+
 export function shotReviseUserPrompt(
   ctx: ProjectContext,
   shots: Array<ShotFields & { number: number }>,
@@ -683,21 +697,25 @@ export function shotReviseUserPrompt(
   note: string,
   /** תמונות שאוהד צירף לתיקון (רפרנסים מאושרים של השוט) — נשלחות למודל התמונה יחד עם התמונה הנוכחית */
   attached: string[] = [],
+  /** שוט ריק: הבקשה מתארת שוט חדש */
+  create = false,
 ): string {
   const strip = ({ number, ...f }: ShotFields & { number: number }) => ({ number, ...Object.fromEntries(SHOT_KEYS.map((k) => [k, (f as any)[k]])) });
   const neighbours = shots
     .filter((s) => Math.abs(s.number - target.number) <= 2 && s.number !== target.number)
-    .map((s) => ({ number: s.number, action: s.action, character: s.character, wardrobe: s.wardrobe, colorMood: s.colorMood }));
+    .map((s) => ({ number: s.number, action: s.action, character: s.character, wardrobe: s.wardrobe, colorMood: s.colorMood, ...(create ? { shotType: s.shotType, lighting: s.lighting, imagePrompt: s.imagePrompt } : {}) }));
   return [
     `BRIEF:\n${briefToText(ctx)}`,
     `NEIGHBOURING SHOTS (for continuity only, do not change):\n${JSON.stringify(neighbours, null, 2)}`,
     `SHOT ${target.number} — CURRENT (JSON):\n${JSON.stringify(strip(target), null, 2)}`,
-    `DIRECTOR'S NOTE FOR SHOT ${target.number}:\n${note}`,
-    ...(attached.length
+    `DIRECTOR'S ${create ? 'REQUEST FOR THE NEW SHOT' : 'NOTE FOR SHOT'} ${target.number}:\n${note}`,
+    ...(attached.length && create
+      ? [`THE DIRECTOR ATTACHED ${attached.length} REFERENCE IMAGE(S). They are sent to the image model (you cannot see them). In imagePrompt, refer to them explicitly ("as in the attached reference image") for whatever the request says to take from them.`]
+      : attached.length
       ? [
           `THE DIRECTOR ATTACHED ${attached.length} REFERENCE IMAGE(S) TO HIS FIX NOTES FOR THIS SHOT. They are sent to the image model together with the current image (you cannot see them). In imagePrompt, refer to them explicitly ("as in the attached reference image") for whatever the note says to take from them, and keep everything else from the current image.${attached.some(Boolean) ? `\nWhat each image is for: ${attached.filter(Boolean).join(' | ')}` : ''}`,
         ]
       : []),
-    'Return the full revised shot.',
+    create ? 'Return the full new shot.' : 'Return the full revised shot.',
   ].join('\n\n');
 }

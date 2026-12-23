@@ -20,6 +20,7 @@ import {
   KIND_STAGE,
   STAGE_HE,
   buildAgentPrompt,
+  newShotIds,
   parseAgentResult,
   restartNote,
   type AgentKind,
@@ -444,7 +445,10 @@ export function requestAgentTask(
   const id = uid();
   const at = ts(ctx);
   const planModels = plan ? [...new Set(plan.map((i) => `${modelName(i.model)} ${videoResLabel(i.resolution)}`))].join(' + ') : '';
-  const t = plan
+  const newOnly = kind === 'hf_unlimited' && stage === 'images' && !!shotIdsIn && (input.variants ?? 1) <= 1 && newShotIds(ctx, projectId, shotIdsIn).length === shotIdsIn.length;
+  const t = newOnly
+    ? `היגספילד אנלימיטד · ${shotIdsIn!.length === 1 ? 'שוט חדש' : `${shotIdsIn!.length} שוטים חדשים`}`
+    : plan
     ? `היגספילד אנלימיטד · הנפשה · ${GROUP_HE[group]} · ${planModels} · ${scope === 'pilot' ? 'פיילוט (שוט אחד)' : `${plan.length} שוטים`}`
     : kind === 'hf_unlimited' && input.preview && shotIdsIn
       ? `היגספילד אנלימיטד · תמונות סטורי בורד · תיקון (${shotIdsIn.length} שוטים)`

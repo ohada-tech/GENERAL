@@ -6,6 +6,7 @@ import {
   IMAGE_MODEL_OPTIONS,
   REFERENCE_CATEGORIES,
   SHOT_APPROVAL_LABELS,
+  isBlankShot,
   suggestLipsync,
   VERIFICATION_LABELS,
   type MediaEngine,
@@ -543,7 +544,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                 </button>
                 {shotTakes(s)}
                 {sb.status !== 'superseded' && <ShotFrameControls p={prod} shotId={s.id} shotApproved={s.approval === 'approved'} />}
-                <ShotFixBox shot={s} fixing={fixing.has(s.id)} readOnly={readOnly} onChanged={refresh} />
+                <ShotFixBox shot={s} blank={isBlankShot(s, !!frame)} fixing={fixing.has(s.id)} readOnly={readOnly} onChanged={refresh} />
                 {sb.status !== 'superseded' && (
                   <div className="row end shot-del">
                     <ConfirmButton
@@ -873,12 +874,15 @@ function ClipTakes({
 /** תיקון ישירות על כרטיס השוט: כותבים ושולחים — Claude מתקן ברקע והתמונה החדשה מחליפה את הישנה לבד */
 function ShotFixBox({
   shot,
+  blank = false,
   fixing,
   readOnly,
   onChanged,
   panel,
 }: {
   shot: Shot;
+  /** שוט ריק שנוסף ב-+: כותבים איזה שוט ליצור, לא מה לתקן */
+  blank?: boolean;
   fixing: boolean;
   readOnly: boolean;
   onChanged: () => Promise<void>;
@@ -903,7 +907,7 @@ function ShotFixBox({
       return cur.filter((_, j) => j !== i);
     });
   const send = async () => {
-    const text = note.trim() || (files.length ? 'לפי התמונה שצירפתי' : '');
+    const text = note.trim() || (files.length ? 'לפי התמונה שצירפתי' : blank && !fixing ? shot.revisionNote.trim() : '');
     if (!text) return;
     const r = await act.run(async () => {
       for (const f of files) await api.upload(`/api/shots/${shot.id}/fix-image?note=${encodeURIComponent(text.slice(0, 300))}`, f.file);
@@ -920,14 +924,16 @@ function ShotFixBox({
   const hasNote = !!shot.revisionNote?.trim();
   if (panel && readOnly && !hasNote) return null;
   return (
-    <div className={`shot-fix${panel ? ' panel' : ''}`} onMouseDown={panel ? (e) => e.stopPropagation() : undefined}>
-      {panel && !readOnly && <strong className="shot-fix-title">✏️ מה לתקן בשוט {shot.number}?</strong>}
+    <div className={`shot-fix${panel ? ' panel' : ''}${blank ? ' create' : ''}`} onMouseDown={panel ? (e) => e.stopPropagation() : undefined}>
+      {panel && !readOnly && <strong className="shot-fix-title">{blank ? '✨ איזה שוט חדש ליצור?' : `✏️ מה לתקן בשוט ${shot.number}?`}</strong>}
       {hasNote && (
-        <div className={`small ${shot.approval === 'needs_revision' ? 'warn-text' : 'ok-text'}`} title={shot.revisionNote}>
+        <div className={`small ${shot.approval === 'needs_revision' || (blank && !fixing) ? 'warn-text' : 'ok-text'}`} title={shot.revisionNote}>
           {fixing ? (
             <>
-              <span className="spinner" /> Claude מתקן: {shot.revisionNote}
+              <span className="spinner" /> {blank ? 'Claude כותב את השוט' : 'Claude מתקן'}: {shot.revisionNote}
             </>
+          ) : blank ? (
+            <>השוט עוד לא נוצר: {shot.revisionNote}</>
           ) : shot.approval === 'needs_revision' ? (
             <>↺ לתיקון: {shot.revisionNote}</>
           ) : (
@@ -938,8 +944,8 @@ function ShotFixBox({
       {!readOnly && (
         <div className="shot-fix-row">
           <textarea
-            rows={panel ? 5 : 1}
-            placeholder={panel ? 'כתוב מה לשנות בתמונה, תוך כדי שאתה מסתכל עליה. Enter שולח, Shift+Enter שורה חדשה' : '✏️ מה לתקן בשוט הזה?'}
+            rows={panel ? 5 : blank ? 3 : 1}
+            placeholder={blank ? '✨ איזה שוט חדש ליצור?' : panel ? 'כתוב מה לשנות בתמונה, תוך כדי שאתה מסתכל עליה. Enter שולח, Shift+Enter שורה חדשה' : '✏️ מה לתקן בשוט הזה?'}
             value={note}
             disabled={act.busy}
             onChange={(e) => {
@@ -961,8 +967,8 @@ function ShotFixBox({
             }}
           />
           <div className="shot-fix-actions">
-            <button type="button" className="btn btn-sm" disabled={act.busy || (!note.trim() && !files.length)} onClick={() => void send()} title="שולח: Claude מתקן את השוט ברקע ותמונה חדשה מחליפה את הישנה כאן לבד (הקריינות לא משתנה)">
-              {panel ? 'שלח תיקון' : 'תקן'}
+            <button type="button" className="btn btn-sm" disabled={act.busy || (!note.trim() && !files.length && !(blank && !fixing && hasNote))} onClick={() => void send()} title={blank ? 'Claude כותב את השוט לפי הבקשה, והתמונה נוצרת בהיגספילד באנלימיטד ועולה לכאן לבד' : 'שולח: Claude מתקן את השוט ברקע ותמונה חדשה מחליפה את הישנה כאן לבד (הקריינות לא משתנה)'}>
+              {blank ? (hasNote && !fixing && !note.trim() ? 'נסה שוב' : 'צור שוט') : panel ? 'שלח תיקון' : 'תקן'}
             </button>
             <button type="button" className="btn btn-sm" disabled={act.busy || files.length >= 4} onClick={() => fileInput.current?.click()} title="לצרף תמונה לתיקון (רפרנס). אפשר גם להדביק תמונה בתיבה עם Ctrl+V" aria-label="צרף תמונה">
               📎{panel ? ' צרף תמונה' : ''}
@@ -993,7 +999,7 @@ function ShotFixBox({
           ))}
         </div>
       )}
-      {panel && sent && !note && <div className="small ok-text">✓ התיקון נשלח. אפשר לעבור לשוט הבא ולהמשיך לכתוב.</div>}
+      {panel && sent && !note && <div className="small ok-text">✓ {blank ? 'הבקשה' : 'התיקון'} נשלח{blank ? 'ה' : ''}. אפשר לעבור לשוט הבא ולהמשיך לכתוב.</div>}
       <InlineError error={act.error} onClose={act.clearError} />
     </div>
   );
@@ -1306,7 +1312,7 @@ function ShotEditor({
               </div>
             )}
             {/* מה לתקן — מיד מתחת לתמונה, נשארת על המסך בזמן גלילה בשדות */}
-            <ShotFixBox shot={shot} fixing={fixing} readOnly={readOnly} onChanged={onChanged} panel />
+            <ShotFixBox shot={shot} blank={isBlankShot(shot, !!imageUrl)} fixing={fixing} readOnly={readOnly} onChanged={onChanged} panel />
           </div>
 
           {!readOnly && (
