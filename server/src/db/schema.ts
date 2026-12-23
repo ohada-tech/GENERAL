@@ -735,4 +735,7 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE client_feedback ADD COLUMN received_at TEXT;
   ALTER TABLE client_feedback ADD COLUMN about_version_id TEXT;
   `,
+  /* לב אדום על תסריט (אוהד 23.12: "לסמן תסריט כמועדף") — סימון אישי, לא משנה סטטוס או אישור */ `
+  ALTER TABLE script_versions ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

@@ -57,6 +57,7 @@ export const mapScript = (r: Row): ScriptVersion => ({
   changeNote: r.change_note,
   createdBy: r.created_by,
   createdAt: r.created_at,
+  favorite: !!r.favorite,
 });
 
 export const mapStoryboard = (r: Row): Storyboard => ({
@@ -321,6 +322,20 @@ export const listJobs = (db: DB, projectId: string, limit = 50) =>
   (
     db.prepare('SELECT * FROM jobs WHERE project_id = ? ORDER BY created_at DESC LIMIT ?').all(projectId, limit) as Row[]
   ).map(mapJob);
+
+/** כל הנחיות התיקון לתסריט, מהחדשה לישנה, עם מספר הגרסה שעליה ניתנו (בלי תקרה: זה רקורד מלא) */
+export const listScriptNotes = (db: DB, projectId: string) =>
+  (db.prepare("SELECT * FROM jobs WHERE project_id = ? AND type = 'script.revise' ORDER BY created_at DESC").all(projectId) as Row[])
+    .map(mapJob)
+    .filter((j) => String(j.payload.feedback ?? '').trim())
+    .map((j) => ({
+      id: j.id,
+      text: String(j.payload.feedback),
+      by: j.payload.improveBy === 'claude' ? ('claude' as const) : ('openai' as const),
+      status: j.status,
+      createdAt: j.createdAt,
+      versionLabel: getScript(db, String(j.payload.baseVersionId ?? ''))?.label ?? null,
+    }));
 
 export const getJob = (db: DB, id: string) => {
   const r = db.prepare('SELECT * FROM jobs WHERE id = ?').get(id) as Row | undefined;

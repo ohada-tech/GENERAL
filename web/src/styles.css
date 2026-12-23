@@ -451,6 +451,7 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .ms-done { color: var(--ok); }
 .ms-open { color: var(--muted); }
 .sticky-bar select { width: auto; max-width: 260px; }
+.sticky-bar > .row { flex-wrap: wrap; min-width: 0; }
 .sticky-bar { position: sticky; top: calc(var(--topbar-h, 60px) + var(--sticky-bar-h, 0px) + 8px); transition: top 0.28s var(--ease); z-index: 10; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 10px 14px; box-shadow: var(--shadow); }
 
 /* ============================================================
@@ -476,6 +477,9 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .versions { display: flex; flex-direction: column; gap: 8px; position: sticky; top: calc(76px + var(--sticky-bar-h, 0px)); transition: top 0.28s var(--ease); }
 .version-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow: auto; }
 .version-item { width: 100%; text-align: start; font: inherit; color: var(--text); cursor: pointer; display: flex; flex-direction: column; gap: 2px; padding: 9px 11px; border-radius: var(--r-md); border: 1px solid var(--border); background: var(--surface-2); }
+.version-list > li { position: relative; }
+.like-version { position: absolute; top: 34px; inset-inline-end: 8px; width: 26px; height: 26px; display: grid; place-items: center; font-size: 17px; border-radius: 6px; background: transparent; color: var(--faint); }
+.like-version:hover, .like-version.on { color: #e11d48; }
 .version-item:hover { border-color: var(--border-strong); }
 .version-item.on { border-color: var(--brand-violet); box-shadow: 0 0 0 1px var(--brand-violet); }
 /* מעקב מול הלקוח: תגים בכרטיס הגרסה + כרטיס "מול הלקוח" */
@@ -530,7 +534,17 @@ button.chg-dot:hover { background: var(--brand-violet); }
 .diff-changed td { background: var(--warn-bg); }
 .diff-added td { background: var(--ok-bg); }
 .diff-removed td { background: var(--danger-bg); }
-.diff-hl { background: var(--hl); border-radius: 3px; }
+.diff-hl { background: var(--hl); border-radius: 3px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+/* השוואת גרסאות: קריינות גדולה ומודגשת, והוויזואל מתחת לקו, קטן ובשורות צמודות */
+.diff-table { table-layout: fixed; }
+.diff-table th:first-child { width: 32px; }
+.diff-table td { padding: 14px 10px; }
+.cmp-cell { display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
+.cmp-vo { font-size: 19px; font-weight: 700; line-height: 1.35; color: var(--text); }
+.cmp-label { display: block; font-size: 11px; color: var(--muted); line-height: 1.3; margin-bottom: 2px; }
+.cmp-text { font-size: 13px; font-weight: 500; line-height: 1.3; white-space: pre-line; }
+.cmp-visual { border-top: 1px solid var(--border-strong); padding-top: 8px; font-size: 13px; line-height: 1.3; color: var(--text-2); }
+@media (max-width: 700px) { .cmp-vo { font-size: 16px; } }
 .comments { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .comments li { background: var(--surface-2); padding: 9px 12px; border-radius: var(--r-md); }
 
@@ -744,6 +758,12 @@ button.chg-dot:hover { background: var(--brand-violet); }
 .devchat-img { max-width: 100%; max-height: 180px; border-radius: 8px; display: block; }
 .devchat-compose { border-top: 1px solid var(--border); padding: 10px 12px; }
 .devchat-compose textarea { width: 100%; resize: vertical; }
+.devchat-compose .row > .grow { min-width: 0; }
+.devchat-rec { display: inline-flex; align-items: center; gap: 6px; }
+.devchat-rec.on { color: #e11d48; border-color: color-mix(in srgb, #e11d48 45%, var(--border)); }
+.devchat-rec-dot { width: 8px; height: 8px; border-radius: 50%; background: #e11d48; animation: rec-blink 1.2s ease-in-out infinite; }
+@keyframes rec-blink { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .devchat-rec-dot { animation: none; } }
 .devchat-thumb { position: relative; display: inline-block; }
 .devchat-thumb img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; display: block; }
 .devchat-thumb .icon-btn { position: absolute; top: -6px; inset-inline-end: -6px; padding: 0 4px; background: var(--surface); border-radius: 50%; }
@@ -773,6 +793,9 @@ button.chg-dot:hover { background: var(--brand-violet); }
 .improve-row textarea { resize: vertical; min-height: 44px; }
 .last-note { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
 .last-note-text { white-space: pre-wrap; color: var(--text-2); }
+.note-history { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 8px; display: flex; flex-direction: column; gap: 10px; max-height: 420px; overflow: auto; }
+.note-item { border-bottom: 1px solid var(--border); padding-bottom: 10px; display: flex; flex-direction: column; gap: 3px; }
+.note-item:last-child { border-bottom: 0; }
 
 /* ========== מסך "היום" (דשבורד) ========== */
 .today { display: flex; flex-direction: column; gap: 24px; }
@@ -950,7 +973,7 @@ button.chg-dot:hover { background: var(--brand-violet); }
   .topbar { min-height: 48px; padding-block: 4px; }
   .brand-logo { height: 36px; }
   .proj-sticky { display: flex; align-items: center; gap: 10px; padding-block: 4px; }
-  .proj-sticky-row { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; max-width: none; margin: 0; gap: 6px; }
+  .proj-sticky-row { flex: 0 0 auto; flex-wrap: nowrap; min-width: 0; max-width: none; margin: 0; gap: 6px; }
   .proj-sticky-row .grow, .proj-sticky-progress, .proj-sticky-row .badge { display: none; }
   .proj-sticky-name { max-width: 22ch; font-size: 14px; }
   .proj-sticky-tabs { flex: 1 1 auto; min-width: 0; margin: 0; }
@@ -1047,7 +1070,7 @@ button.chg-dot:hover { background: var(--brand-violet); }
 .ph-actions .btn-danger-ghost { color: #ffb4b4; }
 
 .proj-layout { display: grid; grid-template-columns: 228px minmax(0, 1fr); gap: 22px; align-items: start; margin-top: 18px; }
-.proj-content { min-width: 0; }
+.proj-content { min-width: 0; min-height: 100vh; /* בזמן טעינה הדף לא מתכווץ והגלילה לא קופצת */ }
 .rail {
   position: sticky; top: calc(var(--topbar-h, 60px) + var(--sticky-bar-h, 0px) + 12px); transition: top 0.28s var(--ease);
   background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 10px;
@@ -1296,6 +1319,9 @@ button.chg-dot:hover { background: var(--brand-violet); }
   .topbar-side::-webkit-scrollbar { display: none; }
   .topbar-side > * { flex: 0 0 auto; }
   .topbar-side .tag { white-space: nowrap; }
+  /* שורות בתוך לשונית נשברות במקום להרחיב את כל העמוד הצידה */
+  .proj-content { overflow-x: clip; }
+  .proj-content .row { flex-wrap: wrap; min-width: 0; }
   .usage-line { gap: 2px 10px; }
 }
 

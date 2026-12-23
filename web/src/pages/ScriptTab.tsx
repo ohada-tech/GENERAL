@@ -29,6 +29,7 @@ import { ConfirmButton, Empty, ErrorBox, Field, InlineError, Loading, ModeTag, S
 import { api, isCloud, useAction, useApi } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
 import type { TabProps } from './ProjectPage';
+import { LikeButton } from '../components/LikeButton';
 import { Icon } from '../components/Icon';
 
 /**
@@ -202,6 +203,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
                 )}
                 <TrailChips t={data?.clientTrail?.versions[v.id]} />
               </button>
+              <LikeButton kind="script" variant="version" id={v.id} liked={!!v.favorite} onChanged={() => void refresh()} />
             </li>
           ))}
         </ul>
@@ -1119,11 +1121,21 @@ function Compare({
 function SceneCell({ s, fields }: { s: ScriptContent['scenes'][number]; fields: string[] }) {
   const hl = (f: string) => (fields.includes(f) ? 'diff-hl' : '');
   return (
-    <div className="small">
-      <div className={hl('narration')} dir="auto"><Icon n="mic" holo /> {s.narration}</div>
-      {s.onScreenText && <div className={hl('onScreenText')} dir="auto">🅣 {s.onScreenText}</div>}
-      <div className={hl('visualAction')} dir="auto"><Icon n="clapper" holo /> {s.visualAction}</div>
-      <div className={`muted ${hl('estDurationSec')}`}>{s.estDurationSec}ש׳</div>
+    <div className="cmp-cell">
+      {/* הקריינות היא הטקסט הראשי: גדולה ומודגשת. הוויזואל מופרד ממנה בקו, קטן וצפוף (אוהד 23.12) */}
+      <div className="cmp-vo" dir="auto">
+        <Icon n="mic" holo /> <span className={hl('narration')}>{s.narration}</span>
+      </div>
+      {s.onScreenText && (
+        <div className="cmp-text">
+          <span className="cmp-label">על המסך</span>
+          <div dir="auto"><span className={hl('onScreenText')}>{s.onScreenText}</span></div>
+        </div>
+      )}
+      <div className="cmp-visual">
+        <span className="cmp-label"><Icon n="clapper" holo /> ויזואל · <span className={hl('estDurationSec')}>{s.estDurationSec} שנ׳</span></span>
+        <div dir="auto"><span className={hl('visualAction')}>{s.visualAction}</span></div>
+      </div>
     </div>
   );
 }
@@ -1283,6 +1295,8 @@ function ManualScriptAdd({
 }
 
 /** "שפר עם ChatGPT / Claude":מודל אחד עובר על כל התסריט כבמאי ומחזיר גרסה משופרת. הערה אופציונלית מכוונת אותו. */
+type ScriptNote = { id: string; text: string; by: 'openai' | 'claude'; status: string; createdAt: string; versionLabel: string | null };
+
 function ImproveBar({
   projectId,
   version,
@@ -1309,6 +1323,9 @@ function ImproveBar({
   const jobs = useApi<Job[]>(isCloud() ? null : `/api/projects/${projectId}/jobs`, { pollMs: running ? 4000 : 0 });
   const last = (jobs.data ?? []).find((j) => j.type === 'script.revise' && j.payload.improveBy && String(j.payload.feedback ?? '').trim());
   const [showAll, setShowAll] = useState(false);
+  // "הצג הכול": כל הנחיות התיקון שניתנו בפרויקט, לא רק האחרונה
+  const notes = useApi<{ notes: ScriptNote[] }>(showAll && !isCloud() ? `/api/projects/${projectId}/script-notes` : null, { pollMs: running ? 4000 : 0 });
+  const older = (notes.data?.notes ?? []).filter((n) => n.id !== last?.id);
   // "כתוב מחדש": תסריט חדש מהעובדות והכיוון, עם QA — לא ליטוש של הנוסח הקיים ("⚡ מהיר": בלי סבבי QA)
   const [fast] = useFastScript();
   const rewrite = async () => {
@@ -1418,7 +1435,28 @@ function ImproveBar({
               </button>
             </span>
           </div>
-          <div className={showAll ? 'last-note-text' : 'last-note-text clamp-2'}>{String(last.payload.feedback)}</div>
+          <div className={showAll ? 'last-note-text' : 'last-note-text clamp-2'} dir="auto">{String(last.payload.feedback)}</div>
+          {showAll && (
+            <div className="note-history">
+              <span className="muted">
+                {notes.data ? (older.length ? `כל ההנחיות הקודמות (${older.length})` : 'אין הנחיות קודמות בפרויקט הזה') : notes.error ? `לא נטען: ${notes.error}` : 'טוען…'}
+              </span>
+              {older.map((n) => (
+                <div key={n.id} className="note-item">
+                  <div className="row between wrap gap-s">
+                    <span className="muted">
+                      {n.versionLabel ? `על v${n.versionLabel} · ` : ''}{n.by === 'claude' ? 'Claude' : 'ChatGPT'} · {fmtDateTime(n.createdAt)}
+                      {n.status === 'cancelled' ? ' · בוטלה' : n.status === 'failed' ? ' · נכשלה' : ''}
+                    </span>
+                    <button className="btn-link small" onClick={() => setNote(n.text)} title="מעתיק את ההנחיה לתיבה — אפשר לערוך ולשלוח שוב">
+                      ↺ השתמש שוב
+                    </button>
+                  </div>
+                  <div className="last-note-text" dir="auto">{n.text}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
       <InlineError error={act.error} onClose={act.clearError} />

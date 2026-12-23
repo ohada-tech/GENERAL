@@ -57,30 +57,48 @@ export const api = {
   },
 };
 
+/**
+ * התשובה האחרונה לכל כתובת שמתרעננת לבד (pollMs). חזרה ללשונית מציגה אותה מיד ומרעננת ברקע,
+ * במקום לרוקן את העמוד ל"טוען…" — זה מה שכיווץ את הדף והקפיץ את הגלילה (אוהד 20.12: "קפיצות, מרצד").
+ */
+const lastData = new Map<string, unknown>();
+const remember = (url: string, d: unknown) => {
+  lastData.delete(url);
+  lastData.set(url, d);
+  if (lastData.size > 60) lastData.delete(lastData.keys().next().value!);
+};
+if (typeof window !== 'undefined') window.addEventListener('apos:unauthorized', () => lastData.clear());
+
 /** טעינת נתונים עם מצבי loading/error ורענון תקופתי אופציונלי. */
 export function useApi<T>(url: string | null, opts: { pollMs?: number } = {}) {
-  const [data, setData] = useState<T | null>(null);
+  const cached = () => (url && opts.pollMs ? ((lastData.get(url) as T | undefined) ?? null) : null);
+  const [data, setData] = useState<T | null>(cached);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const urlRef = useRef(url);
   urlRef.current = url;
+  const keep = useRef(false);
+  keep.current = !!opts.pollMs;
 
   const load = useCallback(async () => {
-    if (!urlRef.current) return;
+    const u = urlRef.current;
+    if (!u) return;
     try {
-      const d = await api.get<T>(urlRef.current);
+      const d = await api.get<T>(u);
+      if (keep.current) remember(u, d);
+      if (u !== urlRef.current) return; // תשובה של כתובת קודמת לא דורסת את הנוכחית
       setData(d);
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (u === urlRef.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setLoading(false);
+      if (u === urlRef.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     setLoading(true);
-    setData(null);
+    setData(cached());
     void load();
   }, [url, load]);
 

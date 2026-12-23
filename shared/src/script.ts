@@ -66,6 +66,8 @@ export interface ScriptVersion {
   changeNote: string;
   createdBy: string;
   createdAt: string;
+  /** לב אדום: תסריט שסומן כמועדף (סימון אישי, לא סטטוס) */
+  favorite?: boolean;
 }
 
 /** קצב דיבור משוער למילים בשנייה — לבדיקת התאמה בין קריינות לתזמון. */
