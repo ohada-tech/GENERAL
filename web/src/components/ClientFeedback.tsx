@@ -2,7 +2,7 @@
  * הערות לקוח: Google Doc / Word / טקסט ← רשימת הערות לבדיקה (מה נכלל, לאיזו סצנה) ← תיקון אחד של התסריט.
  * על הגרסה שנוצרה מוצגת טבלה: כל הערה ← מה השתנה בסצנה שלה.
  */
-import type { ScriptContent, ScriptVersion } from '@apos/shared';
+import { whyNotAdoptable, type ScriptContent, type ScriptVersion } from '@apos/shared';
 import { useEffect, useRef, useState } from 'react';
 import { api, useAction } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
@@ -44,7 +44,7 @@ export interface FeedbackImport {
   id: string;
   baseVersionId: string;
   resultVersionId: string | null;
-  source: 'gdoc' | 'docx' | 'text' | 'call';
+  source: 'gdoc' | 'docx' | 'text' | 'call' | 'link';
   sourceName: string;
   detectedLabel: string | null;
   items: FeedbackItem[];
@@ -55,7 +55,7 @@ export interface FeedbackImport {
 }
 
 const KIND: Record<Kind, string> = { comment: 'הערה במסמך', suggestion: 'הצעת שינוי', edit: 'עריכה ישירה', note: 'הערה' };
-const SOURCE: Record<FeedbackImport['source'], string> = { gdoc: 'Google Doc', docx: 'Word', text: 'טקסט', call: 'שיחה' };
+const SOURCE: Record<FeedbackImport['source'], string> = { gdoc: 'Google Doc', docx: 'Word', text: 'טקסט', call: 'שיחה', link: 'הלקוח ערך בקישור' };
 const VERDICT: Record<Verdict, [string, string]> = {
   agree: ['מסכים', 'ok'],
   partly: ['חלקית', 'warn'],
@@ -117,6 +117,17 @@ export function ClientFeedbackImport({
   const apply = async () => {
     if (!imp) return;
     const r = await act.run(() => api.post(`/api/feedback/${imp.id}/apply`, { items, baseVersionId: baseId }));
+    if (r) {
+      await onDone();
+      onClose();
+    }
+  };
+
+  // כל מה שמסומן הוא עריכה ישירה של הלקוח ← אפשר לקלוט את המילים שלו בדיוק
+  const whyNot = whyNotAdoptable(items);
+  const adopt = async () => {
+    if (!imp) return;
+    const r = await act.run(() => api.post(`/api/feedback/${imp.id}/adopt`, { items, baseVersionId: baseId }));
     if (r) {
       await onDone();
       onClose();
@@ -306,8 +317,9 @@ export function ClientFeedbackImport({
                     ))}
                   </select>
                 </div>
+                {it.quote && it.kind === 'edit' && imp.source === 'link' && <div className="small muted">במקום: "{it.quote}"</div>}
                 {it.quote && it.kind !== 'edit' && <div className="small muted clamp-2">על: "{it.quote}"</div>}
-                <textarea rows={Math.min(6, Math.max(2, Math.ceil(it.text.length / 90)))} value={it.text} onChange={(e) => patch(it.id, { text: e.target.value })} />
+                <textarea rows={Math.min(8, Math.max(2, it.text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 90)), 0)))} value={it.text} onChange={(e) => patch(it.id, { text: e.target.value })} />
                 {(() => {
                   const o = opinion(it.id);
                   if (!o) return null;
@@ -351,6 +363,11 @@ export function ClientFeedbackImport({
             </button>
           </div>
           <div className="row gap-s wrap">
+            {imp.source === 'link' && (
+              <button className="btn" disabled={act.busy || running || !!whyNot || !base} onClick={adopt} title={whyNot ?? 'נוצרת גרסה חדשה עם המילים של הלקוח בדיוק, בלי ניסוח מחדש'}>
+                <Icon n="check" /> קלוט את הנוסח של הלקוח
+              </button>
+            )}
             <button className="btn" disabled={act.busy || running || !chosen.length || !base} onClick={apply} title="ChatGPT מתקן, Claude בודק — נוצרת גרסה חדשה">
               <Icon n="sparkle" holo /> תקן את v{base?.label} לפי {chosen.length} הערות
             </button>
@@ -359,6 +376,7 @@ export function ClientFeedbackImport({
                 ? `רק סצנות ${[...new Set(chosen.flatMap((it) => it.scenes))].sort((a, b) => a - b).map((s) => s + 1).join(', ')} ישתנו`
                 : 'יש הערה כללית — כל התסריט פתוח לתיקון'}
             </span>
+            {imp.source === 'link' && whyNot && chosen.length > 0 && <span className="small muted">אי אפשר לקלוט כמו שזה: {whyNot}</span>}
           </div>
         </>
       )}

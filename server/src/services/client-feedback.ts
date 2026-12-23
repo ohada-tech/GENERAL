@@ -55,7 +55,7 @@ export interface FeedbackImport {
   projectId: string;
   baseVersionId: string;
   resultVersionId: string | null;
-  source: 'gdoc' | 'docx' | 'text' | 'call';
+  source: 'gdoc' | 'docx' | 'text' | 'call' | 'link';
   sourceName: string;
   detectedLabel: string | null;
   items: FeedbackItem[];
@@ -219,6 +219,9 @@ export function parseDocx(buf: Buffer): Parsed {
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const FIELD_LABEL = { narration: 'קריינות', onScreenText: 'טקסט על המסך', visualAction: 'מה רואים' } as const;
+/** הניסוח של עריכה ישירה ברשימת ההערות */
+export const editText = (who: string, field: keyof typeof FIELD_LABEL, now: string) =>
+  now ? `${who} שינה את "${FIELD_LABEL[field]}" ל: "${now}"` : `${who} מחק את "${FIELD_LABEL[field]}"`;
 /** שורות של התבנית שלנו (קווים למילוי, חתימה) — לא הערות */
 const TEMPLATE_LINE = /^(הערות:?\s*_*|Notes:?\s*_*|_+|שם:\s*_+.*|Name:\s*_+.*|.*☐\s*(מאושר|Approved).*)$/;
 
@@ -293,7 +296,7 @@ export function itemsFromDocx(p: Parsed, base: ScriptContent): FeedbackItem[] {
           kind: 'edit',
           author,
           quote: scene[f],
-          text: now ? `${author || 'הלקוח'} שינה את "${FIELD_LABEL[f]}" ל: "${now}"` : `${author || 'הלקוח'} מחק את "${FIELD_LABEL[f]}"`,
+          text: editText(author || 'הלקוח', f, now),
           scenes: [n - 1],
           include: true,
           field: f,

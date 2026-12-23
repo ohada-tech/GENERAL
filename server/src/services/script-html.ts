@@ -2,11 +2,13 @@
  * תסריט כדף לצפייה בדפדפן ולשמירה כ-PDF: אותו תוכן ומיתוג כמו קובץ ה-Word, בלי מידע פנימי.
  * נפתח בכל מחשב וטלפון; "שמור כ-PDF" משתמש בהדפסה של הדפדפן (A4, בלי סרגל הכלים).
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { computeTiming, isEnglishScript, STORY_ROLE_LABELS, STORY_ROLE_LABELS_EN, type ScriptVersion } from '@apos/shared';
 import { REPO_ROOT } from '../config.js';
 import type { BrandImage } from './branding.js';
+import { EDIT_CSS, editParts } from './script-html-edit.js';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const lines = (s: string) => (s.trim() ? esc(s).replace(/\r?\n/g, '<br>') : '—');
@@ -30,6 +32,8 @@ export function scriptHtml(input: {
   ownerName?: string;
   /** נפתח מקישור ששלחו ללקוח: סרגל השמירה בשפת התסריט */
   forClient?: boolean;
+  /** הלקוח יכול לערוך את הנוסח בדף ולשלוח (רק מקישור אמיתי) */
+  editable?: boolean;
   /** מספר הגרסה שהלקוח רואה (1, 2…) במקום המספור הפנימי של המערכת */
   versionLabel?: string;
 }): string {
@@ -49,6 +53,11 @@ export function scriptHtml(input: {
   const dirAttr = en ? 'ltr' : 'rtl';
   const docTitle = `${input.projectName} - ${L.script} ${input.versionLabel ? `${L.version} ${shownLabel}` : shownLabel}`;
 
+  // המפתח לטיוטה בדפדפן של הלקוח: תוכן אחר = טיוטה אחרת
+  const edit = input.editable ? editParts(en, crypto.createHash('sha1').update(JSON.stringify(c.scenes)).digest('hex').slice(0, 12)) : null;
+  const cell = (i: number, f: 'narration' | 'onScreenText' | 'visualAction', label: string) =>
+    edit ? ` data-i="${i}" data-id="${esc(c.scenes[i].id)}" data-f="${f}" data-label="${esc(label)}" data-o="${esc(c.scenes[i][f])}"` : '';
+
   const brandBlock = genesis
     ? `<div class="band">${input.genesisLogo ? `<img src="${dataUri(input.genesisLogo)}" alt="Genesis">` : '<span class="band-word">GENESIS</span>'}</div>
        <div class="maker">${esc(input.ownerName || 'Ohad Alfi')}</div>`
@@ -58,9 +67,9 @@ export function scriptHtml(input: {
     .map(
       (s, i) => `<tr>
         <td class="n"><b>${i + 1}</b><span>${esc(roles[s.storyRole] ?? '')}</span></td>
-        <td dir="auto" class="vo">${lines(s.narration)}</td>
-        <td dir="auto" class="ost">${lines(s.onScreenText)}</td>
-        <td dir="auto" class="vis">${lines(s.visualAction)}</td>
+        <td dir="auto" class="vo"${cell(i, 'narration', L.head[1])}>${lines(s.narration)}</td>
+        <td dir="auto" class="ost"${cell(i, 'onScreenText', L.head[2])}>${lines(s.onScreenText)}</td>
+        <td dir="auto" class="vis"${cell(i, 'visualAction', L.head[3])}>${lines(s.visualAction)}</td>
         <td class="dur">${s.estDurationSec || '—'}</td>
       </tr>`,
     )
@@ -102,7 +111,7 @@ export function scriptHtml(input: {
   .approve .sign { display: flex; gap: 24px; flex-wrap: wrap; color: var(--muted); font-size: 13px; margin-top: 14px; }
   .approve .sign b { color: var(--ink); font-weight: 400; }
   @media (max-width: 700px) { .page { margin: 0; padding: 18px 14px; box-shadow: none; } table { table-layout: auto; font-size: 12px; } }
-  @page { size: A4; margin: 12mm; }
+${edit ? EDIT_CSS : ''}  @page { size: A4; margin: 12mm; }
   @media print {
     body { background: #fff; }
     .bar { display: none; }
@@ -112,18 +121,20 @@ export function scriptHtml(input: {
 </style>
 </head>
 <body>
-  <div class="bar"><button type="button" onclick="window.print()">${en ? '⬇ Save as PDF' : '⬇ שמור כ-PDF'}</button><span>${en ? 'In the print window choose “Save as PDF”' : 'בחלון שנפתח: יעד ← "שמירה כ-PDF"'}</span></div>
+  <div class="bar"><button type="button" onclick="window.print()">${en ? '⬇ Save as PDF' : '⬇ שמור כ-PDF'}</button>${edit?.button ?? ''}<span class="ed-off">${en ? 'In the print window choose “Save as PDF”' : 'בחלון שנפתח: יעד ← "שמירה כ-PDF"'}</span></div>
   <main class="page">
     ${brandBlock}
     <h1 dir="auto">${esc(c.title || input.projectName)}</h1>
     ${c.logline ? `<p class="logline" dir="auto">${esc(c.logline)}</p>` : ''}
     <div class="meta">${showProject ? `<b>${L.project}:</b> <bdi dir="auto">${esc(input.projectName)}</bdi>` : ''}${input.clientName ? `${showProject ? ' &nbsp;·&nbsp; ' : ''}<b>${L.client}:</b> <bdi dir="auto">${esc(input.clientName)}</bdi>` : ''}</div>
     <div class="meta"><b>${L.version}:</b> ${esc(shownLabel)} &nbsp;·&nbsp; <b>${L.date}:</b> ${fmtDate(v.createdAt, en)}${total ? ` &nbsp;·&nbsp; <b>${L.length}:</b> ${Math.round(total)} ${L.seconds}` : ''}</div>
+    ${edit?.top ?? ''}
     <table>
       <colgroup><col style="width:8%"><col style="width:36%"><col style="width:20%"><col style="width:28%"><col style="width:8%"></colgroup>
       <thead><tr>${L.head.map((h) => `<th>${h}</th>`).join('')}</tr></thead>
       <tbody>${rows}</tbody>
     </table>
+    ${edit?.extra ?? ''}
     <section class="approve">
       <h2>${L.approval}</h2>
       <div class="fill">${L.notes}:</div>
@@ -131,6 +142,7 @@ export function scriptHtml(input: {
       <div class="sign"><span>${L.name}: ____________________</span><span>${L.date}: ____________</span><b>☐ ${L.approved} &nbsp; ☐ ${L.changes}</b></div>
     </section>
   </main>
+  ${edit ? `${edit.foot}${edit.script}` : ''}
 </body>
 </html>`;
 }

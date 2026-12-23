@@ -21,6 +21,7 @@ import { lockToTargets, scopeLabel, targetScenes } from '../workflow/revision-sc
 import { improveScript, type JsonCapableProvider } from '../providers/collab.js';
 import type { FeedbackReview } from '../services/client-feedback.js';
 import { runFeedbackReview, saveReview } from '../services/feedback-review.js';
+import { closeClientEditAlerts } from '../services/client-edits.js';
 import { runCreativePipeline, runFastScript } from '../services/creative.js';
 import { needsOwner, resolveAttention } from '../services/attention.js';
 import { saveScriptQuality } from '../services/script-calibrate.js';
@@ -286,6 +287,7 @@ const scriptRevise: JobHandler<ScriptRun & { baseId: string; feedback: string; t
     flagIfStuck(ctx, job.projectId, out.label, r.draft.data.qa);
     if (fromClient) {
       ctx.db.prepare("UPDATE client_feedback SET result_version_id = ?, status = 'applied' WHERE id = ?").run(out.scriptVersionId, fromClient);
+      closeClientEditAlerts(ctx, fromClient);
     }
     return out;
   },
