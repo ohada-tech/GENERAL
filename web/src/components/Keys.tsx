@@ -20,6 +20,8 @@ export interface KeyStatus {
   via?: { label: string; online: boolean; always: boolean } | null;
   /** ה-API החזיר "אין קרדיט" */
   quotaError?: string | null;
+  /** Claude Code במחשב התנתק מהחשבון */
+  loginLost?: boolean;
 }
 
 export type Keys = Record<KeyService, KeyStatus>;
@@ -57,8 +59,8 @@ const ORDER: KeyService[] = ['openai', 'anthropic', 'elevenlabs', 'kie'];
 
 /** עובד באמת: דרך המנוי כשהגשר מחובר, או API עם מפתח תקין ובלי "אין קרדיט" */
 const apiOk = (s?: KeyStatus) => !!s?.configured && s.verified !== false && !s.quotaError;
-const ok = (s?: KeyStatus) => !!s && ((s.via?.online ?? false) || (!s.via?.always && apiOk(s)));
-const where = (s?: KeyStatus) => (s?.via && (s.via.always || !apiOk(s)) ? (s.via.online ? ' (מנוי)' : ' (המחשב כבוי)') : s?.quotaError ? ' (אין קרדיט)' : '');
+const ok = (s?: KeyStatus) => !!s && !s.loginLost && ((s.via?.online ?? false) || (!s.via?.always && apiOk(s)));
+const where = (s?: KeyStatus) => (s?.loginLost ? ' (צריך להתחבר מחדש במחשב)' : s?.via && (s.via.always || !apiOk(s)) ? (s.via.online ? ' (מנוי)' : ' (המחשב כבוי)') : s?.quotaError ? ' (אין קרדיט)' : '');
 
 /** תג בסרגל העליון: מצב שלושת החיבורים במבט אחד */
 /** נקודת חיבור שקטה בסרגל: ירוקה כשהכול מחובר, ועם מילים רק כשמשהו לא עובד */

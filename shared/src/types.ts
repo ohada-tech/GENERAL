@@ -280,6 +280,15 @@ export interface ProjectState {
   lastActivityAt: string | null;
 }
 
+/** הצעה: לפי עדכוני הסשנים הפרויקט כבר בשלב מתקדם יותר ממה שהמערכת מציגה */
+export interface StageHint {
+  stage: StageKey;
+  from: StageKey;
+  /** העדכון שממנו זה נגזר */
+  text: string;
+  at: string;
+}
+
 export interface ProjectSummary {
   id: string;
   name: string;
@@ -289,6 +298,7 @@ export interface ProjectSummary {
   dueDate: string;
   updatedAt: string;
   state: ProjectState;
+  stageHint?: StageHint | null;
   /** זמן עבודה מתועד בשניות (כולל טיימר רץ) */
   trackedSec: number;
   /** תמונת שער לכרטיס בדשבורד: הלוגו של הלקוח (logo=true), ואם אין — פריים שנוצר (media) או תמונה שהועלתה לשוט (asset). null = אין */

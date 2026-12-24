@@ -38,7 +38,17 @@ export interface KeyStatus {
   via?: { label: string; online: boolean; always: boolean } | null;
   /** ה-API החזיר "אין קרדיט" */
   quotaError?: string | null;
+  /** Claude Code במחשב התנתק מהחשבון: העובד חי, אבל שום משימה לא תרוץ עד שיתחברו מחדש */
+  loginLost?: boolean;
 }
+
+/** claude-login.cjs במחשב מדווח כל דקה אם ההתחברות של Claude Code תקפה. דיווח ישן לא נחשב */
+let claudeLogin: { ok: boolean; at: number } | null = null;
+export function setClaudeLogin(ok: boolean, at = Date.now()) {
+  claudeLogin = { ok, at };
+  return { ok };
+}
+export const claudeLoginLost = (now = Date.now()) => !!claudeLogin && !claudeLogin.ok && now - claudeLogin.at < 10 * 60_000;
 export type OpenAIStatus = KeyStatus;
 
 const LABEL: Record<KeyService, string> = { openai: 'OpenAI', anthropic: 'Anthropic', kie: 'KIE', elevenlabs: 'ElevenLabs' };
@@ -119,6 +129,7 @@ export function keyStatus(config: Config, s: KeyService): KeyStatus {
     model: sl.model ?? '',
     ...check[s],
     ...(b ? { via, quotaError: b.apiQuotaError } : {}),
+    ...(s === 'anthropic' ? { loginLost: claudeLoginLost() } : {}),
   };
 }
 

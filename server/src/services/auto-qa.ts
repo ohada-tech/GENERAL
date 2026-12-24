@@ -8,6 +8,7 @@ import { getProject } from '../db/repo.js';
 import { latestMedia } from '../workflow/production.js';
 import { AUTO_QA_BY, requestAgentTask } from './agent-tasks.js';
 import { autopilotActive } from './autopilot/active.js';
+import { claudeLoginLost } from './secrets.js';
 import { workerOnline } from './worker-beats.js';
 
 const SINCE = 'auto_qa_since';
@@ -35,7 +36,7 @@ export function autoQaSweep(ctx: Ctx): number {
     ctx.db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run(SINCE, now.toISOString());
     return 0;
   }
-  if (!workerOnline(ctx, 'agent')) return 0;
+  if (!workerOnline(ctx, 'agent') || claudeLoginLost()) return 0;
   // העובד מריץ משימה אחת בכל פעם — לא עומדים בתור מאחורי משימה אמיתית
   if (ctx.db.prepare("SELECT 1 FROM agent_tasks WHERE status IN ('queued','running') LIMIT 1").get()) return 0;
   const mine = ctx.db

@@ -190,6 +190,7 @@ export function Dashboard() {
       </header>
 
       <DecisionDesk now={decisions.now} old={decisions.old} client={stats.client} />
+      <StageHints projects={projects.filter((p) => p.stageHint)} onDone={reload} />
 
       <RunningNow />
 
@@ -384,6 +385,56 @@ function DecisionDesk({ now, old, client }: { now: Decision[]; old: Decision[]; 
           )}
         </div>
       )}
+    </section>
+  );
+}
+
+/** פרויקטים שהתקדמו בסשנים והמערכת נשארה מאחור: הצעה עם הראיה, ולחיצה אחת מעדכנת */
+function StageHints({ projects, onDone }: { projects: ProjectSummary[]; onDone: () => Promise<void> | void }) {
+  const act = useAction();
+  const [gone, setGone] = useState<string[]>([]);
+  const rows = projects.filter((p) => !gone.includes(p.id));
+  if (!rows.length) return null;
+  const set = (ps: ProjectSummary[]) => () =>
+    void act.run(async () => {
+      for (const p of ps) {
+        await api.patch(`/api/projects/${p.id}`, { settings: { externalStage: p.stageHint!.stage } });
+        setGone((g) => [...g, p.id]);
+      }
+      await onDone();
+    });
+  const no = (p: ProjectSummary) => () =>
+    void act.run(async () => {
+      await api.post(`/api/projects/${p.id}/stage-hint/dismiss`, { stage: p.stageHint!.stage });
+      setGone((g) => [...g, p.id]);
+    });
+  return (
+    <section className="hints" aria-label="פרויקטים שהתקדמו">
+      <div className="hints-head">
+        <h2>{rows.length === 1 ? 'פרויקט אחד כבר התקדם' : `${rows.length} פרויקטים כבר התקדמו`}</h2>
+        <span className="small muted">לפי העדכונים מהסשנים. עדכון סוגר אישורים שנשארו פתוחים בשלבים הקודמים</span>
+        {rows.length > 1 && (
+          <button className="btn btn-sm" disabled={act.busy} onClick={set(rows)}>
+            עדכן את כולם
+          </button>
+        )}
+      </div>
+      <InlineError error={act.error} onClose={act.clearError} />
+      {rows.map((p) => (
+        <div key={p.id} className="hint-row">
+          <Link to={`/projects/${p.id}`} className="hint-what">
+            <b>{p.name}</b>
+            <span>
+              {STAGE_BY_KEY[p.stageHint!.from].label} ← <em>{STAGE_BY_KEY[p.stageHint!.stage].label}</em>
+            </span>
+          </Link>
+          <p title={p.stageHint!.text}>{p.stageHint!.text}</p>
+          <span className="hint-act">
+            <button className="btn btn-sm" disabled={act.busy} onClick={set([p])}>עדכן</button>
+            <button className="btn btn-ghost btn-sm" disabled={act.busy} onClick={no(p)}>לא נכון</button>
+          </span>
+        </div>
+      ))}
     </section>
   );
 }

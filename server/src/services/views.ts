@@ -1,4 +1,5 @@
 /** הרכבת נתוני תצוגה (read models) ל-API. */
+import { stageHint } from './stage-hint.js';
 import type { DashboardData, Project, ProjectSummary } from '@apos/shared';
 import type { Ctx } from '../context.js';
 import {
@@ -53,14 +54,17 @@ function productionSummary(ctx: Ctx, projectId: string) {
 
 export function dashboard(ctx: Ctx): DashboardData {
   const time = trackedTotals(ctx);
-  const projects: ProjectSummary[] = listProjects(ctx.db).map((p) => ({
+  const projects: ProjectSummary[] = listProjects(ctx.db).map((p) => {
+    const state = projectState(ctx, p);
+    return {
     id: p.id,
     name: p.name,
     clientName: p.clientName,
     brand: p.settings.brand,
     dueDate: p.brief.dueDate,
     updatedAt: p.updatedAt,
-    state: projectState(ctx, p),
+    state,
+    stageHint: stageHint(ctx, p, state),
     trackedSec: time.byProject[p.id] ?? 0,
     cover: projectCover(ctx, p.id, p.clientName),
     logoAuto: canAutoLogo(ctx, p.id, p.clientName),
@@ -69,7 +73,8 @@ export function dashboard(ctx: Ctx): DashboardData {
     contact: { name: p.settings.contactName, phone: p.settings.contactPhone, nudgedAt: p.settings.nudgedAt },
     usage: usageFor(ctx, p.id),
     revisions: revisionSummary(ctx, p.id, p.settings.includedRevisionRounds),
-  }));
+    };
+  });
   const unread = ctx.db.prepare('SELECT COUNT(*) AS n FROM notifications WHERE read_at IS NULL').get() as { n: number };
   return { projects, unreadNotifications: Number(unread.n), weekTrackedSec: time.weekSec, planUsage: planUsage(ctx) };
 }

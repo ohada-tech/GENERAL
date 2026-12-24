@@ -36,6 +36,7 @@ import * as review from '../services/review-room.js';
 import * as hf from '../services/hf-runs.js';
 import { reportHfItem, type HfItemReport } from '../services/hf-ledger.js';
 import { qaRunning } from '../services/auto-qa.js';
+import { dismissStageHint } from '../services/stage-hint.js';
 import * as agent from '../services/agent-tasks.js';
 import * as act from '../services/actions.js';
 import { runNextStep } from '../services/next-step.js';
@@ -747,6 +748,9 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!t) return reply.code(204).send();
     return t;
   });
+  // סימון מהמחשב: ההתחברות של Claude Code תקפה או שפגה
+  app.post('/api/worker/claude-login', async (req) => secrets.setClaudeLogin(((req.body ?? {}) as Body).ok !== false));
+  app.post('/api/projects/:id/stage-hint/dismiss', async (req) => dismissStageHint(ctx, (req.params as any).id, String(((req.body ?? {}) as Body).stage ?? '')));
   app.get('/api/agent/:tid', async (req) => agent.getTask(ctx, (req.params as any).tid));
   // דיווח: running = סימן חיים + יומן; done / failed = תוצאה (שורת RESULT_JSON בסוף נקראת לנתונים). התשובה כוללת status
   app.post('/api/agent/:tid', async (req) =>
