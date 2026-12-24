@@ -23,6 +23,7 @@ interface Note {
   atSec: number | null;
   text: string;
   done: boolean;
+  author?: string;
   revisionId: string | null;
   createdAt: string;
 }
@@ -471,6 +472,7 @@ function ShotPanel(props: {
                 <span>
                   <span className="rr-kind">{(n.mediaId && props.versionNo(n.mediaId)) ? `v${props.versionNo(n.mediaId)}` : 'גרסה קודמת'}</span>
                   <span className="rr-kind">{KIND_HE[n.kind]}</span>
+              {n.author && <span className="rr-kind rr-client">{n.author === 'הלקוח' ? n.author : `הלקוח · ${n.author}`}</span>}
                   {n.atSec != null && <span>{fmtSec(n.atSec)} </span>}
                   {n.text}
                 </span>
@@ -559,6 +561,7 @@ function NoteList({
             <input type="checkbox" checked={n.done} disabled={busy} onChange={(e) => void go(() => api.post(`/api/review-notes/${n.id}`, { done: e.target.checked }))} />
             <span style={n.done ? { textDecoration: 'line-through' } : undefined}>
               <span className="rr-kind">{KIND_HE[n.kind]}</span>
+              {n.author && <span className="rr-kind rr-client">{n.author === 'הלקוח' ? n.author : `הלקוח · ${n.author}`}</span>}
               {n.atSec != null &&
                 (onSeek ? (
                   <button type="button" className="link-btn" onClick={() => onSeek(n.atSec!)}>

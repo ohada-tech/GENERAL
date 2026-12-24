@@ -23,6 +23,8 @@ export interface ReviewNote {
   atSec: number | null;
   text: string;
   done: boolean;
+  /** שם הלקוח, כשההערה נכתבה בעמוד הלקוח */
+  author: string;
   /** נשלחה לסבב תיקונים */
   revisionId: string | null;
   createdAt: string;
@@ -37,6 +39,7 @@ type Row = {
   at_sec: number | null;
   text: string;
   done: number;
+  author: string;
   revision_id: string | null;
   created_at: string;
 };
@@ -49,6 +52,7 @@ const map = (r: Row): ReviewNote => ({
   atSec: r.at_sec,
   text: r.text,
   done: !!r.done,
+  author: r.author ?? '',
   revisionId: r.revision_id,
   createdAt: r.created_at,
 });

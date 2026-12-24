@@ -32,6 +32,7 @@ import { rememberProject } from '../components/CommandPalette';
 import { ProjectSwitcherSelect, useSiblings } from '../components/ProjectSwitcher';
 import { RevisionsCard, type RevisionRound } from '../components/Revisions';
 import { ReviewOfferCard, ReviewTab } from './ReviewTab';
+import { ClientPageDialog } from '../components/ClientPageDialog';
 import { AutopilotTab } from './AutopilotTab';
 
 export interface ProjectDetail {
@@ -78,6 +79,7 @@ export function ProjectPage({ health }: { health: Health | null }) {
   const navigate = useNavigate();
   const { data, error, loading, reload } = useApi<ProjectDetail>(`/api/projects/${id}`, { pollMs: 3000 });
   const pipeline = useAction();
+  const [clientPage, setClientPage] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
   const head = useRef<HTMLDivElement>(null);
   useStickyBar(head, !!data);
@@ -186,6 +188,9 @@ export function ProjectPage({ health }: { health: Health | null }) {
           menu={
             <>
               <ProjectTimerButton projectId={project.id} />
+              <button className="btn" onClick={() => setClientPage(true)} title="קישור קבוע אחד: סרטון, סטורי בורד ותסריט, עם הערות של הלקוח">
+                <Icon n="link" /> עמוד ללקוח
+              </button>
               {project.deliveredAt ? (
                 <button className="btn" disabled={pipeline.busy} onClick={() => setDelivered(false)} title="מחזיר את הפרויקט לשלב שבו הוא היה">
                   ↺ בטל "נמסר"
@@ -230,6 +235,7 @@ export function ProjectPage({ health }: { health: Health | null }) {
         />
       </div>
       <InlineError error={pipeline.error} onClose={pipeline.clearError} />
+      {clientPage && <ClientPageDialog projectId={project.id} onClose={() => setClientPage(false)} />}
 
       <div className="proj-layout">
         <StageRail id={project.id} state={state} tab={tab} stageTab={STAGE_TAB} extra={EXTRA_TABS} />

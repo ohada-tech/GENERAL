@@ -14,7 +14,7 @@ const lines = (s: string) => esc(s.trim()).replace(/\r?\n/g, '<br>');
 const dataUri = (img: { type: string; data: Buffer }) => `data:image/${img.type === 'jpg' ? 'jpeg' : img.type};base64,${img.data.toString('base64')}`;
 const two = (n: number) => String(n).padStart(2, '0');
 
-function studioLogo() {
+export function studioLogo() {
   const p = path.join(REPO_ROOT, 'web', 'public', 'icons', 'icon-192.png');
   return fs.existsSync(p) ? dataUri({ type: 'png', data: fs.readFileSync(p) }) : null;
 }

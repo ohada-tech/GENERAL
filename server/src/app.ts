@@ -9,6 +9,7 @@ import path from 'node:path';
 import { ZodError } from 'zod';
 import { registerRoutes } from './api/routes.js';
 import { registerServerOnlyRoutes } from './api/server-routes.js';
+import { registerClientPageRoutes } from './api/client-page-routes.js';
 import { registerPhotoeditRoutes } from './api/photoedit-routes.js';
 import { registerDnaRoutes } from './api/dna-routes.js';
 import { registerAutopilotRoutes } from './api/autopilot-routes.js';
@@ -104,6 +105,7 @@ export async function buildApp(ctx: Ctx, opts: { logger?: boolean; serveWeb?: bo
   await registerRoutes(app, ctx);
   registerServerOnlyRoutes(app, ctx);
   registerPhotoeditRoutes(app, ctx);
+  registerClientPageRoutes(app, ctx);
   registerDnaRoutes(app, ctx);
   registerAutopilotRoutes(app, ctx);
   registerEditRoutes(app, ctx);

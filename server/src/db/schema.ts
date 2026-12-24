@@ -741,4 +741,18 @@ export const MIGRATIONS: string[] = [
   /* קישור לתסריט ב-Google Docs (אוהד 23.12: "לשלוח קישור ישיר לתסריט בדוקס ולסמן שנשלח") */ `
   ALTER TABLE script_versions ADD COLUMN doc_url TEXT NOT NULL DEFAULT '';
   `,
+  /* עמוד אחד לכל לקוח (25.12): קישור קבוע לפרויקט, עם מה שאוהד פרסם. author בהערה = כתב אותה הלקוח בעמוד */ `
+  CREATE TABLE client_pages (
+    project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    token TEXT NOT NULL UNIQUE,
+    content TEXT NOT NULL,
+    approvals TEXT NOT NULL DEFAULT '{}',
+    active INTEGER NOT NULL DEFAULT 1,
+    view_count INTEGER NOT NULL DEFAULT 0,
+    last_viewed_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  ALTER TABLE review_notes ADD COLUMN author TEXT NOT NULL DEFAULT '';
+  `,
 ];
