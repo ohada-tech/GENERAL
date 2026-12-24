@@ -17,10 +17,15 @@ interface Take {
   version: number;
   status: string;
 }
+interface Qa {
+  verdict: 'pass' | 'fail' | 'unsure';
+  note?: string;
+}
 interface Board {
   storyboard: { id: string; status: string; version: number } | null;
   shots: Shot[];
-  frames?: Record<string, { mediaId: string; assetId?: string | null; status: string; outdated?: boolean }>;
+  frames?: Record<string, { mediaId: string; assetId?: string | null; status: string; outdated?: boolean; qa?: Qa | null }>;
+  qaRunning?: string[];
   frameTakes?: Record<string, Take[]>;
   clipTakes?: Record<string, Take[]>;
   fixing?: string[];
@@ -34,8 +39,8 @@ interface Production {
 
 type Item =
   | { id: string; type: 'script'; title: string; script: ScriptVersion }
-  | { id: string; type: 'shot'; title: string; shot: Shot; src?: string; prev?: string; state: 'open' | 'busy' | 'done' }
-  | { id: string; type: 'media'; title: string; media: Media; shot?: Shot; prev?: string; stage: StageKey; state: 'open' | 'busy' | 'done' }
+  | { id: string; type: 'shot'; title: string; shot: Shot; src?: string; prev?: string; qa?: Qa | 'running'; state: 'open' | 'busy' | 'done' }
+  | { id: string; type: 'media'; title: string; media: Media; shot?: Shot; prev?: string; qa?: Qa | 'running'; stage: StageKey; state: 'open' | 'busy' | 'done' }
   | { id: string; type: 'open'; title: string; what: string; to: string };
 
 type Mark = 'approved' | 'sent' | 'skipped';
@@ -87,6 +92,8 @@ function itemsOf(pid: string, actions: Decision[], board: Board | null, scripts:
   const out: Item[] = [];
   const shots = board?.shots ?? [];
   const shotBy = new Map(shots.map((s) => [s.id, s]));
+  const checking = new Set(board?.qaRunning ?? []);
+  const qaOf = (id: string | undefined, qa: unknown) => (id && checking.has(id) ? ('running' as const) : ((qa as Qa | null | undefined) ?? undefined));
   const wantBoard = whole || actions.some((a) => a.stage === 'storyboard' && a.kind === 'approval');
   for (const a of actions) {
     if (a.stage === 'script' && a.kind === 'approval' && a.label.startsWith('בדוק')) {
@@ -108,6 +115,7 @@ function itemsOf(pid: string, actions: Decision[], board: Board | null, scripts:
         shot: s,
         src: f ? mediaUrl(f.mediaId) : s.previewAssetId ? assetUrl(s.previewAssetId) : undefined,
         prev: at > 0 ? mediaUrl(takes[at - 1].id) : undefined,
+        qa: qaOf(f?.mediaId, f?.qa),
         state: busy ? 'busy' : s.approval === 'approved' ? 'done' : s.approval === 'needs_revision' && !handled.has(s.id) ? 'busy' : 'open',
       });
     }
@@ -122,7 +130,7 @@ function itemsOf(pid: string, actions: Decision[], board: Board | null, scripts:
       const shot = i.shotId ? shotBy.get(i.shotId) : undefined;
       const takes = (i.kind === 'frame' ? board?.frameTakes : board?.clipTakes)?.[i.shotId ?? ''] ?? [];
       const at = takes.findIndex((t) => t.id === i.media!.id);
-      out.push({ id: i.media!.id, type: 'media', title: i.label || STAGE_BY_KEY[st.stage].label, media: i.media!, shot, stage: st.stage, prev: at > 0 && takes[at - 1].status !== 'failed' ? mediaUrl(takes[at - 1].id) : undefined, state: i.media!.status === 'approved' ? 'done' : 'open' });
+      out.push({ id: i.media!.id, type: 'media', title: i.label || STAGE_BY_KEY[st.stage].label, media: i.media!, shot, stage: st.stage, qa: qaOf(i.media!.id, (i.media!.params as { qa?: unknown } | undefined)?.qa), prev: at > 0 && takes[at - 1].status !== 'failed' ? mediaUrl(takes[at - 1].id) : undefined, state: i.media!.status === 'approved' ? 'done' : 'open' });
     }
     out.push({ id: `${pid}:${st.stage}`, type: 'open', title: `אישור שלב ${STAGE_BY_KEY[st.stage].label}`, what: 'אישור השלב יכול להפעיל את השלב הבא, ולכן הוא נעשה במסך שלו.', to: `/projects/${pid}/${st.stage}` });
   }
@@ -395,6 +403,16 @@ function ProjectReview({ pid, whole, actions: liveActions, dash, order, at, onGr
 
           <aside className="rq-side">
             <Info item={cur} mark={marks[cur.id]} />
+            {(cur.type === 'shot' || cur.type === 'media') && cur.qa && !marks[cur.id] && (
+              <QaLine
+                qa={cur.qa}
+                onUse={(text) => {
+                  setConfirmPaid(false);
+                  setNotes((n) => ({ ...n, [cur.id]: n[cur.id]?.trim() ? `${n[cur.id].trim()}\n${text}` : text }));
+                  noteRef.current?.focus();
+                }}
+              />
+            )}
             {cur.type === 'open' ? (
               <Link className="btn btn-primary rq-approve" to={cur.to}>פתח את המסך ←</Link>
             ) : (
@@ -445,9 +463,10 @@ function ProjectReview({ pid, whole, actions: liveActions, dash, order, at, onGr
         <div className="rq-strip" ref={strip} aria-label="כל הפריטים">
           {items.map((i) => {
             const src = i.type === 'shot' ? i.src : i.type === 'media' && i.media.kind === 'frame' ? mediaUrl(i.media.id) : i.type === 'media' && i.shot ? board.data?.frames?.[i.shot.id] && mediaUrl(board.data.frames[i.shot.id].mediaId) : undefined;
+            const failed = (i.type === 'shot' || i.type === 'media') && i.state === 'open' && typeof i.qa === 'object' && i.qa.verdict === 'fail';
             const st = marks[i.id] ?? (i.type === 'shot' || i.type === 'media' ? (i.state === 'done' ? 'approved' : i.state === 'busy' ? 'sent' : '') : '');
             return (
-              <button key={i.id} className={`rq-thumb ${i.type === 'open' ? 'is-open' : ''} ${st ? `is-${st}` : ''}`} aria-current={i.id === cur?.id} onClick={() => setCurId(i.id)} title={i.title}>
+              <button key={i.id} className={`rq-thumb ${i.type === 'open' ? 'is-open' : ''} ${st ? `is-${st}` : failed ? 'is-failed' : ''}`} aria-current={i.id === cur?.id} onClick={() => setCurId(i.id)} title={i.title}>
                 {src ? <img src={thumbUrl(src)} alt="" loading="lazy" /> : <span className="rq-thumb-txt">{i.type === 'open' ? '←' : i.title}</span>}
                 <b>{i.type === 'shot' ? i.shot.number : i.type === 'media' && i.shot ? i.shot.number : ''}</b>
               </button>
@@ -509,6 +528,20 @@ function Stage({ item, before, onZoom, pid }: { item: Item; before: boolean; onZ
         <video key={shown} src={shown} controls autoPlay loop muted={kind !== 'final'} playsInline />
       )}
       {before && item.prev && <span className="rq-flag">הגרסה הקודמת</span>}
+    </div>
+  );
+}
+
+const QA_HE = { pass: 'Claude בדק: עבר', fail: 'Claude בדק: נפסל', unsure: 'Claude בדק: לא ודאי' } as const;
+
+/** מה Claude מצא בטייק. לחיצה אחת הופכת את הממצא להערת תיקון שאפשר לערוך */
+function QaLine({ qa, onUse }: { qa: Qa | 'running'; onUse: (text: string) => void }) {
+  if (qa === 'running') return <div className="rq-qa"><b>Claude בודק את הטייק…</b></div>;
+  return (
+    <div className={`rq-qa is-${qa.verdict}`}>
+      <b>{QA_HE[qa.verdict]}</b>
+      {qa.note && <p>{qa.note}</p>}
+      {qa.verdict !== 'pass' && qa.note && <button className="btn-link" onClick={() => onUse(qa.note!)}>השתמש כהערת תיקון</button>}
     </div>
   );
 }

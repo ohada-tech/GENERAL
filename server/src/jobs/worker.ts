@@ -18,6 +18,7 @@ import { requeueStuckHfRuns } from '../services/hf-runs.js';
 import { retryDeferredShotImages } from '../services/actions.js';
 import { autopilotTick } from '../services/autopilot/engine.js';
 import { requeueStuckAgentTasks } from '../services/agent-tasks.js';
+import { autoQaSweep } from '../services/auto-qa.js';
 import { requeueStuckEdits } from '../services/edit-plan.js';
 import { dnaLearnSweep } from '../services/dna-learn.js';
 import { pruneActionLog } from '../services/action-log.js';
@@ -285,7 +286,7 @@ export interface WorkerHandle {
  * (בלי לשלם פעמיים) ואז מדווחים כתקלה — גם כשאף עובד לא פונה לשרת (העובד נפל ולא קם). רץ מהלולאה פעם בדקה.
  */
 export function sweepLocalWork(ctx: Ctx) {
-  for (const [name, run] of [['agent', requeueStuckAgentTasks], ['edit', requeueStuckEdits], ['dna', dnaLearnSweep], ['action-log', pruneActionLog]] as const) {
+  for (const [name, run] of [['agent', requeueStuckAgentTasks], ['edit', requeueStuckEdits], ['auto-qa', autoQaSweep], ['dna', dnaLearnSweep], ['action-log', pruneActionLog]] as const) {
     try {
       run(ctx);
     } catch (err) {

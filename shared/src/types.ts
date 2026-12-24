@@ -14,6 +14,8 @@ export const projectSettingsSchema = z.object({
   chatgptScope: z.enum(['script_only', 'script_and_visual']).default('script_and_visual'),
   autoGenerateScript: z.boolean().default(true),
   autoGenerateStoryboard: z.boolean().default(true),
+  /** כל טייק חדש נבדק לבד ע"י Claude לפני שאוהד מסתכל עליו */
+  autoQa: z.boolean().default(true),
   defaultImageModel: z.string().default('Nano Banana 2'),
   defaultAnimationModel: z.string().default('Kling 3.0'),
   /** מי מייצר תמונות וקליפים: kie = אוטומטי דרך KIE; higgsfield = Claude מריץ ב-Higgsfield (Unlimited או קרדיטים) או העלאה ידנית */

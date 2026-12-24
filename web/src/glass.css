@@ -398,3 +398,11 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--focus); }
 @media (prefers-reduced-transparency: reduce) { .topbar::before, .phb-wrap::before, .more-pop, .cmdk { background: var(--solid); backdrop-filter: none; -webkit-backdrop-filter: none; } }
 @media (prefers-reduced-motion: reduce) { .phb-next::after { display: none; } }
 @media (max-width: 380px) { .brand-logo { height: 25px; } .topbar { padding-inline: 8px; } }
+
+/* ממצא ה-QA בתור ההחלטות */
+.rq-qa { font-size: 13px; line-height: 1.45; padding-inline-start: 12px; border-inline-start: 2px solid var(--border); color: var(--text-2); }
+.rq-qa p { margin: 3px 0 0; } .rq-qa b { color: var(--muted); font-weight: 700; } .rq-qa .btn-link { margin-top: 4px; font-size: 13px; }
+.rq-qa.is-pass { border-color: var(--info); } .rq-qa.is-pass b { color: var(--info); }
+.rq-qa.is-fail { border-color: var(--danger); } .rq-qa.is-fail b { color: var(--danger); }
+.rq-qa.is-unsure { border-color: var(--warn); } .rq-qa.is-unsure b { color: var(--warn); }
+.rq-thumb.is-failed::after { content: ''; position: absolute; top: 5px; inset-inline-end: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px rgba(10, 10, 11, 0.6); }

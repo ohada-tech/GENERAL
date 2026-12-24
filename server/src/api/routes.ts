@@ -35,6 +35,7 @@ import * as trail from '../services/client-trail.js';
 import * as review from '../services/review-room.js';
 import * as hf from '../services/hf-runs.js';
 import { reportHfItem, type HfItemReport } from '../services/hf-ledger.js';
+import { qaRunning } from '../services/auto-qa.js';
 import * as agent from '../services/agent-tasks.js';
 import * as act from '../services/actions.js';
 import { runNextStep } from '../services/next-step.js';
@@ -300,8 +301,10 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
           .filter((m) => m.kind === 'frame' && m.shotId && m.assetId)
           // outdated: השוט שונה אחרי שהתמונה נוצרה — תמונה חדשה תיווצר ב"סגור עריכה"
           // assetId: הקובץ יכול להתחלף באותה גרסה (שמירה מ-PHOTOEDIT) — כדי שהתמונה תתרענן
-          .map((m) => [m.shotId!, { mediaId: m.id, assetId: m.assetId, status: m.status, version: m.version, outdated: outdated.has(m.shotId!), engine: mediaEngine(m) }]),
+          .map((m) => [m.shotId!, { mediaId: m.id, assetId: m.assetId, status: m.status, version: m.version, outdated: outdated.has(m.shotId!), engine: mediaEngine(m), qa: (m.params as { qa?: unknown }).qa ?? null }]),
       ),
+      // טייקים שבדיקת האיכות שלהם רצה או מחכה בתור
+      qaRunning: qaRunning(ctx, id),
       // שוטים שתוקנו אחרי שהועלתה להם תמונה — התמונה בסטורי בורד ישנה
       previewOutdated: [...prod.stalePreviewShots(ctx, id)],
       frameTakes,

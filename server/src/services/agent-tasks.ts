@@ -109,6 +109,9 @@ const NEEDS_DATA: Partial<Record<AgentKind, (d: Record<string, unknown>) => bool
   look: (d) => Array.isArray(d.characters) || Array.isArray(d.shotsCovered) || !!d.product,
 };
 
+/** הבדיקה האוטומטית של טייקים חדשים (auto-qa.ts) */
+export const AUTO_QA_BY = 'QA אוטומטי';
+
 const FLIGHT_CODE: Record<string, string> = { chrome: 'chrome_offline', higgsfield: 'not_logged_in', unlimited: 'no_unlimited', chatgpt: 'not_logged_in', disk: 'disk' };
 
 /** מה עצר את המשימה. בבדיקת המוכנות — גם בדיקה שנכשלה, אם Claude לא רשם אותה */
@@ -346,6 +349,14 @@ function checkKind(ctx: Ctx, projectId: string, kind: AgentKind, input: Record<s
   return shotIds;
 }
 
+/** משימה אמיתית הגיעה: הבדיקה האוטומטית שרצה מפנה את העובד, ומה שלא נבדק ייבדק אחר כך */
+function yieldAutoQa(ctx: Ctx, projectId: string) {
+  const rows = ctx.db
+    .prepare("SELECT id FROM agent_tasks WHERE requested_by = ? AND (status = 'running' OR (status = 'queued' AND project_id = ?))")
+    .all(AUTO_QA_BY, projectId) as Array<{ id: string }>;
+  for (const r of rows) cancelTask(ctx, r.id);
+}
+
 export function requestAgentTask(
   ctx: Ctx,
   projectId: string,
@@ -385,6 +396,7 @@ export function requestAgentTask(
     if (typeof m === 'string' && m && !VIDEO_MODELS.some((x) => x.id === m)) throw new GateError('מודל הנפשה לא מוכר', 400);
   const shotIds = checkKind(ctx, projectId, kind, extra, shotIdsIn);
   const note = String(input.note ?? '').slice(0, 500);
+  if (actor !== AUTO_QA_BY) yieldAutoQa(ctx, projectId);
   const active = ctx.db
     .prepare("SELECT * FROM agent_tasks WHERE project_id = ? AND kind = ? AND stage = ? AND status IN ('queued','running') ORDER BY requested_at, rowid")
     .all(projectId, kind, stage) as Row[];
@@ -544,7 +556,7 @@ export function nextTask(ctx: Ctx, worker = '') {
       .prepare(
         `SELECT t.* FROM agent_tasks t JOIN projects p ON p.id = t.project_id LEFT JOIN autopilot_runs a ON a.id = t.autopilot_run
          WHERE t.status = 'queued' AND (t.kind = 'flight' OR (p.pipeline_state = 'active' AND (t.autopilot_run IS NULL OR a.status IN ('running','waiting'))))
-         ORDER BY t.requested_at, t.rowid LIMIT 1`,
+         ORDER BY (t.requested_by = '${AUTO_QA_BY}'), t.requested_at, t.rowid LIMIT 1`,
       )
       .get() as Row | undefined;
     if (!r) return null;
@@ -645,6 +657,7 @@ const BLOCK_FIX: Record<string, string> = {
  * הודעה חדשה על אותו פרויקט מחליפה את הקודמת, והרצה שהצליחה אחריה סוגרת אותה.
  */
 function alertOwner(ctx: Ctx, t: AgentTask, shotRun: boolean) {
+  if (t.requestedBy === AUTO_QA_BY) return;
   try {
     if (t.outcome === 'done' || t.outcome === 'partial') {
       resolveAttention(ctx, { projectId: t.projectId, titlePrefix: `⏳ ${BG_BY} מחכה לך` });
@@ -757,6 +770,7 @@ export function requeueStuckAgentTasks(ctx: Ctx): number {
       if (!u.changes) return;
       n++;
       emit(ctx, { projectId: r.project_id, type: 'project.progress', actor: 'Claude', message: `✗ ${r.title}: ${msg}`, payload: { agentTask: r.id, status: 'failed', outcome: 'failed' } });
+      if (r.requested_by === AUTO_QA_BY) return;
       try {
         needsOwner(ctx, {
           projectId: r.project_id,

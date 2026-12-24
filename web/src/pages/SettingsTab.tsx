@@ -134,6 +134,10 @@ export function SettingsTab({ detail, reload, health }: TabProps) {
           <input type="checkbox" checked={s.autoGenerateStoryboard} onChange={(e) => setS({ ...s, autoGenerateStoryboard: e.target.checked })} />
           אישור לקוח על התסריט מפעיל אוטומטית יצירת סטורי בורד
         </label>
+        <label className="check">
+          <input type="checkbox" checked={s.autoQa !== false} onChange={(e) => setS({ ...s, autoQa: e.target.checked })} />
+          Claude בודק לבד כל תמונה וקליפ חדשים, לפני שאתה מסתכל
+        </label>
         <p className="small muted">אוטומציות פועלות רק אחרי נקודות האישור — אף שלב לא מתקדם בלי אישור.</p>
       </section>
 

@@ -134,11 +134,11 @@ export function AgentStageControls(props: {
 }
 
 /** תג בדיקת האיכות של Claude על פריט */
-export function QaBadge({ qa }: { qa?: { verdict: 'pass' | 'fail'; note: string } }) {
+export function QaBadge({ qa }: { qa?: { verdict: 'pass' | 'fail' | 'unsure'; note: string } }) {
   if (!qa) return null;
   return (
-    <div className={`small qa-badge ${qa.verdict === 'pass' ? 'ok-text' : 'danger-text'}`} title={qa.note ? `בדיקת איכות של Claude: ${qa.note}` : 'בדיקת איכות של Claude'}>
-      {qa.verdict === 'pass' ? '✓ QA עבר' : '✗ QA נפסל'}
+    <div className={`small qa-badge ${qa.verdict === 'pass' ? 'ok-text' : qa.verdict === 'fail' ? 'danger-text' : 'warn-text'}`} title={qa.note ? `בדיקת איכות של Claude: ${qa.note}` : 'בדיקת איכות של Claude'}>
+      {qa.verdict === 'pass' ? '✓ QA עבר' : qa.verdict === 'fail' ? '✗ QA נפסל' : '? QA לא ודאי'}
       {qa.note ? ` · ${qa.note}` : ''}
     </div>
   );

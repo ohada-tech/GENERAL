@@ -305,7 +305,7 @@ export function buildAgentPrompt(ctx: Ctx, projectId: string, kind: AgentKind, s
   }
 
   if (kind === 'qa') {
-    const only = target.shotIds?.length ? `ONLY the takes of these shots (ids): ${target.shotIds.join(', ')} — judge them again from scratch, the first verdict was not certain.` : '';
+    const only = target.shotIds?.length ? `ONLY the takes of these shots (ids): ${target.shotIds.join(', ')} — judge each one from scratch, and ignore any earlier verdict.` : '';
     return join([
       ...common,
       `TASK: quality check of the ${STAGE_HE[stage]} that wait for Ohad's approval.`,
@@ -317,9 +317,11 @@ export function buildAgentPrompt(ctx: Ctx, projectId: string, kind: AgentKind, s
         ? 'For every clip: extract frames with ffmpeg every 1/8 second where a face is visible (a smeared, half or double blink, a wink or drifting eyes fails) and at least 4 frames per second elsewhere; look for morphing hands and objects, frozen stretches, jumps, flicker, text that melts. Compare the first frame with the approved still (identity and product must not drift).'
         : 'For every still: zoom to 100% on faces, eyes, hands, the product and any text; read product text letter by letter (gibberish fails).',
       'CONTINUITY: compare each take with its neighbours (shot n−1 and n+1) and with the establishing shot of the same place: set, wardrobe, props, light direction and colour must match.',
+      'REFERENCES: GET /api/projects/:id/storyboard → references (approved ones first) and /api/projects/:id for the brief and the uploaded files. Compare the product with its real photos (shape, parts, size in the hand, print, how it is used) and each character with the approved face. No reference for something = say so in the note, do not guess.',
+      'PHOTOGRAPHIC QUALITY against the opening shot of the film: white balance (a pink or yellow cast fails), saturation, smeared or plastic skin, soft faces at 100%.',
       STRANGER,
       ...rules,
-      'Write your verdict on each media item: POST /api/media/:mid/qa {"verdict": "pass" | "fail" | "unsure", "note": "<Hebrew, one line: what is wrong, where (second / crop) and how to fix>", "rules": ["<ids of the DNA rules you checked on this item>"]}. Do NOT approve or reject anything yourself — Ohad decides.',
+      'Write each verdict as soon as you reach it (do not keep them for the end). Write your verdict on each media item: POST /api/media/:mid/qa {"verdict": "pass" | "fail" | "unsure", "note": "<Hebrew, one line: what is wrong, where (second / crop) and how to fix>", "rules": ["<ids of the DNA rules you checked on this item>"]}. Do NOT approve or reject anything yourself — Ohad decides.',
       'FINAL ANSWER (shown to Ohad): Hebrew, short — how many passed, which failed and why, and the one fix you recommend first.',
       resultContract(kind),
     ]);
