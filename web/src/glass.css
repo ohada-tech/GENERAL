@@ -359,13 +359,13 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--focus); }
   .topbar .topbar-side { flex-wrap: nowrap; overflow: visible; flex: 0 0 auto; }
   .topbar .push-cta, .urgent-word, .tq-long, .phb-review span { display: none; }
   .brand-logo { height: 28px; }
-  .top-nav a.top-queue { padding: 6px 9px; font-size: 13px; }
+  .top-nav a.top-queue { padding: 6px 7px; font-size: 13px; gap: 5px; }
   .topbar-side { gap: 0; flex: 0 1 auto; }
-  .topbar-side .icon-btn { width: 34px; } .topbar .more-menu > summary { min-width: 32px; padding-inline: 4px; }
-  .top-search { border: 0; background: none; padding: 6px; } .top-search { margin-inline-start: auto; }
+  .topbar-side .icon-btn, .topbar-side .bell-btn { width: 32px; padding: 0; min-width: 0; } .topbar .more-menu > summary { min-width: 32px; padding-inline: 4px; }
+  .top-search { border: 0; background: none; padding: 5px; } .top-search { margin-inline-start: auto; }
   .topbar .timer-link { display: none; }
-  .conn { padding: 0 4px; min-width: 22px; } .conn span { display: none; }
-  .urgent-btn { padding-inline: 9px; }
+  .conn, .conn.is-off { padding: 0 3px; min-width: 14px; background: none; } .conn span { display: none; }
+  .urgent-btn { padding-inline: 8px; gap: 3px; }
   .desk { padding: 18px 16px; border-radius: 20px; } .desk-lead { flex-wrap: wrap; gap: 12px; } .desk-n { font-size: 42px; } .desk-t h2 { font-size: 18px; } .desk-go { width: 100%; }
   .t-hello-side .usage-line { display: none; } .t-hello-side { width: auto; }
   .t-section-head .t-filters { margin-inline-start: 0; max-width: 100%; }
@@ -397,3 +397,4 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--focus); }
 @supports not ((backdrop-filter: blur(2px)) or (-webkit-backdrop-filter: blur(2px))) { .topbar::before, .phb-wrap::before, .more-pop, .cmdk { background: var(--solid); } }
 @media (prefers-reduced-transparency: reduce) { .topbar::before, .phb-wrap::before, .more-pop, .cmdk { background: var(--solid); backdrop-filter: none; -webkit-backdrop-filter: none; } }
 @media (prefers-reduced-motion: reduce) { .phb-next::after { display: none; } }
+@media (max-width: 380px) { .brand-logo { height: 25px; } .topbar { padding-inline: 8px; } }
