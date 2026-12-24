@@ -35,15 +35,16 @@ export function DnaPage() {
   const act = useAction();
   const [doc, setDoc] = useState<DnaDocKey>('persona');
   const [filter, setFilter] = useState<'all' | 'candidate'>('all');
+  const [q, setQ] = useState('');
 
   const groups = useMemo(() => {
-    const rules = (dna.data?.rules ?? []).filter((r) => filter === 'all' || r.status === 'candidate');
+    const rules = (dna.data?.rules ?? []).filter((r) => (filter === 'all' || r.status === 'candidate') && (!q.trim() || `${r.rule} ${r.why} ${r.area} ${r.scope}`.toLowerCase().includes(q.trim().toLowerCase())));
     const m = new Map<string, DnaRule[]>();
     for (const r of rules) m.set(r.scope, [...(m.get(r.scope) ?? []), r]);
     return [...m.entries()]
       .map(([scope, list]) => ({ scope, list: list.sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status]) }))
       .sort((a, b) => KIND_ORDER.indexOf(kindOf(a.scope)) - KIND_ORDER.indexOf(kindOf(b.scope)) || a.scope.localeCompare(b.scope));
-  }, [dna.data, filter]);
+  }, [dna.data, filter, q]);
 
   if (dna.serverOnly)
     return (
@@ -89,24 +90,25 @@ export function DnaPage() {
             רק מועמדים לאישור ({d.counts.candidate})
           </button>
         </div>
+        <input className="fold-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="חיפוש בכללים" aria-label="חיפוש בכללים" />
       </div>
 
       {groups.length === 0 ? (
-        <Empty title={filter === 'candidate' ? 'אין מועמדים שמחכים לאישור' : 'עדיין אין כללים'}>
+        <Empty title={q.trim() ? 'אין כלל שמתאים לחיפוש' : filter === 'candidate' ? 'אין מועמדים שמחכים לאישור' : 'עדיין אין כללים'}>
           <div className="muted">אפשר לייבא קובץ כללים למעלה, או לחכות שהמערכת תלמד מההערות שלך.</div>
         </Empty>
       ) : (
         groups.map((g) => (
-          <section key={g.scope} className="card stack">
-            <h2>
-              {scopeLabel(g.scope)} <span className="muted small">· {g.list.length} כללים</span>
-            </h2>
+          <details key={`${g.scope}-${filter}-${q ? 1 : 0}`} className="card fold" open={filter === 'candidate' || !!q}>
+            <summary>
+              <h2>{scopeLabel(g.scope)}</h2> <span className="muted small">{g.list.length} כללים</span>
+            </summary>
             <ul className="action-list dna-rules">
               {g.list.map((r) => (
                 <RuleRow key={r.id} rule={r} busy={act.busy} run={run} conflictText={r.conflictsWith ? (ruleText.get(r.conflictsWith) ?? '') : ''} />
               ))}
             </ul>
-          </section>
+          </details>
         ))
       )}
 

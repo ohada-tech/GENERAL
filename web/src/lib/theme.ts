@@ -29,7 +29,7 @@ function apply(pref: ThemePref) {
   if (pref === 'system') root.removeAttribute('data-theme');
   else root.setAttribute('data-theme', resolved(pref));
   const meta = document.querySelector('meta[name="theme-color"]');
-  meta?.setAttribute('content', resolved(pref) === 'light' ? '#f6f5f9' : '#0a0a0b');
+  meta?.setAttribute('content', resolved(pref) === 'light' ? '#f4f3f9' : '#0a0a0b');
 }
 
 /** ערכת צבעים: אוטומטי לפי השעה (ברירת מחדל) / מערכת / בהירה / כהה. נשמר בדפדפן. */

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { STATUS_LABELS, type Status } from '@apos/shared';
 import { useAiFilled } from './AutoBrief';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -85,7 +86,8 @@ export function Modal({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
-  return (
+  // מחוץ לעץ: חלון שנפתח מתוך תפריט או כרטיס מטושטש לא נכלא בתוכו
+  return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal ${wide ? 'modal-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
@@ -96,7 +98,8 @@ export function Modal({
         </div>
         <div className="modal-body">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -244,7 +247,7 @@ export function MoreMenu({ children, label = 'עוד פעולות' }: { children
         ⋯
       </summary>
       {/* לא נסגר בלחיצה על פריט: פעולה בתשלום (וריאציות) צריכה לחיצה שנייה לאישור. נסגר בלחיצה מחוץ לתפריט או בגלילה */}
-      <div className="more-pop" style={pos}>
+      <div className="more-pop" style={pos} onClick={(e) => (e.target as HTMLElement).closest('a') && ref.current && (ref.current.open = false)}>
         {children}
       </div>
     </details>

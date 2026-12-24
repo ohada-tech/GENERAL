@@ -978,7 +978,12 @@ function ApprovalPanel({
   const [changesFrom, setChangesFrom] = useState<'internal' | 'client'>('internal');
   const lastChangeNote = approvals.find((a) => a.subjectId === version.id && a.decision === 'changes_requested')?.note ?? '';
   const [feedback, setFeedback] = useState(lastChangeNote);
-  useEffect(() => setFeedback(lastChangeNote), [lastChangeNote]);
+  const shownNote = useRef(lastChangeNote);
+  useEffect(() => {
+    // הערה חדשה מהשרת מחליפה את השדה רק אם לא התחלת לכתוב בו
+    setFeedback((x) => (x === shownNote.current ? lastChangeNote : x));
+    shownNote.current = lastChangeNote;
+  }, [lastChangeNote]);
   const mine = approvals.filter((a) => a.subjectId === version.id);
 
   const post = async (url: string, body: object) => {

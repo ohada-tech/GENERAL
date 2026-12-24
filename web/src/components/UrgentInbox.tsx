@@ -46,7 +46,7 @@ export function UrgentInbox() {
   return (
     <div className="urgent">
       <button className={`btn btn-sm urgent-btn ${pending.length ? 'urgent-live' : ''}`} onClick={() => setOpen((o) => !o)} aria-label="הודעות דחופות">
-        <Icon n="hourglass" /> מחכה לך{pending.length ? ` · ${pending.length}` : ''}
+        <Icon n="hourglass" /> <span className="urgent-word">מחכה לך{pending.length ? ' · ' : ''}</span>{pending.length || ''}
       </button>
       {open && (
         <div className="bell-panel urgent-panel" onMouseLeave={() => setOpen(false)}>

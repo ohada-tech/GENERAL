@@ -51,7 +51,8 @@ export function UsageLine({ usage, compact }: { usage?: ProjectUsage | null; com
 
 /** מגבלות החשבון (5 שעות / שבועי) לראש הדשבורד */
 export function PlanLine({ plan }: { plan?: PlanUsage | null }) {
-  if (!plan) return null;
+  // מדידה בת יותר מיומיים מטעה: עדיף לא להציג
+  if (!plan || Date.now() - Date.parse(plan.at) > 2 * 86_400_000) return null;
   const weekly = weeklyWindow(plan);
   const short = plan.windows.find((w) => /5|hour|שעות/i.test(w.label));
   return (

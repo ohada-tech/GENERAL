@@ -15,7 +15,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-r
 import type { Health } from '../App';
 import { ProjectHero, StageNav, StageRail } from '../components/ProjectHero';
 import { ProjectTimerButton } from '../components/TimerWidget';
-import { ErrorBox, Field, InlineError, Loading, ModeTag, Modal, Progress, rowLink, StatusBadge } from '../components/ui';
+import { ErrorBox, Field, InlineError, Loading, ModeTag, Modal, rowLink, StatusBadge } from '../components/ui';
 import { api, isCloud, useAction, useApi } from '../lib/api';
 import { fmtDate, fmtDateTime, fmtRelative } from '../lib/format';
 import { ActivityTab, JobsTab } from './ActivityTabs';
@@ -28,8 +28,8 @@ import { ProductionTab } from './ProductionTab';
 import { VoiceoverTab } from './VoiceoverTab';
 import { Icon } from '../components/Icon';
 import { UsageLine } from '../components/UsageLine';
-import { ProjectSwitcher, ProjectSwitcherSelect, useSiblings } from '../components/ProjectSwitcher';
-import { SystemNote } from '../components/SystemNote';
+import { rememberProject } from '../components/CommandPalette';
+import { ProjectSwitcherSelect, useSiblings } from '../components/ProjectSwitcher';
 import { RevisionsCard, type RevisionRound } from '../components/Revisions';
 import { ReviewOfferCard, ReviewTab } from './ReviewTab';
 import { AutopilotTab } from './AutopilotTab';
@@ -51,26 +51,6 @@ export interface TabProps {
   reload: () => Promise<void>;
   health: Health | null;
 }
-
-const TABS: Array<{ key: string; label: string }> = [
-  { key: 'overview', label: 'סקירה' },
-  { key: 'brief', label: '01 אפיון' },
-  { key: 'script', label: '02 תסריט' },
-  { key: 'voiceover', label: '🎙 קריינות' },
-  { key: 'storyboard', label: '03 סטורי בורד' },
-  { key: 'references', label: '04 רפרנסים' },
-  { key: 'images', label: '05 תמונות' },
-  { key: 'animation', label: '06 הנפשה' },
-  { key: 'audio', label: '07 קריינות' },
-  { key: 'editing', label: '08 עריכה' },
-  { key: 'delivery', label: '09 מסירה' },
-  { key: 'review', label: '🎬 חדר תיקונים' },
-  { key: 'autopilot', label: 'טייס' },
-  { key: 'time', label: 'זמן עבודה' },
-  { key: 'activity', label: 'היסטוריה' },
-  { key: 'jobs', label: 'משימות והרצות' },
-  { key: 'settings', label: 'הגדרות' },
-];
 
 const EXTRA_TABS: Array<{ key: string; label: string; icon: string }> = [
   { key: 'overview', label: 'סקירה', icon: 'grid' },
@@ -100,7 +80,10 @@ export function ProjectPage({ health }: { health: Health | null }) {
   const pipeline = useAction();
   const [confirmStop, setConfirmStop] = useState(false);
   const head = useRef<HTMLDivElement>(null);
-  const sticky = useStickyBar(head, !!data);
+  useStickyBar(head, !!data);
+  useEffect(() => {
+    if (id) rememberProject(id);
+  }, [id]);
   const siblings = useSiblings(id!);
   // ?at=<שלב>: אחרי הפתיחה גוללים לכרטיס של השלב שבו הפרויקט עומד (הנפשה / סאונד / עריכה / מסירה / תמונות),
   // כי כמה שלבים חולקים לשונית אחת. גוללים פעם אחת ומורידים את הפרמטר, כדי שהרענון לא יקפיץ שוב.
@@ -171,107 +154,76 @@ export function ProjectPage({ health }: { health: Health | null }) {
 
   return (
     <div className="page">
-      {/* פס דביק: מופיע כשגוללים מעבר לכותרת — שם, סטטוס, טיימר, השהה/עצור וקיצורים לכל הלשוניות */}
-      <div className={`proj-sticky ${sticky.on ? 'on' : ''}`} style={{ top: sticky.top }} aria-hidden={!sticky.on} inert={!sticky.on}>
-        <div className="proj-sticky-row">
-          <span className="proj-sticky-name">{project.name}</span>
-          <StatusBadge status={state.overallStatus} />
-          <span className="proj-sticky-progress" title={`${state.progress}%`}>
-            <Progress value={state.progress} />
-          </span>
-          <ProjectSwitcherSelect siblings={siblings} />
-          <span className="grow" />
-          <ProjectTimerButton projectId={project.id} />
-          {state.pipelineState === 'active' ? (
-            <>
-              <button className="btn btn-sm" disabled={pipeline.busy} onClick={() => setPipeline('pause')}>
-                <Icon n="pause" /> השהה
-              </button>
-              <button className="btn btn-sm btn-danger-ghost" disabled={pipeline.busy} onClick={() => setConfirmStop(true)}>
-                <Icon n="stop" /> עצור
-              </button>
-            </>
-          ) : (
-            <button className="btn btn-sm btn-primary" disabled={pipeline.busy} onClick={() => setPipeline('resume')}>
-              <Icon n="play" /> הפעל מחדש
-            </button>
-          )}
-        </div>
-        <nav className="tabs proj-sticky-tabs">
-          {TABS.map((t) => (
-            <Link key={t.key} to={`/projects/${project.id}/${t.key}`} className={`tab ${tab === t.key ? 'tab-on' : ''}`}>
-              {t.label}
-            </Link>
-          ))}
-        </nav>
-      </div>
-
-      <div ref={head}>
+      <div ref={head} className="phb-wrap">
         <ProjectHero
           id={project.id}
           name={project.name}
           client={project.clientName}
           cover={data.cover}
           state={state}
+          tab={tab}
           meta={
-            <span className="ph-facts">
+            <span className="phb-facts">
               <span>{project.clientName || 'ללא לקוח'}</span>
               {project.brief.dueDate && <span>יעד {fmtDate(project.brief.dueDate)}</span>}
-              <span>עודכן {fmtRelative(project.updatedAt)}</span>
-              <UsageLine usage={data.usage} compact />
-              {project.deliveredAt && <span className="delivered-tag" title={project.deliveredNote || undefined}><Icon n="checkCircle" /> נמסר ללקוח · {fmtDate(project.deliveredAt)}</span>}
+              {project.deliveredAt && <span title={project.deliveredNote || undefined}>נמסר {fmtDate(project.deliveredAt)}</span>}
+              <span className="phb-updated">עודכן {fmtRelative(project.updatedAt)}</span>
             </span>
           }
-          under={
+          tools={
             <>
-              <ProjectSwitcher siblings={siblings} />
-              {!isCloud() && <ProgressLine projectId={project.id} />}
+              <ProjectSwitcherSelect siblings={siblings} />
+              <Link className="btn btn-sm phb-review" to={`/review/${project.id}`} title="מסך מלא: שוט אחרי שוט, אישור או הערה בלחיצה">
+                <Icon n="eye" /> <span>סקירה מהירה</span>
+              </Link>
+              {state.pipelineState !== 'active' && (
+                <button className="btn btn-sm" disabled={pipeline.busy} onClick={() => setPipeline('resume')}>
+                  <Icon n="play" /> הפעל מחדש
+                </button>
+              )}
             </>
           }
-          actions={
+          menu={
             <>
+              <ProjectTimerButton projectId={project.id} />
               {project.deliveredAt ? (
-                <button className="btn btn-sm btn-ghost" disabled={pipeline.busy} onClick={() => setDelivered(false)} title="מחזיר את הפרויקט לשלב שבו הוא היה">
+                <button className="btn" disabled={pipeline.busy} onClick={() => setDelivered(false)} title="מחזיר את הפרויקט לשלב שבו הוא היה">
                   ↺ בטל "נמסר"
                 </button>
               ) : (
                 <>
-                  <select
-                    className="psw-select"
-                    value={project.settings.externalStage ?? ''}
-                    disabled={pipeline.busy}
-                    title="הפרויקט התקדם מחוץ למערכת (עריכה בסשן, CapCut)? בחר עד איפה הוא הגיע — השלבים שלפניו ייחשבו הושלמו, והאחוז יתעדכן"
-                    onChange={async (e) => {
-                      await pipeline.run(() => api.patch(`/api/projects/${project.id}`, { settings: { externalStage: e.target.value } }));
-                      void reload();
-                    }}
-                  >
-                    <option value="">מצב: לפי המערכת</option>
-                    {STAGES.filter((s) => s.key !== 'brief').map((s) => (
-                      <option key={s.key} value={s.key}>
-                        {s.key === 'delivery' ? 'בפועל: עריכה הושלמה · תיקוני לקוח' : `בפועל: הגיע ל${s.label}`}
-                      </option>
-                    ))}
-                  </select>
-                  <button className="btn btn-sm" disabled={pipeline.busy} onClick={() => setDelivered(true)} title="הסרטון נשלח והלקוח אישר — גם אם ההפקה נעשתה מחוץ למערכת. הפרויקט יעבור ל'נמסרו'">
+                  <button className="btn" disabled={pipeline.busy} onClick={() => setDelivered(true)} title="הסרטון נשלח והלקוח אישר, גם אם ההפקה נעשתה מחוץ למערכת">
                     <Icon n="checkCircle" /> סמן כנמסר
                   </button>
+                  <label className="phb-stage" title="הפרויקט התקדם מחוץ למערכת? בחר עד איפה הוא הגיע, והאחוז יתעדכן">
+                    <span>איפה הפרויקט בפועל</span>
+                    <select
+                      value={project.settings.externalStage ?? ''}
+                      disabled={pipeline.busy}
+                      onChange={async (e) => {
+                        await pipeline.run(() => api.patch(`/api/projects/${project.id}`, { settings: { externalStage: e.target.value } }));
+                        void reload();
+                      }}
+                    >
+                      <option value="">לפי המערכת</option>
+                      {STAGES.filter((s) => s.key !== 'brief').map((s) => (
+                        <option key={s.key} value={s.key}>
+                          {s.key === 'delivery' ? 'תיקוני לקוח' : s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </>
               )}
-              <ProjectTimerButton projectId={project.id} />
-              {state.pipelineState === 'active' ? (
+              {state.pipelineState === 'active' && (
                 <>
-                  <button className="btn btn-sm" disabled={pipeline.busy} onClick={() => setPipeline('pause')} title="משימות לא ירוצו עד להפעלה מחדש">
+                  <button className="btn" disabled={pipeline.busy} onClick={() => setPipeline('pause')} title="משימות לא ירוצו עד להפעלה מחדש">
                     <Icon n="pause" /> השהה
                   </button>
-                  <button className="btn btn-sm btn-danger-ghost" disabled={pipeline.busy} onClick={() => setConfirmStop(true)}>
+                  <button className="btn danger" disabled={pipeline.busy} onClick={() => setConfirmStop(true)}>
                     <Icon n="stop" /> עצור
                   </button>
                 </>
-              ) : (
-                <button className="btn btn-sm btn-primary" disabled={pipeline.busy} onClick={() => setPipeline('resume')}>
-                  <Icon n="play" /> הפעל מחדש
-                </button>
               )}
             </>
           }
@@ -297,7 +249,6 @@ export function ProjectPage({ health }: { health: Health | null }) {
         {tab === 'jobs' && <JobsTab {...props} />}
         {tab === 'settings' && <SettingsTab {...props} />}
       </div>
-      {!isCloud() && <SystemNote projectName={project.name} tab={tab} />}
         </div>
       </div>
 
@@ -331,6 +282,10 @@ function OverviewTab({ detail, reload }: TabProps) {
 
   return (
     <div className="overview">
+      <div className="ov-line">
+        {!isCloud() && <ProgressLine projectId={project.id} />}
+        <UsageLine usage={detail.usage} compact />
+      </div>
       <ReviewOfferCard detail={detail} reload={reload} health={null} />
       <RevisionsCard project={project} rounds={detail.revisions ?? []} onChanged={reload} />
       <section className="card">
@@ -419,8 +374,11 @@ function OverviewTab({ detail, reload }: TabProps) {
         </section>
       </div>
 
-      <section className="card">
-        <h2>יומן אישורים</h2>
+      <details className="card ov-log">
+        <summary>
+          <h2>יומן אישורים</h2>
+          <span className="small muted">{approvals.length ? `${approvals.length} רישומים · האחרון ${fmtRelative(approvals.reduce((m, a) => (a.createdAt > m ? a.createdAt : m), ''))}` : 'ריק'}</span>
+        </summary>
         {approvals.length === 0 ? (
           <div className="muted">עדיין לא נרשמו אישורים</div>
         ) : (
@@ -449,14 +407,7 @@ function OverviewTab({ detail, reload }: TabProps) {
             </tbody>
           </table>
         )}
-      </section>
-
-      <section className="card muted small">
-        <strong>מקרא מצבי עבודה: </strong>
-        <ModeTag mode="auto" /> מבוצע ע"י אינטגרציה אמיתית · <ModeTag mode="manual" /> מבוצע ידנית ·{' '}
-        <ModeTag mode="demo" /> תוכן הדגמה · <ModeTag mode="planned" /> שלב שטרם נבנה. סטטוסים:{' '}
-        {STAGES.length} שלבים, {Object.keys(STATUS_LABELS).length} מצבים.
-      </section>
+      </details>
 
       {blocking && <BlockerModal projectId={project.id} onClose={() => setBlocking(false)} onDone={reload} />}
     </div>
@@ -501,53 +452,25 @@ function BlockerModal({ projectId, onClose, onDone }: { projectId: string; onClo
   );
 }
 
-/** הפס הדביק מופיע ברגע שכותרת הפרויקט נעלמת מתחת לסרגל העליון (שגובהו משתנה בין מחשב לטלפון) */
+/** גובה הסרגל העליון ופס הפרויקט: רכיבים דביקים אחרים (כותרת הגרסה, כפתורי השמירה, מסילת השלבים) יושבים מתחתם */
 function useStickyBar(head: React.RefObject<HTMLDivElement | null>, ready: boolean) {
-  const [top, setTop] = useState(60);
-  const [on, setOn] = useState(false);
   useEffect(() => {
+    const root = document.documentElement.style;
     const bar = document.querySelector<HTMLElement>('.topbar');
-    if (!bar) return;
     const measure = () => {
-      setTop(bar.offsetHeight);
-      document.documentElement.style.setProperty('--topbar-h', `${bar.offsetHeight}px`);
+      if (bar) root.setProperty('--topbar-h', `${bar.offsetHeight}px`);
+      root.setProperty('--page-w', `${bar?.offsetWidth || document.documentElement.clientWidth}px`);
+      root.setProperty('--sticky-bar-h', `${head.current?.offsetHeight ?? 0}px`);
     };
     measure();
     const ro = new ResizeObserver(measure);
-    ro.observe(bar);
-    return () => ro.disconnect();
-  }, []);
-  // חישוב ישיר בכל גלילה (לא IntersectionObserver — הוא מתעכב אחרי מעבר למצב עריכה ועלול לפספס)
-  useEffect(() => {
-    if (!ready) return;
-    const check = () => {
-      const el = head.current;
-      if (el) setOn(el.getBoundingClientRect().bottom < top);
-    };
-    check();
-    window.addEventListener('scroll', check, { passive: true });
-    window.addEventListener('resize', check);
+    if (bar) ro.observe(bar);
+    if (head.current) ro.observe(head.current);
     return () => {
-      window.removeEventListener('scroll', check);
-      window.removeEventListener('resize', check);
+      ro.disconnect();
+      root.removeProperty('--sticky-bar-h');
     };
-  }, [head, ready, top]);
-  // רכיבים דביקים אחרים (כותרת הגרסה, כפתורי השמירה, רשימת הגרסאות) יורדים מתחת לפס כשהוא מוצג.
-  // הגובה נמדד כל הזמן: הפס יכול לגדול אחרי שהופיע (פונטים, שם ארוך שנשבר, טיימר שהתחיל)
-  useEffect(() => {
-    const el = document.querySelector<HTMLElement>('.proj-sticky');
-    const set = () => document.documentElement.style.setProperty('--sticky-bar-h', `${on && el ? el.offsetHeight : 0}px`);
-    set();
-    const ro = el ? new ResizeObserver(set) : null;
-    if (el) ro!.observe(el);
-    window.addEventListener('resize', set);
-    return () => {
-      ro?.disconnect();
-      window.removeEventListener('resize', set);
-      document.documentElement.style.removeProperty('--sticky-bar-h');
-    };
-  }, [on, ready]);
-  return { on, top };
+  }, [head, ready]);
 }
 
 /** העדכון האחרון על הפרויקט + כתיבת עדכון חדש (גם סשנים של Claude שולחים לכאן) */

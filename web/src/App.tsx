@@ -1,17 +1,21 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { APP_VERSION } from '@apos/shared';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { APP_VERSION, type DashboardData } from '@apos/shared';
 import { WhatsNew } from './pages/WhatsNew';
-import { Link, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { BrandLockup } from './components/Brand';
-import { KeysModal, KeysTag, type Keys, type KeyStatus } from './components/Keys';
+import { ConnectionDot, KeysModal, type Keys, type KeyStatus } from './components/Keys';
 import { Login } from './components/Login';
 import { NotificationBell } from './components/NotificationBell';
 import { UrgentInbox } from './components/UrgentInbox';
 import { ThemeToggle } from './components/ThemeToggle';
+import { CommandPalette } from './components/CommandPalette';
+import { ReviewQueue } from './pages/ReviewQueue';
+import { decisionGroups } from './lib/decisions';
+import { useTheme } from './lib/theme';
 import { TimerWidget } from './components/TimerWidget';
-import { Loading, Tag } from './components/ui';
+import { Loading, MoreMenu, Tag } from './components/ui';
 import { api, isCloud, useApi } from './lib/api';
-import { Dashboard } from './pages/Dashboard';
+import { Dashboard, NewProjectModal } from './pages/Dashboard';
 import { LessonsPage } from './pages/LessonsPage';
 import { DnaPage } from './pages/DnaPage';
 import { InstallApp } from './components/InstallApp';
@@ -50,6 +54,25 @@ export function App() {
 function Shell({ canLogout }: { canLogout: boolean }) {
   const health = useApi<Health>('/api/health', { pollMs: 30000 });
   const [keysOpen, setKeysOpen] = useState(false);
+  const [palette, setPalette] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const { pathname } = useLocation();
+  const theme = useTheme();
+  const dash = useApi<DashboardData>('/api/dashboard', { pollMs: 60000 });
+  const waiting = useMemo(() => decisionGroups(dash.data).length, [dash.data]);
+  const full = pathname.startsWith('/review');
+  const closePalette = useCallback(() => setPalette(false), []);
+  // Ctrl+K מכל מקום (לפי המקש הפיזי, גם כשהמקלדת בעברית)
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'KeyK') {
+        e.preventDefault();
+        setPalette((x) => !x);
+      }
+    };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
   const logout = async () => {
     await api.post('/api/auth/logout');
     window.dispatchEvent(new Event('apos:unauthorized'));
@@ -57,53 +80,57 @@ function Shell({ canLogout }: { canLogout: boolean }) {
   return (
     <div className="app">
       <IconDefs />
+      {!full && (
       <header className="topbar">
         <Link to="/" className="brand" aria-label="AI Production AP — לדשבורד">
           <BrandLockup />
         </Link>
-        <Link to="/whats-new" className="version-badge" title="מה חדש בגרסה">
-          AP {APP_VERSION}
-        </Link>
+        <nav className="top-nav" aria-label="ניווט ראשי">
+          <NavLink to="/" end>היום</NavLink>
+          <NavLink to="/review" className="top-queue">
+            <span><span className="tq-long">תור </span>החלטות</span> {waiting > 0 && <span className="top-count">{waiting}</span>}
+          </NavLink>
+          <NavLink to="/learning">המוח</NavLink>
+          <NavLink to="/dna">DNA</NavLink>
+          <Link to="/photoedit" title="עורך עיצובים סטטיים: מודעות, באנרים ופוסטים">PHOTOEDIT</Link>
+        </nav>
+        <button className="top-search" onClick={() => setPalette(true)} aria-label="חיפוש ופקודות" title="חיפוש ופקודות (Ctrl+K)">
+          <Icon n="search" /> <span>לאן?</span> <kbd>Ctrl K</kbd>
+        </button>
         <div className="topbar-side">
-          {!isCloud() && <InstallApp />}
-          <Link to="/photoedit" className="btn-link small" title="PHOTOEDIT — עורך עיצובים סטטיים (מודעות, באנרים, פוסטים)">
-            PHOTOEDIT
-          </Link>
-          <Link to="/learning" className="btn-link small" title="ספר הידע והכללים שהמערכת למדה">
-            <Icon n="brain" holo /> המוח
-          </Link>
-          <Link to="/dna" className="btn-link small" title="ה-DNA הקריאטיבי: הכללים שהטייס כותב ובודק לפיהם">
-            <Icon n="star" /> ה-DNA
-          </Link>
           <TimerWidget />
           {health.error ? (
             <Tag tone="danger">השרת לא זמין</Tag>
           ) : health.data?.engine === 'claude' ? (
-            health.data.openai.verified ? (
-              <Tag tone="auto" title="כתיבת תסריטים וסטורי בורד רצה דרך Claude בחשבון claude.ai שלך — בלי מפתח ובלי הגדרות">
-                AI מחובר ✓ · Claude
-              </Tag>
-            ) : (
-              <Tag tone="warn" title={health.data.openai.lastError ?? undefined}>
-                AI לא זמין כאן
-              </Tag>
-            )
+            <Tag tone={health.data.openai.verified ? 'auto' : 'warn'} title={health.data.openai.lastError ?? undefined}>
+              {health.data.openai.verified ? 'AI מחובר ✓' : 'AI לא זמין כאן'}
+            </Tag>
           ) : (
-            <KeysTag keys={health.data?.keys} onClick={() => setKeysOpen(true)} />
+            <ConnectionDot keys={health.data?.keys} onClick={() => setKeysOpen(true)} />
           )}
-          {!isCloud() && <ThemeToggle />}
           <UrgentInbox />
           <NotificationBell />
-          {canLogout && (
-            <button className="btn-link small" onClick={logout} title="יציאה">
-              יציאה
-            </button>
-          )}
+          {!isCloud() && <DevChat />}
+          <MoreMenu label="תפריט">
+            <Link className="btn-link top-more-nav" to="/review">תור החלטות</Link>
+            <Link className="btn-link top-more-nav" to="/learning">המוח</Link>
+            <Link className="btn-link top-more-nav" to="/dna">DNA</Link>
+            <Link className="btn-link top-more-nav" to="/photoedit">PHOTOEDIT</Link>
+            <button className="btn-link" onClick={() => setCreating(true)}>+ פרויקט חדש</button>
+            {!isCloud() && <ThemeToggle theme={theme} />}
+            <button className="btn-link" onClick={() => setKeysOpen(true)}>חיבורים ומפתחות</button>
+            <Link className="btn-link" to="/whats-new">מה חדש · AP {APP_VERSION}</Link>
+            {!isCloud() && <InstallApp />}
+            {canLogout && <button className="btn-link" onClick={logout}>יציאה</button>}
+          </MoreMenu>
         </div>
       </header>
-      <main className="main">
+      )}
+      <main className={full ? 'main-full' : 'main'}>
         <Routes>
           <Route path="/" element={<Dashboard />} />
+          <Route path="/review" element={<ReviewQueue key="all" />} />
+          <Route path="/review/:id" element={<ReviewQueue key={pathname} />} />
           <Route path="/learning" element={<LessonsPage />} />
           <Route path="/dna" element={<DnaPage />} />
           <Route path="/whats-new" element={<WhatsNew />} />
@@ -112,7 +139,8 @@ function Shell({ canLogout }: { canLogout: boolean }) {
           <Route path="*" element={<div className="empty">העמוד לא נמצא. <Link to="/">לדשבורד</Link></div>} />
         </Routes>
       </main>
-      {!isCloud() && <DevChat />}
+      {palette && <CommandPalette onClose={closePalette} onNewProject={() => setCreating(true)} onTheme={() => theme.setPref(theme.resolved === 'dark' ? 'light' : 'dark')} />}
+      {creating && <NewProjectModal onClose={() => setCreating(false)} />}
       {keysOpen && health.data?.keys && <KeysModal keys={health.data.keys} onClose={() => setKeysOpen(false)} onChanged={health.reload} />}
     </div>
   );

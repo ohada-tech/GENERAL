@@ -163,6 +163,8 @@ export function resumeStage(stages: Array<{ key: StageKey; status: string; worke
   let last = -1;
   stages.forEach((s, i) => {
     // worked: כבר יש תוצרים בשלב (למשל קליפים) גם כשהסטטוס "לא התחיל" כי שלב קודם לא אושר
+    // רפרנסים הם שלב רשות: כל עוד הסטורי בורד לא נסגר, ההחלטה נמצאת בו ולא ברפרנסים
+    if (s.key === 'references' && !s.worked && stages[i - 1]?.key === 'storyboard' && stages[i - 1].status !== 'completed') return;
     if (s.status !== 'not_started' || s.worked) last = i;
   });
   if (last === -1) return stages[0]?.key ?? 'brief';

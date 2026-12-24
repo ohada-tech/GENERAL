@@ -114,7 +114,9 @@ function stageCardProps(st: Stage, o: Overview, p: Production, detail: TabProps[
 /** שלב 05 — יצירת תמונות, בתוך הסטורי בורד: כותרת השלב וכפתוריו. התמונות עצמן בכרטיסי השוטים */
 export function ImagesStageBar({ p, detail }: { p: Production; detail: TabProps['detail'] }) {
   const o = p.prod.data;
-  if (!o) return null;
+  const v = o?.stages.find((s) => s.stage === 'images');
+  // הסטורי בורד עוד פתוח ואין תמונות: אין מה לעשות בשלב הזה, והשוטים עולים למעלה
+  if (!o || (v && !v.canStart && !v.gate?.approvedAt && !v.items.some((i) => i.media))) return null;
   return (
     <>
       <StageCard {...stageCardProps('images', o, p, detail)} hideGrid />
@@ -171,7 +173,7 @@ interface ShotHistoryData {
   running: Array<{ text: string; state: 'queued' | 'running'; since: string }>;
   items: Array<{ at: string; kind: 'note' | 'revised' | 'redo' | 'run' | 'take'; text: string; state?: string; version?: number }>;
   /** התיקון האחרון לא רץ — הסיבה, ו-taskId כשאפשר "↻ הרץ שוב" */
-  stuck?: { at: string; reason: string; taskId: string | null } | null;
+  stuck?: { at: string; reason: string; taskId: string | null; jobId?: string | null } | null;
 }
 const HIST_ICON: Record<ShotHistoryData['items'][number]['kind'], string> = { note: '✎', redo: '✎', revised: '✦', run: '▶', take: '🖼' };
 const HIST_STATE: Record<string, [string, string]> = {
@@ -200,11 +202,11 @@ function ShotFixHistory({ shotId, signal }: { shotId: string; signal?: string })
   }, [signal, reload]);
   if (!data) return null;
   const fixes = data.items.filter((i) => i.kind !== 'take').length;
-  const retry = async (tid: string) => {
+  const retry = async (url: string) => {
     setRetrying(true);
     setRetryErr('');
     try {
-      await api.post(`/api/agent/${tid}/retry`);
+      await api.post(url);
       await reload();
     } catch (e) {
       setRetryErr(e instanceof Error ? e.message : String(e));
@@ -224,8 +226,8 @@ function ShotFixHistory({ shotId, signal }: { shotId: string; signal?: string })
           <div>
             <strong>⛔ התיקון לא רץ</strong> <span className="muted">({fmtDateTime(data.stuck.at)})</span>: {data.stuck.reason}
           </div>
-          {data.stuck.taskId && (
-            <button type="button" className="btn small" disabled={retrying} onClick={() => void retry(data.stuck!.taskId!)}>
+          {(data.stuck.jobId || data.stuck.taskId) && (
+            <button type="button" className="btn small" disabled={retrying} onClick={() => void retry(data.stuck!.jobId ? `/api/jobs/${data.stuck!.jobId}/retry` : `/api/agent/${data.stuck!.taskId}/retry`)}>
               {retrying ? 'שולח…' : '↻ הרץ שוב'}
             </button>
           )}

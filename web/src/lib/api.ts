@@ -69,29 +69,65 @@ const remember = (url: string, d: unknown) => {
 };
 if (typeof window !== 'undefined') window.addEventListener('apos:unauthorized', () => lastData.clear());
 
+/**
+ * תשובה חדשה שזהה לקודמת מחזירה את אותו אובייקט (גם חלקים מתוכה): רענון תקופתי בלי שינוי
+ * לא מצייר מחדש את המסך, ומה ש-memo או useEffect נשענים עליו לא מתחלף סתם.
+ */
+export function shareEqual<T>(prev: unknown, next: T): T {
+  if (Object.is(prev, next)) return next;
+  if (!prev || !next || typeof prev !== 'object' || typeof next !== 'object') return next;
+  if (Array.isArray(prev) !== Array.isArray(next)) return next;
+  const p = prev as Record<string, unknown>;
+  const n = next as Record<string, unknown>;
+  const keys = Object.keys(n);
+  let same = keys.length === Object.keys(p).length;
+  const out = (Array.isArray(next) ? [] : {}) as Record<string, unknown>;
+  for (const k of keys) {
+    out[k] = shareEqual(p[k], n[k]);
+    if (!(k in p) || !Object.is(out[k], p[k])) same = false;
+  }
+  return (same ? prev : out) as T;
+}
+
+/** טוען מראש (ריחוף על כרטיס פרויקט, הפריט הבא בסקירה) — כשנכנסים, המסך כבר מלא. */
+export function prefetch(url: string) {
+  if (lastData.has(url)) return;
+  void api.get(url).then((d) => remember(url, d)).catch(() => undefined);
+}
+
 /** טעינת נתונים עם מצבי loading/error ורענון תקופתי אופציונלי. */
 export function useApi<T>(url: string | null, opts: { pollMs?: number } = {}) {
   const cached = () => (url && opts.pollMs ? ((lastData.get(url) as T | undefined) ?? null) : null);
   const [data, setData] = useState<T | null>(cached);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [, tick] = useState(0);
   const urlRef = useRef(url);
   urlRef.current = url;
   const keep = useRef(false);
   keep.current = !!opts.pollMs;
+  // תשובות יכולות לחזור לא לפי הסדר: תשובה ישנה (רענון שיצא לפני "אשר") לא מחזירה את המסך אחורה
+  const seq = useRef(0);
+  const applied = useRef(0);
+  const inFlight = useRef(0);
 
   const load = useCallback(async () => {
     const u = urlRef.current;
     if (!u) return;
+    const n = ++seq.current;
+    inFlight.current++;
     try {
       const d = await api.get<T>(u);
+      if (n < applied.current) return;
       if (keep.current) remember(u, d);
       if (u !== urlRef.current) return; // תשובה של כתובת קודמת לא דורסת את הנוכחית
-      setData(d);
+      applied.current = n;
+      setData((prev) => shareEqual(prev, d));
       setError(null);
     } catch (e) {
-      if (u === urlRef.current) setError(e instanceof Error ? e.message : String(e));
+      if (u === urlRef.current && n >= applied.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
+      inFlight.current--;
       if (u === urlRef.current) setLoading(false);
     }
   }, []);
@@ -105,9 +141,18 @@ export function useApi<T>(url: string | null, opts: { pollMs?: number } = {}) {
   useEffect(() => {
     if (!opts.pollMs) return;
     const t = setInterval(() => {
-      if (document.visibilityState === 'visible') void load();
+      if (document.visibilityState === 'visible' && inFlight.current === 0) void load();
     }, opts.pollMs);
-    return () => clearInterval(t);
+    // חזרה לחלון: מתרענן מיד ולא מחכה לסבב הבא
+    const onShow = () => document.visibilityState === 'visible' && inFlight.current === 0 && void load();
+    document.addEventListener('visibilitychange', onShow);
+    // הנתונים כבר לא מציירים מחדש בלי שינוי, ולכן "לפני X דק׳" מתעדכן פעם בדקה
+    const clock = setInterval(() => document.visibilityState === 'visible' && tick((x) => x + 1), 60_000);
+    return () => {
+      clearInterval(t);
+      clearInterval(clock);
+      document.removeEventListener('visibilitychange', onShow);
+    };
   }, [opts.pollMs, load]);
 
   return { data, error, loading, reload: load, setData };

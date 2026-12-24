@@ -122,14 +122,16 @@ export function LessonsPage() {
         </Empty>
       ) : (
         groups.map(([sc, list]) => (
-          <section key={sc} className="card stack">
-            <h2>{scopeHe(sc)}</h2>
+          <details key={sc} className="card fold">
+            <summary>
+              <h2>{scopeHe(sc)}</h2> <span className="muted small">{list.length} כללים</span>
+            </summary>
             <ul className="action-list">
               {list.map((l) => (
                 <LessonRow key={l.id} lesson={l} busy={act.busy} run={run} />
               ))}
             </ul>
-          </section>
+          </details>
         ))
       )}
 
@@ -280,6 +282,10 @@ function KnowledgeSection() {
       {skills.length === 0 ? (
         <div className="muted">עוד אין סקילים.</div>
       ) : (
+        <details className="fold">
+          <summary>
+            <span>{skills.filter((x) => x.active).length} סקילים פעילים מתוך {skills.length}</span>
+          </summary>
         <ul className="action-list">
           {skills.map((s) => (
             <li key={s.id} className="stack" style={{ opacity: s.active ? 1 : 0.5 }}>
@@ -301,6 +307,7 @@ function KnowledgeSection() {
             </li>
           ))}
         </ul>
+        </details>
       )}
     </section>
   );

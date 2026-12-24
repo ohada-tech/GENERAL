@@ -32,7 +32,8 @@ export interface ShotHistory {
    * מוצג בכרטיס בבולט עם הסיבה ו"הרץ שוב", כדי שתיקון לא ייראה כאילו "לא זז" בלי הסבר.
    * taskId: הרצת Claude באנלימיטד שאפשר לשלוח שוב (POST /api/agent/:tid/retry).
    */
-  stuck: { at: string; reason: string; taskId: string | null } | null;
+  /** jobId: התיקון של Claude לתיאור ולפרומפט נכשל (POST /api/jobs/:jid/retry). */
+  stuck: { at: string; reason: string; taskId: string | null; jobId?: string | null } | null;
 }
 
 /** הסיבה שהרצה נעצרה, בשורה אחת קריאה: מה ש-Claude דיווח (blockedBy) או הפסקה הראשונה של התשובה שלו */
@@ -74,7 +75,7 @@ export function shotHistory(ctx: Ctx, shotId: string): ShotHistory {
   const items: ShotHistoryItem[] = [];
   const running: ShotHistory['running'] = [];
   // ההרצה האחרונה על השוט (אנלימיטד או קרדיטים) — לזיהוי תיקון שנתקע
-  type RunInfo = { at: string; end: string; state: ShotHistoryState; reason: string; taskId: string | null };
+  type RunInfo = { at: string; end: string; state: ShotHistoryState; reason: string; taskId: string | null; jobId?: string | null };
   const runs0: { last: RunInfo | null } = { last: null };
   const noteRun = (r: RunInfo) => {
     if (!runs0.last || r.at >= runs0.last.at) runs0.last = r;
@@ -157,6 +158,16 @@ export function shotHistory(ctx: Ctx, shotId: string): ShotHistory {
     .all(pid, shotId) as Array<{ status: string; created_at?: string; started_at: string | null }>;
   for (const j of revising)
     running.push({ text: 'Claude מתקן את השוט לפי ההערה', state: j.status === 'running' ? 'running' : 'queued', since: j.started_at ?? j.created_at ?? '' });
+  // התיקון עצמו נכשל (למשל Claude מנותק): בלי זה השוט נראה כאילו לא קרה כלום אחרי ההערה
+  const failedFix = ctx.db
+    .prepare("SELECT id, last_error, created_at, finished_at FROM jobs WHERE project_id = ? AND type = 'shot.revise' AND status = 'failed' AND json_extract(payload, '$.shotId') = ? ORDER BY created_at DESC LIMIT 1")
+    .get(pid, shotId) as { id: string; last_error: string | null; created_at: string; finished_at: string | null } | undefined;
+  // רק כשהשוט עוד מחכה לתיקון: שוט שאושר או נערך ידנית מאז לא מקבל דגל
+  const fixedAfter = failedFix && (shot.approval !== 'needs_revision' || items.some((i) => i.kind === 'revised' && i.at > failedFix.created_at) || ctx.db
+    .prepare("SELECT 1 FROM jobs WHERE project_id = ? AND type = 'shot.revise' AND status <> 'failed' AND json_extract(payload, '$.shotId') = ? AND created_at > ?")
+    .get(pid, shotId, failedFix.created_at));
+  if (failedFix && !fixedAfter)
+    noteRun({ at: failedFix.created_at, end: failedFix.finished_at ?? failedFix.created_at, state: 'failed', reason: stopReason([], failedFix.last_error ?? ''), taskId: null, jobId: failedFix.id });
   // ממתין שההרצה הנוכחית תסתיים ואז יישלח לבד
   if (!running.length && ctx.db.prepare('SELECT 1 FROM shot_image_retry WHERE shot_id = ?').get(shotId))
     running.push({ text: 'תמונה חדשה ממתינה בתור (תישלח כשההרצה הנוכחית תסתיים)', state: 'queued', since: '' });
@@ -183,7 +194,7 @@ export function shotHistory(ctx: Ctx, shotId: string): ShotHistory {
   const last = runs0.last;
   const stuck =
     last && (last.state === 'blocked' || last.state === 'failed') && !running.length && !takes.some((m) => m.status !== 'failed' && m.created_at > last.at)
-      ? { at: last.end, reason: last.reason, taskId: last.taskId }
+      ? { at: last.end, reason: last.reason, taskId: last.taskId, ...(last.jobId ? { jobId: last.jobId } : {}) }
       : null;
   return { shotId, running, items: items.slice(0, 80), stuck };
 }

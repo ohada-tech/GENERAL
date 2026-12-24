@@ -13,6 +13,9 @@ describe('resumeStage — opening a project lands where it stopped', () => {
   it('an old open stage does not pull it back', () => {
     expect(resumeStage(mk({ brief: 'in_progress', script: 'completed', storyboard: 'waiting_internal', references: 'in_progress', images: 'needs_revision' }))).toBe('images');
   });
+  it('optional references do not hide the open storyboard', () => {
+    expect(resumeStage(mk({ brief: 'completed', script: 'completed', storyboard: 'waiting_internal', references: 'in_progress' }))).toBe('storyboard');
+  });
   it('last started stage completed → the next one', () => {
     expect(resumeStage(mk({ brief: 'completed', script: 'completed', storyboard: 'completed', references: 'completed' }))).toBe('images');
   });

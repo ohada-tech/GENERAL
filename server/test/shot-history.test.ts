@@ -60,6 +60,29 @@ describe('היסטוריית תיקונים של שוט (GET /api/shots/:sid/his
     expect(h.running.some((r: { text: string }) => r.text.includes('Claude מתקן'))).toBe(true);
   });
 
+  it('התיקון של Claude נכשל (למשל Claude מנותק): מוצג עם הסיבה ו"הרץ שוב", ונעלם כשמריצים שוב או כשהשוט אושר', async () => {
+    const { ctx, p, sid, app, history } = await setup();
+    cmd.reopenStoryboard(ctx, p.id);
+    cmd.requestShotFix(ctx, sid, 'מצלמה נמוכה יותר');
+    const jid = (ctx.db.prepare("SELECT id FROM jobs WHERE type = 'shot.revise' AND json_extract(payload, '$.shotId') = ?").get(sid) as { id: string }).id;
+    const fail = () => ctx.db.prepare("UPDATE jobs SET status = 'failed', last_error = 'Claude מנותק' WHERE type = 'shot.revise'").run();
+    fail();
+    const h = await history();
+    expect(h.stuck).toMatchObject({ jobId: jid, taskId: null });
+    expect(h.stuck.reason).toContain('Claude מנותק');
+
+    const r = await app.inject({ method: 'POST', url: `/api/jobs/${jid}/retry` });
+    expect(r.statusCode).toBe(200);
+    const again = await history();
+    expect(again.stuck).toBeNull();
+    expect(again.running).toHaveLength(1);
+
+    fail();
+    expect((await history()).stuck).not.toBeNull();
+    cmd.setShotApproval(ctx, sid, 'approved');
+    expect((await history()).stuck).toBeNull();
+  });
+
   it('הרצה שנעצרה (היגספילד לא מחובר): מוצגת כ"התיקון לא רץ" עם הסיבה, ו"הרץ שוב" שולח משימה חדשה לאותו שוט', async () => {
     const { take, app, history } = await setup();
     await app.inject({ method: 'POST', url: `/api/media/${take.id}/fix`, payload: { feedback: 'החלוק לבן יותר' } });

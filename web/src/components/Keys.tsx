@@ -61,20 +61,19 @@ const ok = (s?: KeyStatus) => !!s && ((s.via?.online ?? false) || (!s.via?.alway
 const where = (s?: KeyStatus) => (s?.via && (s.via.always || !apiOk(s)) ? (s.via.online ? ' (מנוי)' : ' (המחשב כבוי)') : s?.quotaError ? ' (אין קרדיט)' : '');
 
 /** תג בסרגל העליון: מצב שלושת החיבורים במבט אחד */
-export function KeysTag({ keys, onClick }: { keys: Keys | undefined; onClick: () => void }) {
+/** נקודת חיבור שקטה בסרגל: ירוקה כשהכול מחובר, ועם מילים רק כשמשהו לא עובד */
+export function ConnectionDot({ keys, onClick }: { keys: Keys | undefined; onClick: () => void }) {
   if (!keys) return null;
   const shown = ORDER.filter((k) => keys[k] && (k !== 'kie' || keys[k].configured));
-  const all = shown.every((k) => ok(keys[k]));
+  const bad = shown.filter((k) => !ok(keys[k]));
   const text = shown.map((k) => `${META[k].name}${where(keys[k])} ${ok(keys[k]) ? '✓' : '✗'}`).join(' · ');
   // המחשב מריץ את ChatGPT ו-Claude Code — כשהוא כבוי, תסריטים ותמונות ממתינים בתור
   const vias = [keys.openai?.via, keys.anthropic?.via].filter(Boolean);
   const pcOff = vias.length > 0 && vias.every((v) => !v!.online);
   return (
-    <button className="tag-btn" onClick={onClick} title={pcOff ? 'המחשב כבוי: כתיבה, סטורי בורד ותמונות ממתינים עד שיידלק' : 'מפתחות API — נשמרים בשרת בלבד'}>
-      <Tag tone={pcOff ? 'danger' : all ? 'auto' : 'warn'}>
-        <span className="keys-full">{pcOff ? `🖥 המחשב כבוי — העבודה ממתינה · ${text}` : all ? `מחובר: ${text}` : `מפתחות: ${text}`}</span>
-        <span className="keys-short">{pcOff ? '🖥 כבוי' : <><Icon n="key" /> <Icon n={all ? 'check' : 'alert'} /></>}</span>
-      </Tag>
+    <button className={`conn ${pcOff ? 'is-off' : bad.length ? 'is-warn' : ''}`} onClick={onClick} title={pcOff ? `המחשב כבוי: כתיבה, סטורי בורד ותמונות ממתינים עד שיידלק\n${text}` : `חיבורים: ${text}`} aria-label={`חיבורים: ${text}`}>
+      <i />
+      {pcOff ? <span>המחשב כבוי</span> : bad.length ? <span>{META[bad[0]].name} לא מחובר</span> : null}
     </button>
   );
 }

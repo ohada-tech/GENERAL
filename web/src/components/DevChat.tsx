@@ -1,3 +1,4 @@
+import { STAGES } from '@apos/shared';
 import { useEffect, useRef, useState } from 'react';
 import { api, useAction, useApi } from '../lib/api';
 import { fmtRelative } from '../lib/format';
@@ -24,6 +25,18 @@ const STATUS: Record<Msg['status'], { label: string; tone: string }> = {
   done: { label: 'בוצע ✓', tone: 'ok' },
   declined: { label: 'לא בוצע', tone: 'danger' },
   info: { label: '', tone: 'neutral' },
+};
+
+const SCREEN: Record<string, string> = {
+  ...Object.fromEntries(STAGES.map((s) => [s.key, s.label])),
+  overview: 'סקירה',
+  voiceover: 'קריינות ElevenLabs',
+  review: 'חדר תיקונים',
+  autopilot: 'טייס אוטומטי',
+  time: 'זמן עבודה',
+  activity: 'היסטוריה',
+  jobs: 'משימות והרצות',
+  settings: 'הגדרות',
 };
 
 const readSeen = () => {
@@ -91,7 +104,13 @@ export function DevChat() {
   };
   const submit = async () => {
     dict.stop();
-    const r = await send.run(() => api.post('/api/dev/messages', { text, attachments: files }));
+    const r = await send.run(async () => {
+      // מתוך פרויקט: הבקשה נשלחת יחד עם שם הפרויקט והמסך, כדי שלא יהיה צריך להסביר איפה זה
+      const at = /^\/projects\/([^/]+)\/([^/]+)/.exec(location.pathname);
+      const name = at ? await api.get<{ project: { name: string } }>(`/api/projects/${at[1]}`).then((d) => d.project.name).catch(() => '') : '';
+      const where = at && name ? `📍 מתוך הפרויקט «${name}» · מסך ${SCREEN[at[2]] ?? at[2]}\n` : '';
+      return api.post('/api/dev/messages', { text: where + text, attachments: files });
+    });
     if (r) {
       setText('');
       setFiles([]);
@@ -102,10 +121,9 @@ export function DevChat() {
   const byId = new Map(msgs.map((m) => [m.id, m]));
   return (
     <>
-      <button ref={fab} className="devchat-fab" onClick={() => setOpen((x) => !x)} title="שינויים במערכת — בקשות ל-Claude" aria-label="שינויים במערכת">
-        <Icon n="chat" size={24} />
+      <button ref={fab} className="btn btn-ghost icon-btn devchat-btn" onClick={() => setOpen((x) => !x)} title="שינויים במערכת — בקשות ל-Claude" aria-label="שינויים במערכת">
         <span className="devchat-claude" style={{ ['--logo' as string]: `url(${claudeLogo})` }} aria-hidden />
-        {unread > 0 && <span className="bell-count">{unread}</span>}
+        {unread > 0 && <span className="bell-count">{unread > 99 ? '99+' : unread}</span>}
       </button>
       {open && (
         <div ref={panel} className="devchat-panel" role="dialog" aria-label="שינויים במערכת">

@@ -322,13 +322,12 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           <span className="small muted">
             {sb.source === 'skeleton' ? 'שלד מהתסריט' : sb.provider ? (sb.provider === "collab" ? sb.model : `${sb.provider} · ${sb.model}`) : ''} · {fmtDateTime(sb.createdAt)}
           </span>
-          <StatusBadge status={sbStage.status} />
-          <Tag>
-            שוטים מאושרים {approvedCount}/{shots.length}
-          </Tag>
-          <Tag tone={refStage.status === 'completed' ? 'ok' : 'neutral'}>רפרנסים: {refStage.detail}</Tag>
+          <Link className="small" to={`/projects/${project.id}/references`} title={refStage.detail || undefined}>
+            רפרנסים
+          </Link>
+          {sb.status === 'draft' && project.settings.generator === 'higgsfield' && <HfRouteToggle project={project} onChanged={refresh} />}
         </div>
-        <div className="row gap-s">
+        <div className="row gap-s wrap">
           {shots.length > 0 && <StoryboardDocxButton url={`/api/projects/${project.id}/storyboard/docx?version=${sb.version}`} />}
           {shots.length > 0 && (
             <a className="btn" href={`/api/projects/${project.id}/storyboard/view?version=${sb.version}`} target="_blank" rel="noopener" title="מצגת ללקוח: כל שוט בעמוד משלו בגודל מלא, עם הקריינות — ומשם 'שמור כ-PDF'">
@@ -373,7 +372,6 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                     : ` ← יתחיל ${needImage} תמונות (~$${(needImage * imageModel(project.settings.imageModel).credits * KIE_USD_PER_CREDIT).toFixed(2)})`
                   : ''}
               </button>
-              {project.settings.generator === 'higgsfield' && <HfRouteToggle project={project} onChanged={refresh} />}
             </>
           )}
           {sb.status === 'approved' && (
@@ -1063,6 +1061,8 @@ function ShotEditor({
 }) {
   const [f, setF] = useState<Shot>(shot);
   const [dirty, setDirty] = useState(false);
+  const latest = useRef(f);
+  latest.current = f;
   const act = useAction();
   useEffect(() => {
     if (!dirty) setF(shot);
@@ -1081,8 +1081,10 @@ function ShotEditor({
     const { id: _i, storyboardId: _s, projectId: _p, number: _n, approval: _a, revisionNote: _r, previewAssetId: _pa, updatedAt: _u, ...fields } = f;
     const r = await act.run(() => api.patch(`/api/shots/${shot.id}`, fields));
     if (r) {
-      setDirty(false);
+      // קודם הנתונים החדשים ורק אז "נשמר": אחרת השדות קופצים לרגע לנוסח הישן. מה שהוקלד בזמן השמירה נשאר
+      const sent = f;
       await onChanged();
+      if (latest.current === sent) setDirty(false);
     }
     return !!r;
   };

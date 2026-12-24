@@ -1,14 +1,15 @@
 /**
- * ראש עמוד הפרויקט (AP 1.0): כרטיס עם תמונת השער, השם, הסטטוס, טבעת התקדמות
- * וכפתור אחד גדול לפעולה הבאה — ומסילת שלבים אחת בצד במקום פס שלבים + באנר + לשוניות.
+ * ראש עמוד הפרויקט (AP 1.5): פס אחד דביק עם תמונת השער, השם, הסטטוס, טבעת התקדמות
+ * וכפתור אחד לפעולה הבאה — ומסילת שלבים אחת בצד במקום פס שלבים + באנר + לשוניות.
  */
 import { resumeStage, STAGE_BY_KEY, STATUS_LABELS, type ProjectState, type StageKey } from '@apos/shared';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from './Icon';
 import { assetUrl, thumbUrl } from '../lib/api';
-import { StatusBadge } from './ui';
+import { MoreMenu, StatusBadge } from './ui';
 import { LogoImg } from './LogoImg';
+import { nextOf } from '../lib/decisions';
 
 export type Cover = { mediaId?: string; assetId?: string; logo?: boolean } | null | undefined;
 
@@ -55,6 +56,7 @@ function Ring({ value }: { value: number }) {
   );
 }
 
+/** פס הפרויקט: שורה אחת שנשארת למעלה — איפה אני, מה המצב, ומה הפעולה הבאה. כל השאר ב-"⋯" */
 export function ProjectHero({
   id,
   name,
@@ -62,8 +64,9 @@ export function ProjectHero({
   cover,
   state,
   meta,
-  under,
-  actions,
+  tab,
+  tools,
+  menu,
 }: {
   id: string;
   name: string;
@@ -71,46 +74,43 @@ export function ProjectHero({
   cover: Cover;
   state: ProjectState;
   meta: ReactNode;
-  under?: ReactNode;
-  actions: ReactNode;
+  tab: string;
+  tools?: ReactNode;
+  menu: ReactNode;
 }) {
   const src = coverSrc(cover);
   const h = hueOf(id);
-  const next = state.nextAction;
+  const next = nextOf(state);
   return (
-    <section className="ph" style={{ '--h1': h, '--h2': (h + 48) % 360 } as React.CSSProperties}>
-      <div className={`ph-art ${cover?.logo ? 'ph-art-logo' : ''}`} aria-hidden>
-        {src && cover?.logo ? <LogoImg src={src} /> : src ? <img src={thumbUrl(src, 1280)} alt="" /> : <span className="ph-word">{(client || name).replace(/\(.*?\)/g, '').trim().split(/\s+/)[0]}</span>}
+    <section className="phb" style={{ '--h1': h, '--h2': (h + 48) % 360 } as React.CSSProperties}>
+      <span className={`phb-cover ${cover?.logo ? 'is-logo' : ''}`} style={{ viewTransitionName: 'project-cover' } as React.CSSProperties} aria-hidden>
+        {src && cover?.logo ? <LogoImg src={src} /> : src ? <img src={thumbUrl(src)} alt="" /> : <b>{(client || name).trim().charAt(0)}</b>}
+      </span>
+      <div className="phb-main">
+        <h1 title={name}>{name}</h1>
+        <div className="phb-meta">
+          <StatusBadge status={state.overallStatus} />
+          {state.pipelineState === 'paused' && <span className="badge st-waiting_internal">מושהה</span>}
+          {state.pipelineState === 'stopped' && <span className="badge st-blocked">עצור</span>}
+          {meta}
+        </div>
       </div>
-      <div className="ph-body">
-        <div className="ph-main">
-          <div className="ph-crumbs">
-            <Link to="/">היום</Link> <span>/</span> <span>{name}</span>
-          </div>
-          <h1 className="ph-title">{name}</h1>
-          <div className="ph-meta">
-            <StatusBadge status={state.overallStatus} />
-            {state.pipelineState === 'paused' && <span className="badge st-waiting_internal">מושהה</span>}
-            {state.pipelineState === 'stopped' && <span className="badge st-blocked">עצור</span>}
-            {meta}
-          </div>
-          {under}
-        </div>
-        <div className="ph-side">
-          <Ring value={state.progress} />
-          {next ? (
-            <Link className={`ph-next ph-next-${next.kind}`} to={`/projects/${id}/${next.tab}`}>
-              <span className="ph-next-kind">{next.kind === 'approval' ? 'מחכה לאישור שלך' : next.kind === 'fix' ? 'צריך תיקון' : 'הצעד הבא'}</span>
-              <span className="ph-next-label">{next.label} ←</span>
-            </Link>
-          ) : (
-            <div className="ph-next ph-next-done">
-              <span className="ph-next-kind">אין פעולה פתוחה</span>
-              <span className="ph-next-label">הכול מעודכן ✓</span>
-            </div>
-          )}
-          <div className="ph-actions">{actions}</div>
-        </div>
+      <div className="phb-side">
+        {tools}
+        <Ring value={state.progress} />
+        {next && next.tab === tab ? (
+          // כבר במסך של הפעולה: הכפתור הראשי נמצא במסך עצמו
+          <span className="phb-next is-here" title={next.label}>
+            <span>{next.label}</span>
+          </span>
+        ) : next ? (
+          <Link className={`phb-next is-${next.kind}`} to={`/projects/${id}/${next.tab}`} title={next.label}>
+            <span>{next.label}</span> ←
+          </Link>
+        ) : (
+          <span className="phb-next is-done">הכול מעודכן ✓</span>
+        )}
+        <MoreMenu label="פעולות על הפרויקט">{menu}</MoreMenu>
       </div>
     </section>
   );

@@ -95,7 +95,7 @@ export function NotificationBell() {
         </button>
       )}
       <button className="btn btn-ghost bell-btn" onClick={() => setOpen((o) => !o)} aria-label="התראות">
-        <Icon n="bell" />{unread.length > 0 && <span className="bell-count">{unread.length}</span>}
+        <Icon n="bell" />{unread.length > 0 && <span className="bell-count">{unread.length > 99 ? '99+' : unread.length}</span>}
       </button>
       {open && (
         <div className="bell-panel" onMouseLeave={() => setOpen(false)}>

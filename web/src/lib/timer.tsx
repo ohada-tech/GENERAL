@@ -43,12 +43,17 @@ export function TimerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh();
     const poll = setInterval(() => document.visibilityState === 'visible' && void refresh(), 15000);
-    const tick = setInterval(() => setNow(Date.now()), 1000);
-    return () => {
-      clearInterval(poll);
-      clearInterval(tick);
-    };
+    return () => clearInterval(poll);
   }, [refresh]);
+
+  // השעון מתקתק רק כשיש טיימר פעיל
+  const ticking = !!running;
+  useEffect(() => {
+    if (!ticking) return;
+    setNow(Date.now());
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, [ticking]);
 
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);

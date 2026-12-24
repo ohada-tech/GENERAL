@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import multipart from '@fastify/multipart';
@@ -37,6 +38,16 @@ export async function buildApp(ctx: Ctx, opts: { logger?: boolean; serveWeb?: bo
   const inflight = new Map<string, { url: string; at: number }>();
   app.addHook('onRequest', async (req) => {
     inflight.set(req.id, { url: `${req.method} ${req.url.split('?')[0]}`, at: Date.now() });
+  });
+  // רענון ברקע בלי שינוי חוזר כ-304 ריק במקום כל הסטורי בורד מחדש
+  app.addHook('onSend', async (req, res, payload) => {
+    if (req.method !== 'GET' || res.statusCode !== 200 || typeof payload !== 'string' || !req.url.startsWith('/api/') || res.hasHeader('etag')) return payload;
+    const tag = `W/"${createHash('sha1').update(payload).digest('base64url')}"`;
+    res.header('ETag', tag);
+    if (!res.hasHeader('cache-control')) res.header('Cache-Control', 'private, no-cache');
+    if (req.headers['if-none-match'] !== tag) return payload;
+    res.code(304);
+    return null;
   });
   app.addHook('onResponse', async (req) => {
     inflight.delete(req.id);
@@ -107,7 +118,14 @@ export async function buildApp(ctx: Ctx, opts: { logger?: boolean; serveWeb?: bo
   const webDist = path.join(REPO_ROOT, 'web', 'dist');
   if (opts.serveWeb && fs.existsSync(webDist)) {
     // wildcard (ברירת מחדל) — קבצים חדשים אחרי build מוגשים בלי להפעיל את השרת מחדש
-    await app.register(fastifyStatic, { root: webDist });
+    await app.register(fastifyStatic, {
+      root: webDist,
+      cacheControl: false,
+      // קבצי הקוד נושאים טביעת אצבע בשם ולא משתנים לעולם; index.html ו-sw.js נבדקים בכל פתיחה, אחרת גרסה חדשה לא תגיע
+      setHeaders: (res, file) => {
+        res.header('Cache-Control', /[\\/]assets[\\/]/.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache');
+      },
+    });
     // SPA fallback: נתיבי אפליקציה מקבלים index.html; API וקבצים חסרים מקבלים 404 אמיתי
     app.setNotFoundHandler((req, reply) => {
       const pathname = req.url.split('?')[0];

@@ -1,8 +1,10 @@
 import { formatDuration, nudgeText, NUDGE_AFTER_DAYS, waLink, STAGE_BY_KEY, resumeStage, type DashboardData, type Project, type ProjectSummary } from '@apos/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Empty, ErrorBox, Field, InlineError, Loading, Modal, rowLink, StatusBadge, Tag } from '../components/ui';
-import { api, assetUrl, thumbUrl, useAction, useApi } from '../lib/api';
+import { Empty, ErrorBox, Field, InlineError, Loading, Modal, MoreMenu, rowLink, StatusBadge, Tag } from '../components/ui';
+import { api, prefetch, thumbUrl, useAction, useApi } from '../lib/api';
+import { decisionsOf, isDone, isStale, nextOf, type Decision } from '../lib/decisions';
+import { coverSrc, hueOf } from '../components/ProjectHero';
 import { daysUntil, fmtDate, fmtRelative } from '../lib/format';
 import { Icon } from '../components/Icon';
 import { LogoImg } from '../components/LogoImg';
@@ -40,9 +42,7 @@ function savedSpace(): SpaceKey {
   }
 }
 
-const isDone = (p: ProjectSummary) =>
-  p.state.overallStatus === 'completed' || p.state.stages.find((s) => s.key === 'delivery')?.status === 'completed';
-const waitsForMe = (p: ProjectSummary) => p.state.myActions.some((a) => a.kind !== 'task');
+const waitsForMe = (p: ProjectSummary) => p.state.myActions.some((a) => a.kind !== 'task' && !isStale(p, a));
 
 function matches(p: ProjectSummary, f: FilterKey) {
   if (f === 'all') return true;
@@ -59,21 +59,8 @@ function greeting(d = new Date()) {
   return h < 5 ? 'לילה טוב' : h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : h < 21 ? 'ערב טוב' : 'לילה טוב';
 }
 
-/** צבע קבוע לכל פרויקט (לכרטיס בלי תמונה) — נגזר מהמזהה */
-function hueOf(id: string) {
-  let h = 0;
-  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 360;
-  return h;
-}
-
-function coverSrc(p: ProjectSummary) {
-  if (p.cover?.mediaId) return `/api/media/${p.cover.mediaId}/file`;
-  if (p.cover?.assetId) return assetUrl(p.cover.assetId);
-  return null;
-}
-
 function Frame({ p, tag }: { p: ProjectSummary; tag?: string }) {
-  const src = coverSrc(p);
+  const src = coverSrc(p.cover);
   const h = hueOf(p.id);
   // שם הלקוח (המילה הראשונה, בלי סוגריים) — מזהה מהר יותר מראשי תיבות
   const word = (p.clientName || p.name).replace(/\(.*?\)/g, '').trim().split(/\s+/)[0]?.slice(0, 12) ?? '';
@@ -166,15 +153,7 @@ export function Dashboard() {
     })();
   }, [allProjects, reload]);
 
-  const myActions = useMemo(
-    () =>
-      projects
-        .filter((p) => !isDone(p))
-        .flatMap((p) =>
-          p.state.myActions.filter((a) => a.kind !== 'task' || a.stage === p.state.currentStage).map((a) => ({ ...a, project: p })),
-        ),
-    [projects],
-  );
+  const decisions = useMemo(() => decisionsOf(projects), [projects]);
   const stats = useMemo(
     () => ({
       active: projects.filter((p) => !isDone(p)).length,
@@ -195,58 +174,24 @@ export function Dashboard() {
     <div className="page today">
       <header className="t-hello">
         <div>
-          <div className="t-eyebrow">{today}</div>
           <h1>{greeting()}, אוהד</h1>
           <p className="t-sub">
-            {myActions.length ? `${myActions.length} דברים מחכים לך` : 'אין כרגע משהו שמחכה לך'}
+            {today}
+            {(data?.weekTrackedSec ?? 0) > 0 && ` · ${formatDuration(data!.weekTrackedSec)} עבודה השבוע`}
           </p>
-          <PlanLine plan={data?.planUsage} />
         </div>
         <div className="t-hello-side">
-          <dl className="t-pulse">
-            <div>
-              <dt>בהפקה</dt>
-              <dd>{stats.active}</dd>
-            </div>
-            <div>
-              <dt>מחכים לך</dt>
-              <dd>{stats.mine}</dd>
-            </div>
-            <div>
-              <dt>אצל הלקוח</dt>
-              <dd>{stats.client}</dd>
-            </div>
-            <div>
-              <dt>נמסרו</dt>
-              <dd>{stats.done}</dd>
-            </div>
-            <div>
-              <dt>זמן עבודה השבוע</dt>
-              <dd>{formatDuration(data?.weekTrackedSec ?? 0)}</dd>
-            </div>
-          </dl>
-          <div className="row gap-s">
-            <ImportButton onDone={reload} />
-            <button className="btn btn-primary" onClick={() => setCreating(true)}>
-              + פרויקט חדש
-            </button>
-          </div>
+          <PlanLine plan={data?.planUsage} />
+          <ImportButton onDone={reload} />
+          <button className="btn" onClick={() => setCreating(true)}>
+            + פרויקט חדש
+          </button>
         </div>
       </header>
 
-      <div className="t-spaces" role="tablist" aria-label="הפרדת פרויקטים: GNSS או OA">
-        {SPACES.map((s) => {
-          const n = allProjects.filter((p) => inSpace(p, s.key) && !isDone(p)).length;
-          return (
-            <button key={s.key} role="tab" aria-selected={space === s.key} title={s.title} onClick={() => setSpace(s.key)}>
-              <span dir="ltr">{s.label}</span> <span className="t-count">{n}</span>
-            </button>
-          );
-        })}
-      </div>
+      <DecisionDesk now={decisions.now} old={decisions.old} client={stats.client} />
 
       <RunningNow />
-      <AutonomyCard />
 
       {projects.some((p) => !isDone(p) && needsNudge(p)) && (
         <section className="t-section">
@@ -265,32 +210,18 @@ export function Dashboard() {
       )}
       {nudgeFor && <NudgeModal p={nudgeFor} onClose={() => setNudgeFor(null)} onDone={reload} />}
 
-      {myActions.length > 0 && (
-        <section className="t-section">
-          <div className="t-section-head">
-            <h2>מחכה לך עכשיו</h2>
-            <span className="muted small">לחיצה פותחת ישר את המקום הנכון</span>
-          </div>
-          <div className="t-actions">
-            {myActions.slice(0, 6).map((a, i) => (
-              <Link key={i} to={`/projects/${a.project.id}/${a.tab}`} className="t-act">
-                <Frame p={a.project} />
-                <div className="t-act-body">
-                  <span className={`t-kind t-kind-${a.kind}`}>{a.kind === 'approval' ? 'אישור' : a.kind === 'fix' ? 'תיקון' : 'משימה'}</span>
-                  <span className="t-act-what">{a.label}</span>
-                  <span className="t-act-who">{a.project.name}</span>
-                </div>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
-
       {/* חסמים לא מוצגים כפס הודעות בדף — התקלות מגיעות להתראות (הפעמון למעלה) */}
 
       <section className="t-section">
         <div className="t-section-head">
           <h2>הפרויקטים</h2>
+          <div className="t-spaces" role="tablist" aria-label="הפרדת פרויקטים: GNSS או OA">
+            {SPACES.map((s) => (
+              <button key={s.key} role="tab" aria-selected={space === s.key} title={s.title} onClick={() => setSpace(s.key)}>
+                <span dir="ltr">{s.label}</span> <span className="t-count">{allProjects.filter((p) => inSpace(p, s.key) && !isDone(p)).length}</span>
+              </button>
+            ))}
+          </div>
           <div className="t-filters" role="group" aria-label="סינון פרויקטים">
             {FILTERS.map((f) => (
               <button key={f.key} aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>
@@ -320,52 +251,48 @@ export function Dashboard() {
               const done = isDone(p);
               const link = rowLink(navigate, `/projects/${p.id}`);
               return (
-                <article key={p.id} {...link} className={`t-card ${link.className ?? ''} ${done ? 't-card-done' : ''}`}>
+                <article key={p.id} {...link} className={`t-card ${link.className ?? ''} ${done ? 't-card-done' : ''}`} onPointerEnter={() => prefetchSoon(p.id)} onPointerLeave={cancelPrefetch}>
                   <Frame p={p} tag={done ? '✓ נמסר' : `${cur.number} · ${cur.label}`} />
+                  <div className="t-card-menu" onClick={(e) => e.stopPropagation()}>
+                    <MoreMenu label={`פעולות על ${p.name}`}>
+                      <SpaceChip p={p} onDone={reload} />
+                      <DoneToggle p={p} done={done} onDone={reload} />
+                      <UsageLine usage={p.usage} compact />
+                    </MoreMenu>
+                  </div>
                   <div className="t-card-body">
-                    <div className="row between gap-s">
-                      <span className="row gap-s">
-                        <StatusBadge status={p.state.overallStatus} />
-                        <SpaceChip p={p} onDone={reload} />
-                      </span>
-                      {p.dueDate && !done && (
-                        <span className={`small ${due !== null && due < 0 ? 'danger-text' : due !== null && due <= 3 ? 'warn-text' : 'muted'}`}>
-                          {due !== null && due < 0 ? `באיחור ${-due} ימים` : `יעד ${fmtDate(p.dueDate)}`}
-                        </span>
+                    <div>
+                      <div className="t-card-title" title={p.name}>{p.name}</div>
+                      <div className="t-card-client">
+                        <span>{p.clientName || 'ללא לקוח'}</span>
+                        {p.dueDate && !done && (
+                          <span className={due !== null && due < 0 ? 'danger-text' : due !== null && due <= 3 ? 'warn-text' : ''}>
+                            {due !== null && due < 0 ? `באיחור ${-due} ימים` : `יעד ${fmtDate(p.dueDate)}`}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <Track p={p} />
+                    <div className="t-card-state">
+                      <StatusBadge status={p.state.overallStatus} />
+                      {p.state.pipelineState !== 'active' && <Tag tone="warn">{p.state.pipelineState === 'paused' ? 'מושהה' : 'עצור'}</Tag>}
+                      {p.state.blockers.length > 0 && <Tag tone="danger">{p.state.blockers.length === 1 ? 'חסם אחד' : `${p.state.blockers.length} חסמים`}</Tag>}
+                      {p.revisions?.open && (
+                        <Tag tone={p.revisions.open.number > p.revisions.included ? 'warn' : 'info'}>
+                          סבב תיקונים {p.revisions.open.number} · {p.revisions.open.done}/{p.revisions.open.total}
+                        </Tag>
                       )}
                     </div>
-                    <div>
-                      <div className="t-card-title">{p.name}</div>
-                      <div className="t-card-client">{p.clientName || '—'}</div>
-                    </div>
-                    {p.lastUpdate && (
-                      <div className="t-update" title={p.lastUpdate.text}>
-                        <span className="t-update-meta">
-                          {p.lastUpdate.by} · {fmtRelative(p.lastUpdate.at)}
-                        </span>
-                        <span className="clamp-2">{p.lastUpdate.text}</span>
-                      </div>
+                    {p.lastShare && !done && p.state.overallStatus === 'waiting_client' ? (
+                      <ShareLine share={p.lastShare} waiting nudge={needsNudge(p)} onNudge={() => setNudgeFor(p)} />
+                    ) : (
+                      p.lastUpdate && (
+                        <div className="t-update" title={`${p.lastUpdate.by} · ${p.lastUpdate.text}`}>
+                          <span>{p.lastUpdate.text}</span> <time>{fmtRelative(p.lastUpdate.at)}</time>
+                        </div>
+                      )
                     )}
-                    {p.lastShare && !done && <ShareLine share={p.lastShare} waiting={p.state.overallStatus === 'waiting_client'} nudge={needsNudge(p)} onNudge={() => setNudgeFor(p)} />}
-                    <Track p={p} />
-                    <div className="row between small">
-                      <span className="t-stage">{cur.label}</span>
-                      <span className="muted">{p.state.progress}%</span>
-                    </div>
-                    {p.state.nextAction && !done && <NextStep p={p} onDone={reload} />}
-                    {p.revisions?.open && (
-                      <Tag tone={p.revisions.open.number > p.revisions.included ? 'warn' : 'info'}>
-                        🔁 סבב תיקונים {p.revisions.open.number} · {p.revisions.open.done}/{p.revisions.open.total}
-                      </Tag>
-                    )}
-                    <UsageLine usage={p.usage} compact />
-                    <DoneToggle p={p} done={done} onDone={reload} />
-                    {(p.state.pipelineState !== 'active' || p.state.blockers.length > 0) && (
-                      <div className="row gap-s small">
-                        {p.state.pipelineState !== 'active' && <Tag tone="warn">{p.state.pipelineState === 'paused' ? 'מושהה' : 'עצור'}</Tag>}
-                        {p.state.blockers.length > 0 && <Tag tone="danger">{p.state.blockers.length} חסמים</Tag>}
-                      </div>
-                    )}
+                    {nextOf(p.state) && !done && <NextStep p={p} onDone={reload} />}
                   </div>
                 </article>
               );
@@ -374,8 +301,90 @@ export function Dashboard() {
         )}
       </section>
 
+      <details className="t-metrics">
+        <summary>מדדי העצמאות של הסטודיו</summary>
+        <AutonomyCard />
+      </details>
+
       {creating && <NewProjectModal space={space} onClose={() => setCreating(false)} />}
     </div>
+  );
+}
+
+/** ריחוף של רגע על כרטיס טוען את הפרויקט מראש, והכניסה אליו מיידית */
+let hoverTimer = 0;
+const cancelPrefetch = () => window.clearTimeout(hoverTimer);
+const prefetchSoon = (id: string) => {
+  cancelPrefetch();
+  hoverTimer = window.setTimeout(() => prefetch(`/api/projects/${id}`), 120);
+};
+
+/** שולחן ההחלטות: מה מחכה לך, לפי פרויקט, וכפתור אחד שעובר על הכול ברצף */
+function DecisionDesk({ now, old, client }: { now: Decision[]; old: Decision[]; client: number }) {
+  const mine = now.filter((d) => d.kind !== 'task');
+  const tasks = now.filter((d) => d.kind === 'task');
+  const groups = new Map<string, Decision[]>();
+  for (const d of [...mine, ...tasks]) groups.set(d.project.id, [...(groups.get(d.project.id) ?? []), d]);
+  const rows = [...groups.values()];
+  const [all, setAll] = useState(false);
+  const shown = all ? rows : rows.slice(0, 6);
+  const n = new Set(mine.map((d) => d.project.id)).size;
+  return (
+    <section className="desk" aria-label="מה מחכה לך">
+      <div className="desk-lead">
+        <div className="desk-n">{n}</div>
+        <div className="desk-t">
+          <h2>{n === 0 ? 'אין החלטות פתוחות' : n === 1 ? 'פרויקט אחד מחכה להחלטה שלך' : 'פרויקטים מחכים להחלטה שלך'}</h2>
+          <p>{client > 0 ? (client === 1 ? 'ועוד אחד אצל הלקוח' : `ועוד ${client} אצל הלקוח`) : n ? 'עוברים עליהם ברצף, במסך מלא' : 'אפשר להתחיל משהו חדש'}</p>
+        </div>
+        {n > 0 && (
+          <Link className="btn btn-primary desk-go" to="/review">
+            עבור עליהם ברצף ←
+          </Link>
+        )}
+      </div>
+      {rows.length > 0 && (
+        <div className="desk-rows">
+          {shown.map((ds) => {
+            const d = ds[0];
+            return (
+              <Link key={d.project.id} to={`/projects/${d.project.id}/${d.tab}`} className="desk-row" onPointerEnter={() => prefetchSoon(d.project.id)} onPointerLeave={cancelPrefetch}>
+                <Frame p={d.project} />
+                <span className="desk-what">
+                  <b>{d.label}</b>
+                  <span>
+                    {d.project.name}
+                    {ds.length > 1 && ` · ועוד ${ds.length - 1}`}
+                  </span>
+                </span>
+                <i className={`desk-dot is-${d.kind}`} title={d.kind === 'approval' ? 'אישור' : d.kind === 'fix' ? 'תיקון' : 'משימה'} />
+              </Link>
+            );
+          })}
+        </div>
+      )}
+      {(rows.length > 6 || old.length > 0) && (
+        <div className="desk-foot">
+          {rows.length > 6 && (
+            <button className="btn-link small" onClick={() => setAll((x) => !x)}>
+              {all ? 'הצג פחות' : `עוד ${rows.length - 6}`}
+            </button>
+          )}
+          {old.length > 0 && (
+            <details className="desk-old">
+              <summary>{old.length === 1 ? 'דבר אחד נשאר פתוח משלב שכבר עבר' : `${old.length} דברים נשארו פתוחים משלבים שכבר עברו`}</summary>
+              <ul>
+                {old.map((d, i) => (
+                  <li key={i}>
+                    <Link to={`/projects/${d.project.id}/${d.tab}`}>{d.label}</Link> <span className="muted small">{d.project.name}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -580,7 +589,7 @@ function NextStep({ p, onDone }: { p: ProjectSummary; onDone: () => Promise<void
   const act = useAction();
   const navigate = useNavigate();
   const [msg, setMsg] = useState('');
-  const a = p.state.nextAction!;
+  const a = nextOf(p.state)!;
   const runs = a.kind === 'task';
   return (
     <div onClick={(e) => { e.stopPropagation(); e.preventDefault(); }}>
@@ -606,7 +615,7 @@ function NextStep({ p, onDone }: { p: ProjectSummary; onDone: () => Promise<void
   );
 }
 
-function NewProjectModal({ space, onClose }: { space: SpaceKey; onClose: () => void }) {
+export function NewProjectModal({ space = savedSpace(), onClose }: { space?: SpaceKey; onClose: () => void }) {
   const [name, setName] = useState('');
   const [clientName, setClientName] = useState('');
   const { busy, error, run } = useAction();
@@ -614,7 +623,10 @@ function NewProjectModal({ space, onClose }: { space: SpaceKey; onClose: () => v
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const p = await run(() => api.post<Project>('/api/projects', { name, clientName, ...(space !== 'all' ? { settings: { brand: space } } : {}) }));
-    if (p) navigate(`/projects/${p.id}/brief`);
+    if (p) {
+      onClose();
+      navigate(`/projects/${p.id}/brief`);
+    }
   };
   return (
     <Modal title="פרויקט חדש" onClose={onClose}>

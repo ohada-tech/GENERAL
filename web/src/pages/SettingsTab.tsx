@@ -27,14 +27,17 @@ export function SettingsTab({ detail, reload, health }: TabProps) {
   }, [project.name, project.clientName]);
   useEffect(() => () => window.clearTimeout(pending.current), []);
 
+  const rev = useRef(0);
   /** כל שינוי בהגדרות נשמר מיד (שדות טקסט — אחרי הפסקה קצרה בהקלדה) */
   const setS = (next: ProjectSettings, delayMs = 0) => {
     setLocal(next);
     dirty.current = true;
     window.clearTimeout(pending.current);
+    const mine = ++rev.current;
     pending.current = window.setTimeout(async () => {
       const r = await act.run(() => api.patch(`/api/projects/${project.id}`, { settings: next }));
-      dirty.current = false;
+      // שינוי נוסף שהוקלד בזמן השמירה עדיין פתוח: הרענון לא דורס אותו
+      if (mine === rev.current && r) dirty.current = false;
       if (r) {
         setSaved(true);
         window.setTimeout(() => setSaved(false), 1500);
