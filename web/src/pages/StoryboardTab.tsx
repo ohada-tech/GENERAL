@@ -44,8 +44,8 @@ interface StoryboardData {
   revisionHandled?: string[];
   /** שוטים שתמונה חדשה שלהם כבר בדרך: running = נוצרת עכשיו בהיגספילד, queued = ממתינה בתור */
   imageQueued?: Record<string, 'queued' | 'running'>;
-  /** תמונות שמחכות לאישור בלי הערה פתוחה, וכמה נשארות לבדיקה */
-  rest?: { ids: string[]; left: number };
+  /** שוטים עם תמונה שמחכים לאישור בלי הערה, וכמה נשארים לבדיקה */
+  rest?: { shots: string[]; left: number };
   /** נפתח לעריכה אחרי שאושר — "סגור עריכה" משאיר את התמונות של שוטים שלא השתנו */
   editingAfterApproval?: boolean;
   /** שוטים שתוקנו אחרי שהועלתה להם תמונה — התמונה בסטורי בורד ישנה */
@@ -386,18 +386,18 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
               ✏️ פתח לעריכה
             </button>
           )}
-          {sb.status !== 'superseded' && (data?.rest?.ids.length ?? 0) > 0 && (
+          {sb.status !== 'superseded' && (data?.rest?.shots.length ?? 0) > 0 && (
             <button
               className="btn"
               disabled={act.busy}
               onClick={() => {
-                const { ids, left } = data!.rest!;
-                const stay = left ? ` ${left} עם תיקון, תמונה ישנה או פסילה ב-QA יישארו לבדיקה שלך.` : '';
-                if (window.confirm(`לאשר ${ids.length} תמונות שלא ביקשת לתקן?${stay}`)) void post(`/api/projects/${project.id}/storyboard/approve-rest`);
+                const { shots: waiting, left } = data!.rest!;
+                const stay = left ? ` עוד ${left} עם תיקון, תמונה ישנה או פסילה ב-QA יישארו לבדיקה שלך.` : '';
+                if (window.confirm(`לאשר ${waiting.length} שוטים שלא ביקשת לתקן?${stay}`)) void post(`/api/projects/${project.id}/storyboard/approve-rest`);
               }}
-              title="מאשר את התמונות שאין עליהן הערה. מה שתוקן, נפסל ב-QA או מחכה לתמונה חדשה נשאר לבדיקה. לא יוצר כלום ולא עולה כסף"
+              title="מאשר את השוטים שיש להם תמונה ואין עליהם הערה. מה שתוקן, נפסל ב-QA או מחכה לתמונה חדשה נשאר לבדיקה. לא יוצר כלום ולא עולה כסף"
             >
-              ✓ אשר את כל השאר ({data!.rest!.ids.length})
+              ✓ אשר את כל השאר ({data!.rest!.shots.length})
             </button>
           )}
           {(likedOnly || likedCount > 0) && (

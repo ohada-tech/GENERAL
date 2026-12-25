@@ -56,4 +56,18 @@ describe('אשר את כל השאר', () => {
     for (const m of [noted, failed, fixed]) expect(status(ctx, m.id)).toBe('ready');
     expect(() => approveRest(ctx, pid)).toThrow();
   });
+
+  it('תמונה שצורפה לשוט עצמו: השוט מאושר; שוט בלי תמונה ושוט עם הערה נשארים', async () => {
+    const { ctx, pid, shots } = await board(3);
+    const asset = frame(ctx, pid, shots[0].id).assetId!;
+    ctx.db.prepare('DELETE FROM media WHERE project_id = ?').run(pid);
+    cmd.reopenStoryboard(ctx, pid);
+    for (const s of shots.slice(0, 2)) cmd.updateShot(ctx, s.id, { previewAssetId: asset });
+    ctx.db.prepare("UPDATE shots SET approval = 'pending' WHERE project_id = ?").run(pid);
+    cmd.setShotApproval(ctx, shots[1].id, 'needs_revision', 'יותר אור');
+    expect(restToApprove(ctx, pid)).toEqual({ shots: [shots[0].id], ids: [], left: 1 });
+    approveRest(ctx, pid);
+    const after = listShots(ctx.db, currentStoryboard(ctx.db, pid)!.id);
+    expect(after.slice(0, 3).map((s) => s.approval)).toEqual(['approved', 'needs_revision', 'pending']);
+  });
 });
