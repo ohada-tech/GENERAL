@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 
@@ -34,7 +35,7 @@ export function LikeButton({ id, liked, variant = 'bar', kind = 'media', onChang
           .finally(() => setSaving(false));
       }}
     >
-      {on ? '♥' : '♡'}
+      {on ? <><Icon n="heartFill" /></> : <><Icon n="heart" /></>}
     </button>
   );
 }

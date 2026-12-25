@@ -2,6 +2,7 @@
  * Filter > Liquify (Ctrl+Shift+X) — חלון מלא עם תצוגה משלו. העיוות נשמר כשדה הזזה ברזולוציה מוקטנת
  * (warp-algo: LiqField) ומוחל על השכבה רק ב-OK, ברזולוציה מלאה. Cancel לא נוגע בשכבה.
  */
+import { Icon } from '../../components/Icon';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '../editor';
 import { findLayer, isXf, newCanvas, touch, type RasterLayer } from '../model';
@@ -42,7 +43,7 @@ function Liquify({ ed, layerId }: { ed: Editor; layerId: string }) {
     return (
       <div className="pe-modal-back">
         <div className="pe-modal" role="dialog" aria-label="Liquify">
-          <div className="pe-modal-head"><h3>Liquify · נזילות</h3><button type="button" className="pe-x" onClick={() => ed.closeDialog()} aria-label="סגירה">×</button></div>
+          <div className="pe-modal-head"><h3>Liquify · נזילות</h3><button type="button" className="pe-x" onClick={() => ed.closeDialog()} aria-label="סגירה"><Icon n="x" /></button></div>
           <div className="pe-modal-body"><p>זו {what}. כדי להפעיל Liquify צריך להמיר אותה לפיקסלים, והיא לא תהיה ניתנת לעריכה אחר כך. ההמרה קורית רק אם תאשרו ב-OK.</p></div>
           <div className="pe-modal-foot">
             <button type="button" className="pe-btn" onClick={() => ed.closeDialog()}>ביטול</button>
@@ -296,7 +297,7 @@ function LiquifyWork({ ed, layerId }: { ed: Editor; layerId: string }) {
   return (
     <div className="pe-modal-back pe-liq-back">
       <div className="pe-liq" role="dialog" aria-label="Liquify">
-        <div className="pe-modal-head"><h3>Liquify · נזילות</h3><button type="button" className="pe-x" onClick={() => ed.closeDialog()} aria-label="סגירה">×</button></div>
+        <div className="pe-modal-head"><h3>Liquify · נזילות</h3><button type="button" className="pe-x" onClick={() => ed.closeDialog()} aria-label="סגירה"><Icon n="x" /></button></div>
         <div className="pe-liq-main">
           <div className="pe-liq-tools">
             {TOOLS.map((x) => (

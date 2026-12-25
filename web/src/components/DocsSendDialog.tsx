@@ -83,7 +83,7 @@ export function DocsSendDialog({
           />
           {ready ? (
             <button className="btn btn-sm" onClick={async () => (await copy(saved!.url)) && flash('link')}>
-              {copied === 'link' ? 'הועתק ✓' : 'העתק קישור'}
+              {copied === 'link' ? <>הועתק <Icon n="check" /></> : 'העתק קישור'}
             </button>
           ) : (
             <button className="btn btn-sm" disabled={act.busy || !url.trim()} onClick={() => void save()}>
@@ -100,7 +100,7 @@ export function DocsSendDialog({
                 פתח בוואטסאפ
               </a>
               <button className="btn" onClick={async () => (await copy(text)) && flash('msg')}>
-                {copied === 'msg' ? 'הועתק ✓' : 'העתק הודעה'}
+                {copied === 'msg' ? <>הועתק <Icon n="check" /></> : 'העתק הודעה'}
               </button>
               <a className="btn btn-ghost" href={saved!.url} target="_blank" rel="noopener noreferrer">
                 פתח את המסמך

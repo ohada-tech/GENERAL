@@ -55,7 +55,7 @@ export function TimeTab({ detail }: TabProps) {
             className="kpi-label"
             title={`הזמן שלך: פעולות במערכת (~${formatDuration(summary.estimatedActiveSec)}) + רצפים של הודעות שכתבת בסשנים (${summary.sessionHumanSec === null ? 'אין נתונים' : `~${formatDuration(summary.sessionHumanSec)}`}) + טיימר והזנה ידנית. זמן חופף נספר פעם אחת. לא כולל זמן ש-Claude עבד לבד.`}
           >
-            הזמן שלך ⓘ
+            הזמן שלך <Icon n="info" />
           </div>
         </div>
         <div className="kpi">
@@ -68,13 +68,13 @@ export function TimeTab({ detail }: TabProps) {
               summary.sessionSyncedAt ? ` עודכן ${fmtDateTime(summary.sessionSyncedAt)}.` : ' עדיין לא הגיעו נתונים מהמחשב.'
             }`}
           >
-            Claude עבד לבד ⓘ
+            Claude עבד לבד <Icon n="info" />
           </div>
         </div>
         <div className="kpi">
           <div className="kpi-value muted">~{formatDuration(Math.max(summary.totalActiveSec, tracked))}</div>
           <div className="kpi-label" title="כל הזמן שהפרויקט היה בעבודה: שלך ושל Claude יחד, בלי לספור פעמיים זמן חופף.">
-            סה״כ כולל Claude ⓘ
+            סה״כ כולל Claude <Icon n="info" />
           </div>
         </div>
         <div className="kpi">

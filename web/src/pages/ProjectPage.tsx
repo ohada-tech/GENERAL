@@ -193,7 +193,7 @@ export function ProjectPage({ health }: { health: Health | null }) {
               </button>
               {project.deliveredAt ? (
                 <button className="btn" disabled={pipeline.busy} onClick={() => setDelivered(false)} title="מחזיר את הפרויקט לשלב שבו הוא היה">
-                  ↺ בטל "נמסר"
+                  <Icon n="undo" /> בטל "נמסר"
                 </button>
               ) : (
                 <>
@@ -315,11 +315,11 @@ function OverviewTab({ detail, reload }: TabProps) {
                   {/* אבני דרך: רק מה שעוד פתוח; מה שנעשה נספר כ-✓ N (הרשימה המלאה בטולטיפ) */}
                   <td className="small ms-cell" title={s.milestones.map((m) => `${m.done ? '✓' : '○'} ${m.label}`).join('\n')}>
                     {s.milestones.filter((m) => !m.done).map((m, i) => (
-                      <div key={i} className="ms-open">○ {m.label}</div>
+                      <div key={i} className="ms-open"><Icon n="circle" /> {m.label}</div>
                     ))}
                     {s.milestones.some((m) => m.done) && (
                       <span className="ms-done">
-                        ✓ {s.milestones.filter((m) => m.done).length}/{s.milestones.length}
+                        <Icon n="check" /> {s.milestones.filter((m) => m.done).length}/{s.milestones.length}
                       </span>
                     )}
                   </td>
@@ -352,7 +352,7 @@ function OverviewTab({ detail, reload }: TabProps) {
           <div className="row between">
             <h2>חסמים</h2>
             <button className="btn btn-sm" onClick={() => setBlocking(true)}>
-              + סמן חסם
+              <Icon n="plus" /> סמן חסם
             </button>
           </div>
           <InlineError error={act.error} onClose={act.clearError} />
@@ -405,7 +405,7 @@ function OverviewTab({ detail, reload }: TabProps) {
                   <td>{fmtDateTime(a.createdAt)}</td>
                   <td>{{ script_version: 'תסריט', storyboard: 'סטורי בורד', shot: 'שוט' }[a.subjectType] ?? a.subjectType}</td>
                   <td>{{ internal: 'פנימי', client: 'לקוח', qc: 'בקרת איכות' }[a.kind]}</td>
-                  <td>{a.decision === 'approved' ? '✓ אושר' : '↺ נדרשים שינויים'}</td>
+                  <td>{a.decision === 'approved' ? <><Icon n="check" /> אושר</> : <><Icon n="undo" /> נדרשים שינויים</>}</td>
                   <td>{a.by}</td>
                   <td className="small">{a.note}</td>
                 </tr>
@@ -515,7 +515,7 @@ function ProgressLine({ projectId }: { projectId: string }) {
         </span>
       ) : (
         <button className="btn-link small" onClick={() => setOpen(true)}>
-          + עדכון
+          <Icon n="plus" /> עדכון
         </button>
       )}
       <InlineError error={act.error} onClose={act.clearError} />

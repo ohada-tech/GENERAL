@@ -2,6 +2,7 @@
  * פאנל Info — כמו בפוטושופ: צבע (RGB/HEX) מתחת לסמן ובכל נקודת Color Sampler, מידות המסמך והבחירה,
  * מדידת הסרגל, ושינויים בזמן טרנספורם. הסמן מתעדכן בדגימה קלה (בלי רינדור מחדש של המסמך).
  */
+import { Icon } from '../../components/Icon';
 import { useEffect, useReducer } from 'react';
 import type { Editor } from '../editor';
 import { findLayer, isXf, rgbToHex, type Pt } from '../model';
@@ -24,7 +25,7 @@ function ColorRow({ title, p, px, onRemove }: { title: string; p: Pt | null; px:
       </span>
       <span dir="ltr" className="pe-info-hex">{hex && px![3] > 0 ? hex.toUpperCase() : ''}</span>
       {p && <span dir="ltr" className="pe-info-xy">{Math.floor(p.x)}, {Math.floor(p.y)}</span>}
-      {onRemove && <button type="button" className="pe-info-x" title="מחיקת הנקודה" aria-label="מחיקת הנקודה" onClick={onRemove}>×</button>}
+      {onRemove && <button type="button" className="pe-info-x" title="מחיקת הנקודה" aria-label="מחיקת הנקודה" onClick={onRemove}><Icon n="x" /></button>}
     </div>
   );
 }
@@ -69,7 +70,7 @@ export function InfoPanel({ ed }: { ed: Editor }) {
       ))}
       <div className="pe-info-grid">
         <span>מסמך</span><span dir="ltr">{d.width} × {d.height} px · {d.dpi} ppi</span>
-        <span>בחירה</span><span dir="ltr">{sel ? `${sel.w} × ${sel.h} px @ ${sel.x}, ${sel.y}` : '—'}</span>
+        <span>בחירה</span><span dir="ltr">{sel ? <>{sel.w} × {sel.h} px @ {sel.x}, {sel.y}</> : '—'}</span>
         {rm && <><span>סרגל</span><span dir="ltr">A {rm.angle.toFixed(1)}° · L {rm.dist.toFixed(1)} px · W {rm.w.toFixed(1)} · H {(-rm.h).toFixed(1)}</span></>}
         {xf && <><span>טרנספורם</span><span dir="ltr">{xf}</span></>}
         {!xf && ed.status && <><span>פעולה</span><span dir="ltr">{ed.status}</span></>}

@@ -30,7 +30,7 @@ import {
 } from '@apos/shared';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AutonomyCard } from '../components/AutonomyCard';
-import { Icon } from '../components/Icon';
+import { Icon, iconText } from '../components/Icon';
 import { ConfirmButton, ErrorBox, InlineError, Loading, Modal, Progress, Tag } from '../components/ui';
 import { api, ApiError, useAction } from '../lib/api';
 import { countdownText, fmtCredits, isLockedQuestion, orderedOptions, useServerApi } from '../lib/autopilot';
@@ -402,7 +402,7 @@ function PreflightRow({ q, value, onChange }: { q: PreflightQuestion; value: str
         <span className="ap-pf-q">
           {q.q}
           {q.required && <span className="req">*</span>}
-          {q.why && <span className="ap-pf-why" aria-label={q.why}>ⓘ</span>}
+          {q.why && <span className="ap-pf-why" aria-label={q.why}><Icon n="info" /></span>}
         </span>
         {chipsInput && def && !value && <span className="ap-pf-def" title={defFrom}>בלי תשובה: {def}</span>}
       </span>
@@ -795,7 +795,7 @@ function LogList({ log }: { log: AutopilotLogEntry[] }) {
           <li key={e.id} className="row gap-s">
             <Tag tone={LOG_TONE[e.kind]}>{LOG_HE[e.kind]}</Tag>
             <span className="muted small">{AUTOPILOT_STEP_LABELS[e.step]}</span>
-            <span className="grow">{e.message}</span>
+            <span className="grow">{iconText(e.message)}</span>
             <span className="muted small" title={fmtDateTime(e.at)}>
               {fmtRelative(e.at)}
             </span>

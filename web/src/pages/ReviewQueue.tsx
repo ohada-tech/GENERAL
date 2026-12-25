@@ -373,9 +373,9 @@ function ProjectReview({ pid, whole, actions: liveActions, dash, order, at, onGr
         <div className="rq-groups">
           {order.length > 1 && (
             <>
-              <button className="btn btn-ghost btn-sm" disabled={at === 0} onClick={() => onGroup(at - 1)}>→ הקודם</button>
+              <button className="btn btn-ghost btn-sm" disabled={at === 0} onClick={() => onGroup(at - 1)}><Icon n="arrowRight" /> הקודם</button>
               <span className="small muted">פרויקט {at + 1} מתוך {order.length}</span>
-              <button className="btn btn-ghost btn-sm" onClick={() => onGroup(at + 1)}>{at + 1 < order.length ? 'הפרויקט הבא ←' : 'סיום ←'}</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => onGroup(at + 1)}>{at + 1 < order.length ? <>הפרויקט הבא <Icon n="arrowLeft" /></> : <>סיום <Icon n="arrowLeft" /></>}</button>
             </>
           )}
         </div>
@@ -396,9 +396,9 @@ function ProjectReview({ pid, whole, actions: liveActions, dash, order, at, onGr
       ) : (
         <div className="rq-body">
           <section className="rq-stage" aria-label={cur.title}>
-            <button className="rq-nav is-prev" disabled={idx <= 0} onClick={() => step(-1)} aria-label="הקודם">→</button>
+            <button className="rq-nav is-prev" disabled={idx <= 0} onClick={() => step(-1)} aria-label="הקודם"><Icon n="arrowRight" /></button>
             <Stage item={cur} before={before} onZoom={() => setZoom((z) => !z)} pid={pid} />
-            <button className="rq-nav is-next" disabled={idx >= items.length - 1} onClick={() => step(1)} aria-label="הבא">←</button>
+            <button className="rq-nav is-next" disabled={idx >= items.length - 1} onClick={() => step(1)} aria-label="הבא"><Icon n="arrowLeft" /></button>
           </section>
 
           <aside className="rq-side">
@@ -414,7 +414,7 @@ function ProjectReview({ pid, whole, actions: liveActions, dash, order, at, onGr
               />
             )}
             {cur.type === 'open' ? (
-              <Link className="btn btn-primary rq-approve" to={cur.to}>פתח את המסך ←</Link>
+              <Link className="btn btn-primary rq-approve" to={cur.to}>פתח את המסך <Icon n="arrowLeft" /></Link>
             ) : (
               <>
                 <div className="rq-note">
@@ -467,7 +467,7 @@ function ProjectReview({ pid, whole, actions: liveActions, dash, order, at, onGr
             const st = marks[i.id] ?? (i.type === 'shot' || i.type === 'media' ? (i.state === 'done' ? 'approved' : i.state === 'busy' ? 'sent' : '') : '');
             return (
               <button key={i.id} className={`rq-thumb ${i.type === 'open' ? 'is-open' : ''} ${st ? `is-${st}` : failed ? 'is-failed' : ''}`} aria-current={i.id === cur?.id} onClick={() => setCurId(i.id)} title={i.title}>
-                {src ? <img src={thumbUrl(src)} alt="" loading="lazy" /> : <span className="rq-thumb-txt">{i.type === 'open' ? '←' : i.title}</span>}
+                {src ? <img src={thumbUrl(src)} alt="" loading="lazy" /> : <span className="rq-thumb-txt">{i.type === 'open' ? <><Icon n="arrowLeft" /></> : i.title}</span>}
                 <b>{i.type === 'shot' ? i.shot.number : i.type === 'media' && i.shot ? i.shot.number : ''}</b>
               </button>
             );
@@ -510,7 +510,7 @@ function Stage({ item, before, onZoom, pid }: { item: Item; before: boolean; onZ
             </li>
           ))}
         </ol>
-        <Link className="small" to={`/projects/${pid}/script`}>לתסריט המלא, כולל QA והשוואת גרסאות ←</Link>
+        <Link className="small" to={`/projects/${pid}/script`}>לתסריט המלא, כולל QA והשוואת גרסאות <Icon n="arrowLeft" /></Link>
       </div>
     );
   const kind = item.type === 'media' ? item.media.kind : 'frame';

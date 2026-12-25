@@ -1,4 +1,5 @@
 /** UI Panels: Layers, Properties, Adjustments, History, Color, Swatches, Character, Paragraph, Align, Transform. */
+import { Icon } from '../../components/Icon';
 import { memo, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ADJUSTMENTS, adjustDef, curveLut } from '../adjust';
@@ -767,7 +768,7 @@ export function PropertiesPanel({ ed }: { ed: Editor }) {
   useEditor(ed);
   const st = ed.st;
   const l = ed.active;
-  if (!st || !l) return <div className="pe-empty-panel">{st ? `מסמך ${st.doc.width}×${st.doc.height} px` : 'אין מסמך פתוח'}</div>;
+  if (!st || !l) return <div className="pe-empty-panel">{st ? <>מסמך {st.doc.width}×{st.doc.height} px</> : 'אין מסמך פתוח'}</div>;
   if (st.maskEdit && l.mask) {
     return (
       <div className="pe-props">

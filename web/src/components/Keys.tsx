@@ -68,7 +68,7 @@ export function ConnectionDot({ keys, onClick }: { keys: Keys | undefined; onCli
   if (!keys) return null;
   const shown = ORDER.filter((k) => keys[k] && (k !== 'kie' || keys[k].configured));
   const bad = shown.filter((k) => !ok(keys[k]));
-  const text = shown.map((k) => `${META[k].name}${where(keys[k])} ${ok(keys[k]) ? '✓' : '✗'}`).join(' · ');
+  const text = shown.map((k) => `${META[k].name}${where(keys[k])} ${ok(keys[k]) ? 'תקין' : 'מנותק'}`).join(' · ');
   // המחשב מריץ את ChatGPT ו-Claude Code — כשהוא כבוי, תסריטים ותמונות ממתינים בתור
   const vias = [keys.openai?.via, keys.anthropic?.via].filter(Boolean);
   const pcOff = vias.length > 0 && vias.every((v) => !v!.online);
@@ -118,7 +118,7 @@ function KeyRow({ status, onChanged }: { status: KeyStatus; onChanged: () => Pro
     setDone(null);
     const r = await act.run(() => api.post<KeyStatus>(`${base}/test`));
     if (r) {
-      setDone(r.verified ? `החיבור תקין ✓${r.credits != null ? ` · יתרה: ${r.credits} קרדיטים` : ''}` : null);
+      setDone(r.verified ? `החיבור תקין${r.credits != null ? ` · יתרה: ${r.credits} קרדיטים` : ''}` : null);
       await onChanged();
     }
   };
@@ -136,7 +136,7 @@ function KeyRow({ status, onChanged }: { status: KeyStatus; onChanged: () => Pro
         </div>
         {status.configured ? (
           <Tag tone={status.verified ? 'ok' : status.verified === false ? 'danger' : 'info'}>
-            {status.verified ? 'מחובר ✓' : status.verified === false ? 'בעיה בחיבור' : 'לא נבדק'}
+            {status.verified ? <>מחובר <Icon n="check" /></> : status.verified === false ? 'בעיה בחיבור' : 'לא נבדק'}
           </Tag>
         ) : (
           <Tag tone="warn">לא מחובר</Tag>
@@ -166,7 +166,7 @@ function KeyRow({ status, onChanged }: { status: KeyStatus; onChanged: () => Pro
         )}
       </div>
       <InlineError error={act.error} onClose={act.clearError} />
-      {done && <div className="notice ok">{done}</div>}
+      {done && <div className="notice ok"><Icon n="check" /> {done}</div>}
       <div className="row between wrap gap-s">
         <div className="row gap-s">
           {status.configured && (
@@ -240,7 +240,7 @@ function OperatorRow() {
                 }
               }}
             >
-              {copied ? 'הועתק ✓' : 'העתק'}
+              {copied ? <>הועתק <Icon n="check" /></> : 'העתק'}
             </button>
           </div>
         </div>

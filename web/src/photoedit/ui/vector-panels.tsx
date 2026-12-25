@@ -1,4 +1,5 @@
 /** מצב וקטור: המתג בסרגל העליון, פאנל Pathfinder ופאנל צבעי המותג */
+import { Icon } from '../../components/Icon';
 import { useState } from 'react';
 import type { Editor } from '../editor';
 import { useEditor } from './widgets';
@@ -72,7 +73,7 @@ export function BrandColorsPanel({ ed }: { ed: Editor }) {
               onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
               onBlur={() => { const nm = (ed.doc?.swatches?.[i]?.name ?? '').trim(); if (nm !== orig) editBrand(ed, i, { name: nm || undefined }); setOrig(null); }} />
             <span className="pe-brand-hex" dir="ltr">{s.color.toUpperCase()}</span>
-            <button type="button" className="pe-brand-del" title="מחיקה" onClick={() => editBrand(ed, i, null)}>×</button>
+            <button type="button" className="pe-brand-del" title="מחיקה" onClick={() => editBrand(ed, i, null)}><Icon n="x" /></button>
           </div>
         ))}
       </div>

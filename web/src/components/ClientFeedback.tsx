@@ -337,7 +337,7 @@ export function ClientFeedbackImport({
                             {o.suggestion}
                           </span>
                           <button className="btn btn-ghost btn-sm" onClick={() => patch(it.id, { myNote: o.suggestion })} title="מעתיק את ההצעה להחלטה שלך, אפשר לערוך">
-                            ↓ לקחת
+                            <Icon n="arrowDown" /> לקחת
                           </button>
                         </div>
                       )}
@@ -419,9 +419,9 @@ export function ClientFeedbackChanges({ imp, base, result }: { imp: FeedbackImpo
   return (
     <section className="card stack">
       <div className="row between wrap">
-        <h2>הערות הלקוח ← מה שונה</h2>
+        <h2>הערות הלקוח <Icon n="arrowLeft" /> מה שונה</h2>
         <span className="small muted">
-          v{base.label} → v{result.label} · {SOURCE[imp.source]} · {fmtDateTime(imp.createdAt)}
+          v{base.label} <Icon n="arrowRight" /> v{result.label} · {SOURCE[imp.source]} · {fmtDateTime(imp.createdAt)}
         </span>
       </div>
       <table className="diff-table">
@@ -447,7 +447,7 @@ export function ClientFeedbackChanges({ imp, base, result }: { imp: FeedbackImpo
                         {!it.scenes.length && <strong>סצנה {i + 1}</strong>}
                         {d.map((c, k) => (
                           <div key={k}>
-                            <Icon n={c.icon} /> <span className="muted strike">{c.before || '—'}</span> ← <span className="diff-hl">{c.after || '—'}</span>
+                            <Icon n={c.icon} /> <span className="muted strike">{c.before || '—'}</span> <Icon n="arrowLeft" /> <span className="diff-hl">{c.after || '—'}</span>
                           </div>
                         ))}
                       </div>

@@ -2,6 +2,7 @@
  * PHOTOEDIT — מסך העורך המלא בתוך AI Production AP (נתיב /photoedit).
  * ?project=<id> מקשר מסמכים חדשים לפרויקט ומציג את התמונות שלו; ?doc=<id> פותח מסמך שמור; ?image=<url> פותח תמונה כמסמך.
  */
+import { Icon, iconText } from '../../components/Icon';
 import { BrandColorsPanel, ModeSwitch, PathfinderPanel } from './vector-panels';
 import { VECTOR_BAR } from '../vector-mode';
 import { canPromptInstall, isInstalledApp, onInstallChange, promptInstall } from '../../lib/install';
@@ -302,9 +303,9 @@ function MenuList({ ed, items, close }: { ed: Editor; items: MenuItem[]; close: 
           <div key={i} className="pe-menu-item-wrap" onMouseEnter={() => setSub(it.sub ? i : null)}>
             <button type="button" role="menuitem" className="pe-menu-item" disabled={it.disabled}
               onClick={() => { if (it.sub) { setSub(i); return; } close(); if (it.act) it.act(); else if (it.cmd) ed.run(it.cmd); }}>
-              <span className="pe-mi-check">{it.checked ? '✓' : ''}</span>
-              <span className="pe-mi-label">{it.label}{it.en ? <small dir="ltr"> {it.en}</small> : null}</span>
-              <span className="pe-mi-key" dir="ltr">{it.sub ? '▸' : key}</span>
+              <span className="pe-mi-check">{it.checked ? <><Icon n="check" /></> : ''}</span>
+              <span className="pe-mi-label">{iconText(it.label)}{it.en ? <small dir="ltr"> {it.en}</small> : null}</span>
+              <span className="pe-mi-key" dir="ltr">{it.sub ? <><Icon n="chevronLeft" /></> : key}</span>
             </button>
             {it.sub && sub === i && !it.disabled && <div className="pe-submenu"><MenuList ed={ed} items={it.sub} close={close} /></div>}
           </div>
@@ -337,11 +338,11 @@ function MenuBar({ ed, projectId, projectName }: { ed: Editor; projectId: string
       ))}
       <div className="pe-menubar-side">
         <ModeSwitch ed={ed} />
-        {projectName && <Link to={`/projects/${projectId}`} className="pe-proj-chip" title="חזרה לפרויקט">↩ {projectName}</Link>}
-        {st && <span className={`pe-save-state ${st.saveError ? 'err' : ''}`}>{st.saving ? 'שומר…' : st.saveError ? 'השמירה נכשלה' : ed.isDirty(st) ? (st.doc.serverId ? 'שינויים לא שמורים' : 'לא נשמר עדיין · Ctrl+S') : 'נשמר בענן ✓'}</span>}
+        {projectName && <Link to={`/projects/${projectId}`} className="pe-proj-chip" title="חזרה לפרויקט"><Icon n="reply" /> {projectName}</Link>}
+        {st && <span className={`pe-save-state ${st.saveError ? 'err' : ''}`}>{st.saving ? 'שומר…' : st.saveError ? 'השמירה נכשלה' : ed.isDirty(st) ? (st.doc.serverId ? 'שינויים לא שמורים' : 'לא נשמר עדיין · Ctrl+S') : <>נשמר בענן <Icon n="check" /></>}</span>}
         {ed.cloudOk === false && <span className="pe-save-state err" title="אין חיבור לשרת המערכת — העבודה נשמרת רק בדפדפן">מצב מקומי</span>}
         <InstallPE />
-        <button type="button" className="pe-small-btn" title="מסך מלא (F)" onClick={() => ed.toggleFullscreen()}>⛶</button>
+        <button type="button" className="pe-small-btn" title="מסך מלא (F)" onClick={() => ed.toggleFullscreen()}><Icon n="expand" /></button>
       </div>
     </div>
   );
@@ -352,7 +353,7 @@ function InstallPE() {
   const [, force] = useState(0);
   useEffect(() => onInstallChange(() => force((n) => n + 1)), []);
   if (isInstalledApp() || !canPromptInstall()) return null;
-  return <button type="button" className="pe-small-btn" dir="rtl" title="התקנת PHOTOEDIT כאפליקציה במחשב" onClick={() => void promptInstall()}>⬇ התקנה</button>;
+  return <button type="button" className="pe-small-btn" dir="rtl" title="התקנת PHOTOEDIT כאפליקציה במחשב" onClick={() => void promptInstall()}><Icon n="download" /> התקנה</button>;
 }
 
 /* ======================= סרגל כלים ======================= */
@@ -477,7 +478,7 @@ function OptionsBar({ ed }: { ed: Editor }) {
         <TransformPanel ed={ed} />
         <FreeTransformExtras ed={ed} />
         <button type="button" className="pe-btn" onClick={() => ed.cancelFreeTransform()} title="Esc">ביטול</button>
-        <button type="button" className="pe-btn primary" onClick={() => ed.commitFreeTransform()} title="Enter">✓ אישור</button>
+        <button type="button" className="pe-btn primary" onClick={() => ed.commitFreeTransform()} title="Enter"><Icon n="check" /> אישור</button>
       </>
     ) : (
       <>
@@ -563,7 +564,7 @@ function OptionsBar({ ed }: { ed: Editor }) {
         </select>
         {ed.live.crop && <span className="pe-opt-hint" dir="ltr">{Math.round(ed.live.crop.w)} × {Math.round(ed.live.crop.h)}</span>}
         <button type="button" className="pe-btn" onClick={() => TOOLS.crop.key!(ed, 'Escape', new KeyboardEvent('keydown'))}>איפוס</button>
-        <button type="button" className="pe-btn primary" onClick={() => TOOLS.crop.key!(ed, 'Enter', new KeyboardEvent('keydown'))}>✓ חיתוך (Enter)</button>
+        <button type="button" className="pe-btn primary" onClick={() => TOOLS.crop.key!(ed, 'Enter', new KeyboardEvent('keydown'))}><Icon n="check" /> חיתוך (Enter)</button>
         <span className="pe-lbl">Fill</span>
         <select value={o.crop.fill} title="מה נכנס לשטח החדש כשגוררים את המסגרת אל מחוץ לתמונה" onChange={(e) => { o.crop.fill = e.target.value as typeof o.crop.fill; up(); }}>
           <option value="local">Generative Expand · מקומי (חינם)</option><option value="ai">Generative Expand · AI (בתשלום)</option><option value="none">Transparent · שקוף</option>
@@ -614,7 +615,7 @@ function OptionsBar({ ed }: { ed: Editor }) {
         <Seg value={s.dir} onChange={(dir) => applyTextStyle(ed, { dir, align: dir === 'rtl' ? 'right' : 'left' })} options={[['rtl', 'RTL'], ['ltr', 'LTR']]} />
         <ColorField value={s.color} onChange={(c) => applyTextStyle(ed, { color: c })} title="צבע טקסט" />
         <button type="button" className="pe-btn" onClick={() => ed.openPanel('Character')}>Character…</button>
-        {ed.live.textEdit ? <button type="button" className="pe-btn primary" onClick={() => ed.commitTextEdit()}>✓ אישור (Ctrl+Enter)</button> : <span className="pe-opt-hint">{modeHint ?? 'לחיצה = טקסט בשורה · גרירה = תיבת פסקה · לחיצה על טקסט קיים = עריכה'}</span>}
+        {ed.live.textEdit ? <button type="button" className="pe-btn primary" onClick={() => ed.commitTextEdit()}><Icon n="check" /> אישור (Ctrl+Enter)</button> : <span className="pe-opt-hint">{modeHint ?? 'לחיצה = טקסט בשורה · גרירה = תיבת פסקה · לחיצה על טקסט קיים = עריכה'}</span>}
       </>
     );
   } else if (t === 'shape') {
@@ -647,7 +648,7 @@ function OptionsBar({ ed }: { ed: Editor }) {
         {x && <span className="pe-opt-hint" dir="ltr">W {Math.round(Math.abs(x.sx) * 100)}% · H {Math.round(Math.abs(x.sy) * 100)}% · {Math.round(x.rot)}°</span>}
         <span className="pe-opt-hint">גרירה בפנים = הזזה · ידיות = גודל (Shift חופשי, Alt מהמרכז) · מחוץ לפינה = סיבוב (Shift = 15°)</span>
         <button type="button" className="pe-btn" onClick={() => endSelTransform(ed, false)} title="Esc">ביטול</button>
-        <button type="button" className="pe-btn primary" onClick={() => endSelTransform(ed, true)} title="Enter">✓ אישור</button>
+        <button type="button" className="pe-btn primary" onClick={() => endSelTransform(ed, true)} title="Enter"><Icon n="check" /> אישור</button>
       </>
     );
   } else if (t === 'zoom') {
@@ -816,7 +817,7 @@ function Tabs({ ed }: { ed: Editor }) {
         <div key={st.doc.id} className={`pe-tab ${i === ed.cur ? 'on' : ''}`} onClick={() => ed.switchTo(i)} onAuxClick={(e) => { if (e.button === 1) ed.close(i); }}>
           <span dir="auto">{st.doc.name}{ed.isDirty(st) ? '*' : ''}</span>
           <small>@ {Math.round(st.zoom * 100)}%</small>
-          <button type="button" className="pe-tab-x" onClick={(e) => { e.stopPropagation(); ed.close(i); }} title="סגירה (Ctrl+W)">×</button>
+          <button type="button" className="pe-tab-x" onClick={(e) => { e.stopPropagation(); ed.close(i); }} title="סגירה (Ctrl+W)"><Icon n="x" /></button>
         </div>
       ))}
       <button type="button" className="pe-tab-new" title="מסמך חדש" onClick={() => ed.run('file.new')}>+</button>
@@ -1056,8 +1057,8 @@ function Panels({ ed }: { ed: Editor }) {
               </span>
             ))}
             {isIns(g.id, g.names.length) && <span className="pe-pg-tab ins end" />}
-            <button type="button" className="pe-pg-collapse" title={g.collapsed ? 'פתיחה' : 'כיווץ'} onClick={() => { g.collapsed = !g.collapsed; save(); }}>{g.collapsed ? '▾' : '▴'}</button>
-            {f && <button type="button" className="pe-pg-close" title="סגירה (חוזר מ-Window)" onClick={() => ed.closeGroup(g)}>✕</button>}
+            <button type="button" className="pe-pg-collapse" title={g.collapsed ? 'פתיחה' : 'כיווץ'} onClick={() => { g.collapsed = !g.collapsed; save(); }}>{g.collapsed ? <><Icon n="chevronDown" /></> : <><Icon n="chevronUp" /></>}</button>
+            {f && <button type="button" className="pe-pg-close" title="סגירה (חוזר מ-Window)" onClick={() => ed.closeGroup(g)}><Icon n="x" /></button>}
           </div>
           {!g.collapsed && <div className="pe-pg-body" dir="rtl"><PanelBody ed={ed} name={g.tab} /></div>}
           {f && !g.collapsed && <div className="pe-float-resize" title="גרירה = גודל הפאנל" onPointerDown={startFloat(f, 'size')} />}

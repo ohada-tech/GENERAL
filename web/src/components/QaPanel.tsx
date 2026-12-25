@@ -17,7 +17,7 @@ export function QaPanel({ qa, standalone }: { qa: QaReport; standalone?: boolean
           <Icon n={qa.passed ? 'checkCircle' : 'block'} /> QA קריאייטיבי: {qa.total}/100
         </strong>
         <span className="small muted">
-          {qa.passed ? `עבר (רף ${QA_PASS_TOTAL})` : `לא עבר — ${QA_STAGES[qa.failStage as keyof typeof QA_STAGES] ?? qa.failStage}`} · {standalone && qa.rounds <= 1 ? 'בדיקה של הגרסה' : `${qa.rounds} סבבים`} · {qa.judge} {open ? '▴' : '▾'}
+          {qa.passed ? `עבר (רף ${QA_PASS_TOTAL})` : `לא עבר — ${QA_STAGES[qa.failStage as keyof typeof QA_STAGES] ?? qa.failStage}`} · {standalone && qa.rounds <= 1 ? 'בדיקה של הגרסה' : `${qa.rounds} סבבים`} · {qa.judge} {open ? <><Icon n="chevronUp" /></> : <><Icon n="chevronDown" /></>}
         </span>
       </button>
       {qa.needsOwner && <div className="notice warn small">עברו {qa.rounds} סבבים והתסריט עדיין לא עומד ברף. זו לא גרסה מאושרת — צריך החלטה שלך: כיוון אחר, כתיבה מחדש עם הנחיה, או לעבוד ממנה.</div>}

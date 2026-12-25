@@ -3,6 +3,7 @@
  * התמונה בגודל מלא, ולצידה מה שהמערכת מציגה בשוט: סצנה, קריינות, טקסט על המסך, מה רואים ומצלמה.
  * A4 לרוחב, מימין לשמאל (באנגלית משמאל לימין). בלי מידע פנימי (פרומפטים, מודלים, סטטוס אישור).
  */
+import { HTML_ICON } from './html-icons.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { STORY_ROLE_LABELS, STORY_ROLE_LABELS_EN, type ScriptContent, type Shot } from '@apos/shared';
@@ -22,13 +23,13 @@ export function studioLogo() {
 const L_HE = {
   title: 'סטורי בורד', client: 'לקוח', version: 'גרסה', date: 'תאריך', shots: 'שוטים', length: 'אורך משוער', sec: 'שנ׳', scene: 'סצנה',
   narration: 'קריינות', onScreen: 'טקסט על המסך', what: 'מה רואים', camera: 'מצלמה', noImage: 'התמונה תתווסף בהמשך', noNarration: 'בלי קריינות בשוט הזה',
-  approval: 'הערות ואישור', notes: 'הערות', name: 'שם', approved: 'מאושר', changes: 'נדרשים שינויים', save: '⬇ שמור כ-PDF',
+  approval: 'הערות ואישור', notes: 'הערות', name: 'שם', approved: 'מאושר', changes: 'נדרשים שינויים', save: 'שמור כ-PDF',
   saveHint: 'בחלון שנפתח: יעד ← "שמירה כ-PDF" · פריסה לרוחב', loading: 'טוען תמונות…',
 };
 const L_EN: typeof L_HE = {
   title: 'Storyboard', client: 'Client', version: 'Version', date: 'Date', shots: 'Shots', length: 'Est. length', sec: 's', scene: 'Scene',
   narration: 'Narration', onScreen: 'On-screen text', what: 'What we see', camera: 'Camera', noImage: 'Frame coming soon', noNarration: 'No narration in this shot',
-  approval: 'Notes & approval', notes: 'Notes', name: 'Name', approved: 'Approved', changes: 'Changes needed', save: '⬇ Save as PDF',
+  approval: 'Notes & approval', notes: 'Notes', name: 'Name', approved: 'Approved', changes: 'Changes needed', save: 'Save as PDF',
   saveHint: 'In the print window choose “Save as PDF” · Landscape', loading: 'Loading frames…',
 };
 
@@ -218,7 +219,7 @@ export function storyboardHtml(input: {
 </style>
 </head>
 <body>
-  <div class="bar"><button type="button" id="save" onclick="window.print()">${L.save}</button><span id="hint">${L.saveHint}</span></div>
+  <div class="bar"><button type="button" id="save" onclick="window.print()">${HTML_ICON.download} ${L.save}</button><span id="hint">${L.saveHint}</span></div>
   ${cover}
   ${pages}
   ${approval}

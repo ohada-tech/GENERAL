@@ -24,7 +24,7 @@ const SOURCE: Record<'client' | 'internal' | 'draft', [string, string]> = {
 const STATUS: Record<Media['status'], [string, string]> = {
   generating: ['info', 'נוצר…'],
   ready: ['warn', 'ממתין לאישור'],
-  approved: ['ok', 'מאושר ✓'],
+  approved: ['ok', 'מאושר'],
   rejected: ['neutral', 'טייק קודם'],
   failed: ['danger', 'נכשל'],
 };
@@ -75,13 +75,13 @@ export function VoiceoverTab({ detail, reload }: TabProps) {
       <section className="card">
         <div className="row between wrap gap-s">
           <div>
-            <h2>🎙 קריינות</h2>
+            <h2><Icon n="mic" /> קריינות</h2>
             <p className="small muted">
               הקריינות של התסריט בקול מ-ElevenLabs (החשבון שלך, כולל קולות משובטים). אפשר להפיק אותה מיד אחרי התסריט — היא בסיס התזמון לעריכה. הטייק המאושר נכנס לשלב הסאונד ולעריכה.
             </p>
           </div>
           <Link className="btn btn-sm btn-ghost" to={`/projects/${project.id}/audio`}>
-            מוזיקה ושלב הסאונד ←
+            מוזיקה ושלב הסאונד <Icon n="arrowLeft" />
           </Link>
         </div>
         {!v.voiceoverNeeded && <div className="notice warn">באפיון מסומן שאין קריינות בסרטון. אפשר עדיין להפיק — או לסמן "נדרשת קריינות" באפיון.</div>}
@@ -206,7 +206,7 @@ export function VoiceoverTab({ detail, reload }: TabProps) {
                 <div className="act-bar">
                   {t.status === 'ready' && (
                     <button className="btn btn-sm btn-primary" disabled={act.busy} onClick={() => run(() => api.post(`/api/media/${t.id}/approve`))}>
-                      ✓ אשר
+                      <Icon n="check" /> אשר
                     </button>
                   )}
                   {t.status === 'rejected' && t.assetId && (

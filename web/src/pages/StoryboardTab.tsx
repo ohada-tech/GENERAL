@@ -98,7 +98,7 @@ function StoryboardDocxButton({ url }: { url: string }) {
         disabled={busy}
         title="קובץ Word לשליחה ללקוח: לכל שוט התמונה, מה קורה בו, הקריינות בצד ועמודה ריקה להערות. נפתח גם ב-Google Docs. בלי פרומפטים והערות פנימיות"
       >
-        {busy ? <span className="spinner" /> : '📄'} {busy ? 'מכין את הקובץ…' : 'ייצוא ללקוח (Word / Docs)'}
+        {busy ? <span className="spinner" /> : <><Icon n="file" /></>} {busy ? 'מכין את הקובץ…' : 'ייצוא ללקוח (Word / Docs)'}
       </button>
       {err && <span className="small" style={{ color: 'var(--danger, #c0392b)' }}>{err}</span>}
     </>
@@ -339,7 +339,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           {sb.status === 'draft' && (
             <>
               <button className="btn" onClick={() => post(`/api/projects/${project.id}/shots`, {})} disabled={act.busy}>
-                + שוט
+                <Icon n="plus" /> שוט
               </button>
               {fixTargets.length > 0 && (
                 <button
@@ -352,7 +352,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                       : 'Claude מתקן כל שוט לפי ההערה שכתבת עליו (תיאור, פרומפט תמונה והנפשה) והתיקון מאושר. הקריינות לא משתנה.'
                   }
                 >
-                  ✨ {fixWithImages ? 'תקן וייצר מחדש' : 'תקן לפי ההערות'} ({fixTargets.length})
+                  <Icon n="sparkle" /> {fixWithImages ? 'תקן וייצר מחדש' : 'תקן לפי ההערות'} ({fixTargets.length})
                 </button>
               )}
               <button
@@ -361,17 +361,17 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                 disabled={act.busy || shots.length === 0 || needsRevision.length > 0 || fixing.size > 0}
                 title={
                   needsRevision.length > 0 || fixing.size > 0
-                    ? 'יש שוטים עם הערות שעוד לא תוקנו — לחץ "✨ תקן" קודם'
+                    ? 'יש שוטים עם הערות שעוד לא תוקנו — לחץ "תקן" קודם'
                     : editing
                       ? 'סוגר את העריכה. התמונות שכבר נוצרו נשארות; רק שוט ששינית בו את התמונה יצטרך תמונה חדשה'
                       : 'מאשר את כל השוטים ואת הסטורי בורד, לפני יצירת התמונות. אין צורך לאשר כל שוט לחוד'
                 }
               >
-                {editing ? '🔒 סגור עריכה' : '✓ אשר סטורי בורד'}
+                {editing ? <><Icon n="lock" /> סגור עריכה</> : <><Icon n="check" /> אשר סטורי בורד</>}
                 {project.settings.autoAdvance && needImage > 0
                   ? project.settings.generator === 'higgsfield'
-                    ? ` ← ${needImage} תמונות בהיגספילד · ${hfRouteCost(project.settings.hfRoute, needImage * hfImageCredits(project.settings.imageModel))}`
-                    : ` ← יתחיל ${needImage} תמונות (~$${(needImage * imageModel(project.settings.imageModel).credits * KIE_USD_PER_CREDIT).toFixed(2)})`
+                    ? <> <Icon n="arrowLeft" /> {needImage} תמונות בהיגספילד · {hfRouteCost(project.settings.hfRoute, needImage * hfImageCredits(project.settings.imageModel))}</>
+                    : <> <Icon n="arrowLeft" /> יתחיל {needImage} תמונות (~${(needImage * imageModel(project.settings.imageModel).credits * KIE_USD_PER_CREDIT).toFixed(2)})</>
                   : ''}
               </button>
             </>
@@ -383,7 +383,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
               disabled={act.busy}
               title="לתיקונים (למשל בפגישה עם לקוח). התמונות שכבר נוצרו נשארות, ובסגירה רק שוט ששינית יצטרך תמונה חדשה"
             >
-              ✏️ פתח לעריכה
+              <Icon n="pen" /> פתח לעריכה
             </button>
           )}
           {sb.status !== 'superseded' && (data?.rest?.shots.length ?? 0) > 0 && (
@@ -397,7 +397,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
               }}
               title="מאשר את השוטים שיש להם תמונה ואין עליהם הערה. מה שתוקן, נפסל ב-QA או מחכה לתמונה חדשה נשאר לבדיקה. לא יוצר כלום ולא עולה כסף"
             >
-              ✓ אשר את כל השאר ({data!.rest!.shots.length})
+              <Icon n="check" /> אשר את כל השאר ({data!.rest!.shots.length})
             </button>
           )}
           {(likedOnly || likedCount > 0) && (
@@ -407,7 +407,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
               onClick={toggleLikedOnly}
               title={likedOnly ? 'מציג רק טייקים עם לייק. לחץ כדי להציג את כולם' : 'להציג רק את הטייקים שסימנת בלייק'}
             >
-              {likedOnly ? '♥' : '♡'} רק לייקים ({likedCount})
+              {likedOnly ? <><Icon n="heartFill" /></> : <><Icon n="heart" /></>} רק לייקים ({likedCount})
             </button>
           )}
           {sb.status !== 'superseded' && scriptDone && (
@@ -417,7 +417,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
               disabled={act.busy || running}
               title="יוצר גרסה חדשה; הגרסה הנוכחית נשמרת בהיסטוריה"
             >
-              ↻ צור גרסה חדשה
+              <Icon n="refresh" /> צור גרסה חדשה
             </button>
           )}
         </div>
@@ -431,14 +431,14 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
       {sb.status === 'superseded' && <div className="notice">זו גרסה קודמת — לקריאה בלבד.</div>}
       {editing && (
         <div className="notice warn">
-          ✏️ מצב עריכה. התמונות שכבר נוצרו נשמרות. כשתסיים לחץ "🔒 סגור עריכה": שוט שלא שינית נשאר עם התמונה שלו, ורק שוט ששינית בו את התמונה יצטרך
+          <Icon n="pen" /> מצב עריכה. התמונות שכבר נוצרו נשמרות. כשתסיים לחץ "סגור עריכה": שוט שלא שינית נשאר עם התמונה שלו, ורק שוט ששינית בו את התמונה יצטרך
           תמונה חדשה.
           {outdatedCount > 0 && (
             <>
               {' '}
               <strong>
                 {outdatedCount === 1 ? 'שוט אחד תוקן ומחכה' : `${outdatedCount} שוטים תוקנו ומחכים`} לתמונה חדשה (
-                {shots.filter((s) => imgOutdated(s.id)).map((s) => `#${s.number}`).join(', ')}). לחץ "✨ תקן וייצר מחדש" — התמונה
+                {shots.filter((s) => imgOutdated(s.id)).map((s) => `#${s.number}`).join(', ')}). לחץ "תקן וייצר מחדש" — התמונה
                 החדשה תיווצר מהפרומפט המתוקן, בלי לאשר כל שוט לחוד.
               </strong>
             </>
@@ -451,14 +451,14 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
             {outdatedCount === 1 ? 'שוט אחד תוקן' : `${outdatedCount} שוטים תוקנו`} לפי ההערות (
             {shots.filter((s) => imgOutdated(s.id)).map((s) => `#${s.number}`).join(', ')}), אבל התמונה שמוצגת עדיין הישנה.
           </strong>{' '}
-          התיקון כבר נמצא בתיאור ובפרומפט של השוט. לחץ "✨ תקן וייצר מחדש" כדי ש-Claude ייצר תמונה חדשה לפי התיקון בהיגספילד (אנלימיטד) ויחליף אותה כאן.
+          התיקון כבר נמצא בתיאור ובפרומפט של השוט. לחץ "תקן וייצר מחדש" כדי ש-Claude ייצר תמונה חדשה לפי התיקון בהיגספילד (אנלימיטד) ויחליף אותה כאן.
         </div>
       )}
       {sb.status !== 'superseded' && queuedShots.length > 0 && (
         <div className="notice">
           <span className="spinner" />{' '}
           <strong>
-            התיקונים התקבלו ✓ תמונה חדשה לשוטים {queuedShots.map((s) => `#${s.number}`).join(', ')}{' '}
+            התיקונים התקבלו <Icon n="check" /> תמונה חדשה לשוטים {queuedShots.map((s) => `#${s.number}`).join(', ')}{' '}
             {queuedRunning ? 'נוצרת עכשיו בהיגספילד' : 'ממתינה בתור להיגספילד'}.
           </strong>{' '}
           היא תחליף את התמונה הישנה כאן ברגע שתעלה, אין צורך ללחוץ שוב. אפשר להמשיך לכתוב הערות על שוטים אחרים — הן נכנסות לאותו תור.
@@ -482,7 +482,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                 await post(`/api/projects/${project.id}/storyboard/generate`, { fromLatestScript: true });
               }}
             >
-              🔄 צור סטורי בורד מחדש לתסריט v{data.scriptRefresh.label}
+              <Icon n="refresh" /> צור סטורי בורד מחדש לתסריט v{data.scriptRefresh.label}
             </ConfirmButton>
           ) : (
             <Link className="btn" to={`/projects/${project.id}/script`}>
@@ -521,12 +521,12 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                   {preview ? <img src={thumbUrl(preview)} alt={`שוט ${s.number}`} loading="lazy" referrerPolicy="no-referrer" /> : <span>שוט {s.number}</span>}
                   {imageQueued[s.id] && (
                     <span className="shot-thumb-flag" title="התיקון התקבל. התמונה החדשה תחליף את הישנה ברגע שתעלה">
-                      {imageQueued[s.id] === 'running' ? '⏳ תמונה חדשה נוצרת עכשיו' : '⏳ תמונה חדשה בתור'}
+                      {imageQueued[s.id] === 'running' ? <><Icon n="hourglass" /> תמונה חדשה נוצרת עכשיו</> : <><Icon n="hourglass" /> תמונה חדשה בתור</>}
                     </span>
                   )}
                   {imgOutdated(s.id) && (
-                    <span className="shot-thumb-flag" title="השוט תוקן אחרי שהתמונה נוצרה. תמונה חדשה לפי התיקון תיווצר בלחיצה על &quot;✨ תקן וייצר מחדש&quot;">
-                      ⟳ תמונה ישנה · ✨ תקן וייצר מחדש
+                    <span className="shot-thumb-flag" title="השוט תוקן אחרי שהתמונה נוצרה. תמונה חדשה לפי התיקון תיווצר בלחיצה על &quot;תקן וייצר מחדש&quot;">
+                      <Icon n="refresh" /> תמונה ישנה · <Icon n="sparkle" /> תקן וייצר מחדש
                     </span>
                   )}
                 </div>
@@ -551,7 +551,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                   <div className="small">{[s.shotType, s.cameraAngle].filter(Boolean).join(' · ') || <span className="muted">ללא סוג שוט</span>}</div>
                   {s.action && <div className="small muted clamp-2">{s.action}</div>}
                   <div className={`shot-vo small${s.narration?.trim() ? '' : ' muted'}`} title={s.narration?.trim() ? `קריינות לשוט הזה:\n${s.narration.trim()}` : 'קריינות לשוט הזה'}>
-                    <span aria-hidden>🎙</span> {s.narration?.trim() || 'ללא קריינות בשוט הזה'}
+                    <span aria-hidden><Icon n="mic" /></span> {s.narration?.trim() || 'ללא קריינות בשוט הזה'}
                   </div>
                   {!s.imagePrompt && <div className="small warn-text">חסר פרומפט תמונה</div>}
                 </div>
@@ -636,7 +636,7 @@ function TakeDeleteButton({ disabled, onDelete }: { disabled: boolean; onDelete:
         onDelete();
       }}
     >
-      🗑
+      <Icon n="trash" />
     </button>
   );
 }
@@ -708,12 +708,12 @@ function TakesStrip({
           <span className="row gap-s">
             {canPick && onNewShot && sel.status !== 'generating' && sel.status !== 'failed' && (
               <button type="button" className="btn btn-sm" disabled={busy} title="פותח את הטייק כשוט חדש מיד אחרי השוט הזה, באותה סצנה" onClick={() => void onNewShot(sel)}>
-                ➕ שוט חדש מהטייק
+                <Icon n="plus" /> שוט חדש מהטייק
               </button>
             )}
             {canPick && sel.id !== shownId && (
               <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void onPick(sel.id)}>
-                ✓ קבע כטייק של השוט
+                <Icon n="check" /> קבע כטייק של השוט
               </button>
             )}
           </span>
@@ -850,7 +850,7 @@ function ClipTakes({
                 {sel.durationSec ? ` · ${Math.round(sel.durationSec * 10) / 10}ש׳` : ''}
               </span>
               <button type="button" className="btn btn-sm" onClick={() => setOpenId(null)} aria-label="סגור">
-                ✕
+                <Icon n="x" />
               </button>
             </div>
             {/* שם המנוע המלא (Happy Wan Prime · 1080p · Higgsfield) — בשורה משלו ובבידוד LTR, כדי שלא יתפרק בתוך העברית */}
@@ -870,12 +870,12 @@ function ClipTakes({
             )}
             {canPick && sel.status !== 'approved' && (
               <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void onPick(sel.id)}>
-                {lip && sel.kind !== 'lipsync' ? '✓ לבחור כקליפ הבסיס לליפסינק' : '✓ להפוך לטייק של השוט'}
+                {lip && sel.kind !== 'lipsync' ? <><Icon n="check" /> לבחור כקליפ הבסיס לליפסינק</> : <><Icon n="check" /> להפוך לטייק של השוט</>}
               </button>
             )}
             {canPick && onNewShot && sel.status !== 'generating' && sel.status !== 'failed' && (
               <button type="button" className="btn btn-sm" disabled={busy} title="פותח את ההנפשה כשוט חדש מיד אחרי השוט הזה, באותה סצנה" onClick={() => void onNewShot(sel)}>
-                ➕ שוט חדש מההנפשה
+                <Icon n="plus" /> שוט חדש מההנפשה
               </button>
             )}
           </div>
@@ -939,7 +939,7 @@ function ShotFixBox({
   if (panel && readOnly && !hasNote) return null;
   return (
     <div className={`shot-fix${panel ? ' panel' : ''}${blank ? ' create' : ''}`} onMouseDown={panel ? (e) => e.stopPropagation() : undefined}>
-      {panel && !readOnly && <strong className="shot-fix-title">{blank ? '✨ איזה שוט חדש ליצור?' : `✏️ מה לתקן בשוט ${shot.number}?`}</strong>}
+      {panel && !readOnly && <strong className="shot-fix-title">{blank ? <><Icon n="sparkle" /> איזה שוט חדש ליצור?</> : <><Icon n="pen" /> מה לתקן בשוט {shot.number}?</>}</strong>}
       {hasNote && (
         <div className={`small ${shot.approval === 'needs_revision' || (blank && !fixing) ? 'warn-text' : 'ok-text'}`} title={shot.revisionNote}>
           {fixing ? (
@@ -949,9 +949,9 @@ function ShotFixBox({
           ) : blank ? (
             <>השוט עוד לא נוצר: {shot.revisionNote}</>
           ) : shot.approval === 'needs_revision' ? (
-            <>↺ לתיקון: {shot.revisionNote}</>
+            <><Icon n="undo" /> לתיקון: {shot.revisionNote}</>
           ) : (
-            <>✨ תוקן לפי: {shot.revisionNote}</>
+            <><Icon n="sparkle" /> תוקן לפי: {shot.revisionNote}</>
           )}
         </div>
       )}
@@ -959,7 +959,7 @@ function ShotFixBox({
         <div className="shot-fix-row">
           <textarea
             rows={panel ? 5 : blank ? 3 : 1}
-            placeholder={blank ? '✨ איזה שוט חדש ליצור?' : panel ? 'כתוב מה לשנות בתמונה, תוך כדי שאתה מסתכל עליה. Enter שולח, Shift+Enter שורה חדשה' : '✏️ מה לתקן בשוט הזה?'}
+            placeholder={blank ? 'איזה שוט חדש ליצור?' : panel ? 'כתוב מה לשנות בתמונה, תוך כדי שאתה מסתכל עליה. Enter שולח, Shift+Enter שורה חדשה' : 'מה לתקן בשוט הזה?'}
             value={note}
             disabled={act.busy}
             onChange={(e) => {
@@ -985,7 +985,7 @@ function ShotFixBox({
               {blank ? (hasNote && !fixing && !note.trim() ? 'נסה שוב' : 'צור שוט') : panel ? 'שלח תיקון' : 'תקן'}
             </button>
             <button type="button" className="btn btn-sm" disabled={act.busy || files.length >= 4} onClick={() => fileInput.current?.click()} title="לצרף תמונה לתיקון (רפרנס). אפשר גם להדביק תמונה בתיבה עם Ctrl+V" aria-label="צרף תמונה">
-              📎{panel ? ' צרף תמונה' : ''}
+              <Icon n="clip" />{panel ? ' צרף תמונה' : ''}
             </button>
             <input
               ref={fileInput}
@@ -1007,13 +1007,13 @@ function ShotFixBox({
             <div key={f.url} className="shot-fix-file">
               <img src={f.url} alt={f.file.name} />
               <button type="button" disabled={act.busy} onClick={() => dropFile(i)} aria-label="הסר תמונה" title="הסר">
-                ✕
+                <Icon n="x" />
               </button>
             </div>
           ))}
         </div>
       )}
-      {panel && sent && !note && <div className="small ok-text">✓ {blank ? 'הבקשה' : 'התיקון'} נשלח{blank ? 'ה' : ''}. אפשר לעבור לשוט הבא ולהמשיך לכתוב.</div>}
+      {panel && sent && !note && <div className="small ok-text"><Icon n="check" /> {blank ? 'הבקשה' : 'התיקון'} נשלח{blank ? 'ה' : ''}. אפשר לעבור לשוט הבא ולהמשיך לכתוב.</div>}
       <InlineError error={act.error} onClose={act.clearError} />
     </div>
   );
@@ -1158,9 +1158,9 @@ function ShotEditor({
             <strong>
               שוט {shot.number} מתוך {total}
             </strong>
-            {shot.narration?.trim() && <span className="shot-fullview-vo">🎙 {shot.narration.trim()}</span>}
+            {shot.narration?.trim() && <span className="shot-fullview-vo"><Icon n="mic" /> {shot.narration.trim()}</span>}
             <button type="button" className="btn btn-sm" onClick={() => onFullView(false)} title="חזרה לעריכה (Esc)">
-              ✕ סגור
+              <Icon n="x" /> סגור
             </button>
           </div>
           {/* התיקון נכתב ליד התמונה, כדי לראות אותה תוך כדי כתיבה */}
@@ -1168,10 +1168,10 @@ function ShotEditor({
           <div className="shot-fullview-stage" onMouseDown={(e) => e.target === e.currentTarget && onFullView(false)}>
             <img src={imageUrl} alt={`שוט ${shot.number}`} referrerPolicy="no-referrer" onMouseDown={(e) => e.stopPropagation()} />
             <button type="button" className="shot-fullview-nav prev" onClick={() => void go(-1)} disabled={!hasPrev || act.busy} title="השוט הקודם (חץ ימינה)" aria-label="השוט הקודם">
-              →
+              <Icon n="arrowRight" />
             </button>
             <button type="button" className="shot-fullview-nav next" onClick={() => void go(1)} disabled={!hasNext || act.busy} title="השוט הבא (חץ שמאלה)" aria-label="השוט הבא">
-              ←
+              <Icon n="arrowLeft" />
             </button>
           </div>
         </div>,
@@ -1180,13 +1180,13 @@ function ShotEditor({
       <div className="row between wrap gap-s modal-sticky-head">
         <div className="row gap-s">
           <button type="button" className="btn btn-sm" onClick={() => void go(-1)} disabled={!hasPrev || act.busy} title="השוט הקודם (חץ ימינה במקלדת)">
-            → הקודם
+            <Icon n="arrowRight" /> הקודם
           </button>
           <button type="button" className="btn btn-sm" onClick={() => void go(1)} disabled={!hasNext || act.busy} title="השוט הבא (חץ שמאלה במקלדת)">
-            הבא ←
+            הבא <Icon n="arrowLeft" />
           </button>
           <StatusBadge status={approvalTone(shot.approval)} label={SHOT_APPROVAL_LABELS[shot.approval]} />
-          {shot.revisionNote && <span className="small warn-text">↺ {shot.revisionNote}</span>}
+          {shot.revisionNote && <span className="small warn-text"><Icon n="undo" /> {shot.revisionNote}</span>}
           {dirty && <Tag tone="warn">לא נשמר</Tag>}
         </div>
         {readOnly && !refsLocked && (
@@ -1205,10 +1205,10 @@ function ShotEditor({
         {!readOnly && (
           <div className="row gap-s">
             <button className="btn btn-sm" onClick={() => run(() => api.post(`/api/shots/${shot.id}/move`, { direction: 'up' }))} disabled={shot.number === 1 || act.busy} title="הזז את השוט מקום אחד אחורה בסדר">
-              ↑
+              <Icon n="arrowUp" />
             </button>
             <button className="btn btn-sm" onClick={() => run(() => api.post(`/api/shots/${shot.id}/move`, { direction: 'down' }))} disabled={shot.number === total || act.busy} title="הזז את השוט מקום אחד קדימה בסדר">
-              ↓
+              <Icon n="arrowDown" />
             </button>
             <ConfirmButton
               disabled={act.busy}
@@ -1297,7 +1297,7 @@ function ShotEditor({
                   <img src={thumbUrl(imageUrl, 1280)} alt="תצוגה מקדימה" referrerPolicy="no-referrer" />
                 </button>
                 <button type="button" className="btn btn-sm" onClick={() => onFullView(true)} title="תמונה גדולה עם תיבת התיקון לידה">
-                  ⛶ תצוגה מלאה + תיקון
+                  <Icon n="expand" /> תצוגה מלאה + תיקון
                 </button>
               </>
             ) : (
@@ -1343,7 +1343,7 @@ function ShotEditor({
                   disabled={dirty || act.busy || shot.approval === 'approved'}
                   onClick={() => run(() => api.post(`/api/shots/${shot.id}/approve`))}
                 >
-                  ✓ אשר שוט
+                  <Icon n="check" /> אשר שוט
                 </button>
               </div>
             </div>
@@ -1384,7 +1384,7 @@ function PromptField({ label, value, disabled, onChange }: { label: string; valu
       <textarea dir="ltr" rows={4} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} className="mono" />
       <div className="row end">
         <button type="button" className="btn btn-sm" onClick={copy} disabled={!value}>
-          {copied ? '✓ הועתק' : 'העתק'}
+          {copied ? <><Icon n="check" /> הועתק</> : 'העתק'}
         </button>
       </div>
     </Field>
@@ -1411,7 +1411,7 @@ function References({ shot, refs, readOnly, onChanged }: { shot: Shot; refs: Ref
         <strong>רפרנסים ({refs.length})</strong>
         {!readOnly && (
           <button className="btn btn-sm" onClick={() => setAdding((a) => !a)}>
-            {adding ? 'סגור' : '+ רפרנס'}
+            {adding ? 'סגור' : <><Icon n="plus" /> רפרנס</>}
           </button>
         )}
       </div>
@@ -1462,12 +1462,12 @@ function References({ shot, refs, readOnly, onChanged }: { shot: Shot; refs: Ref
                 </select>
                 {r.status !== 'approved' && (
                   <button className="btn btn-sm" onClick={() => patch(r.id, { status: 'approved' })} disabled={act.busy}>
-                    ✓ אשר
+                    <Icon n="check" /> אשר
                   </button>
                 )}
                 {r.status !== 'rejected' && (
                   <button className="btn btn-sm btn-ghost" onClick={() => patch(r.id, { status: 'rejected' })} disabled={act.busy}>
-                    ✕ פסול
+                    <Icon n="x" /> פסול
                   </button>
                 )}
                 <button

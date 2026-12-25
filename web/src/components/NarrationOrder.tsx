@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { moveNarration, narrationUnits, wordsPerSecond, type ScriptContent } from '@apos/shared';
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
@@ -86,7 +87,7 @@ export function NarrationOrder({ content, language, ltr, onChange }: { content: 
                 onPointerCancel={() => setDrag(null)}
                 onKeyDown={(e) => onKey(e, i)}
               >
-                ⠿
+                <Icon n="grip" />
               </button>
               <span className="no-scene small muted" title={content.scenes[u.scene].visualAction || undefined}>{start ? u.scene + 1 : ''}</span>
               <span className="no-text">{u.text}</span>

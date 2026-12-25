@@ -1,4 +1,5 @@
 /** עמוד הלקוח: סרטון עם הערות לפי זמן, סטורי בורד ותסריט, במסך אחד עם לשוניות. בלי מידע פנימי ובלי מספרי גרסאות. */
+import { HTML_ICON } from './html-icons.js';
 import type { ScriptContent } from '@apos/shared';
 import type { BrandImage } from './branding.js';
 import type { PageApprovals, PageSection, PageShot } from './client-page.js';
@@ -50,7 +51,7 @@ export function clientPageHtml(input: {
   const [aw, ah] = (input.aspectRatio || '16:9').split(':').map(Number);
   const ratio = aw && ah ? `${aw} / ${ah}` : '16 / 9';
   const approve = (s: PageSection) =>
-    input.approvals[s] ? `<span class="done">✓ ${L.approved}</span>` : `<button class="ok" data-approve="${s}">${L.approve[s]}</button>`;
+    input.approvals[s] ? `<span class="done">${HTML_ICON.check} ${L.approved}</span>` : `<button class="ok" data-approve="${s}">${L.approve[s]}</button>`;
   const sent = (list: typeof input.notes) =>
     list.length ? `<div class="sent"><h3>${L.sentHead}</h3>${list.map((n) => `<p>${n.atSec != null ? `<b>${tc(n.atSec)}</b> ` : n.shotNumber != null ? `<b>${L.shot} ${n.shotNumber}</b> ` : ''}${esc(n.text)}</p>`).join('')}</div>` : '';
 
@@ -115,6 +116,7 @@ ${tabs.length > 1 ? `<nav role="tablist">${tabs.map((t, i) => `<button role="tab
 ${input.shots ? `<dialog id="dlg"><div class="dh"><b id="dn"></b><button id="dx">${L.close}</button></div><img id="di" alt=""><p id="dt"></p><textarea id="dtext" maxlength="450" placeholder="${L.write}"></textarea><div class="row"><button class="add" id="dadd">${L.add}</button></div></dialog>` : ''}
 <template id="foot"><div class="row"><input class="who" maxlength="60" placeholder="${L.name}" aria-label="${L.name}"><button class="send">${L.send}</button></div></template>
 <script nonce="${input.nonce}">
+var CHECK=${JSON.stringify(HTML_ICON.check).replace(/</g, '\\u003c')};
 (function(){
 var C=${JSON.stringify(js).replace(/</g, '\\u003c')},L=C.L,$=function(s,r){return(r||document).querySelector(s)},$$=function(s){return [].slice.call(document.querySelectorAll(s))};
 var S={items:[],name:''};try{S=Object.assign(S,JSON.parse(localStorage.getItem(C.key)||'{}'))}catch(e){}
@@ -135,7 +137,7 @@ function post(p,b){return fetch(C.api+p,{method:'POST',headers:{'content-type':'
 function send(btn,mine){btn.disabled=true;var k=mine[0].shotId?'storyboard':'video';
  post('/notes',{name:S.name,items:mine.map(function(i){return{text:i.text,atSec:i.atSec,shotId:i.shotId}})}).then(function(){S.items=S.items.filter(function(i){return mine.indexOf(i)<0});gone=gone.concat(mine);save();msg={k:k,t:L.thanks};draw()}).catch(function(e){msg={k:k,t:e.message||L.fail,bad:1};draw()})}
 $$('[data-tab]').forEach(function(b){b.onclick=function(){$$('[data-tab]').forEach(function(x){x.setAttribute('aria-selected',x===b)});$$('[data-panel]').forEach(function(p){p.hidden=p.dataset.panel!==b.dataset.tab});var v=$('#vid');if(v&&b.dataset.tab!=='video')v.pause()}});
-$$('[data-approve]').forEach(function(b){var armed=0,t=b.textContent;b.onclick=function(){if(!armed){armed=1;b.textContent=L.sure;setTimeout(function(){if(armed===1){armed=0;b.textContent=t}},4000);return}armed=2;b.disabled=true;post('/approve',{section:b.dataset.approve,name:S.name}).then(function(){b.replaceWith(el('span','done','✓ '+L.approved))}).catch(function(e){armed=0;b.disabled=false;b.textContent=t;msg={k:b.dataset.approve,t:e.message||L.fail,bad:1};draw()})}});
+$$('[data-approve]').forEach(function(b){var armed=0,t=b.textContent;b.onclick=function(){if(!armed){armed=1;b.textContent=L.sure;setTimeout(function(){if(armed===1){armed=0;b.textContent=t}},4000);return}armed=2;b.disabled=true;post('/approve',{section:b.dataset.approve,name:S.name}).then(function(){b.replaceWith((function(){var d=el('span','done','');d.innerHTML=CHECK+' ';d.appendChild(document.createTextNode(L.approved));return d})())}).catch(function(e){armed=0;b.disabled=false;b.textContent=t;msg={k:b.dataset.approve,t:e.message||L.fail,bad:1};draw()})}});
 var v=$('#vid');if(v){var when=$('#when'),whole=$('#whole'),vt=$('#vtext');
  var show=function(){when.textContent=whole.checked?L.whole:L.at+tc(v.currentTime)};v.ontimeupdate=v.onseeking=show;whole.onchange=show;vt.onfocus=function(){v.pause()};
  $('#vadd').onclick=function(){var x=vt.value.trim();if(!x){vt.focus();return}msg=null;S.items.push({text:x,atSec:whole.checked?null:Math.round(v.currentTime*10)/10});vt.value='';whole.checked=false;show();save();draw()}}

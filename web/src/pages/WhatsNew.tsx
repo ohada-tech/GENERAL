@@ -1,5 +1,6 @@
 /** "מה חדש": מה השתנה בכל גרסה של המערכת */
 import { RELEASES } from '@apos/shared';
+import { iconText } from '../components/Icon';
 import { fmtDate } from '../lib/format';
 
 export function WhatsNew() {
@@ -18,7 +19,7 @@ export function WhatsNew() {
                 <h2>{g.title}</h2>
                 <ul>
                   {g.items.map((it) => (
-                    <li key={it}>{it}</li>
+                    <li key={it}><span>{iconText(it)}</span></li>
                   ))}
                 </ul>
               </section>

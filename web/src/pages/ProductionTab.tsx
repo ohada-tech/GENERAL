@@ -43,7 +43,7 @@ interface Overview {
 const TITLE: Record<Stage, { n: string; title: string; what: string }> = {
   images: { n: '05', title: 'יצירת תמונות', what: 'תמונה לכל שוט מהפרומפט שבסטורי בורד (רפרנסים מאושרים משמשים כתמונות ייחוס)' },
   animation: { n: '06', title: 'הנפשה', what: 'כל תמונה מאושרת הופכת לקליפ לפי פרומפט התנועה של השוט' },
-  audio: { n: '07', title: 'קריינות', what: 'קריינות מהתסריט המאושר ומוזיקת רקע. קול וטייקים של הקריינות — בלשונית "🎙 קריינות"' },
+  audio: { n: '07', title: 'קריינות', what: 'קריינות מהתסריט המאושר ומוזיקת רקע. קול וטייקים של הקריינות — בלשונית "קריינות"' },
   editing: { n: '08', title: 'עריכה', what: 'חיבור הקליפים לפי הסדר, חיתוך לאורך השוטים, קריינות ומוזיקה מונמכת — בשרת, ללא עלות' },
   delivery: { n: '09', title: 'מסירה', what: 'הורדת הסרטון, שליחה ללקוח וסימון האישור שלו' },
 };
@@ -51,7 +51,7 @@ const NEXT: Partial<Record<Stage, Stage>> = { images: 'animation', animation: 'a
 const STATUS: Record<Media['status'], [string, string]> = {
   generating: ['info', 'נוצר…'],
   ready: ['warn', 'ממתין לאישור'],
-  approved: ['ok', 'מאושר ✓'],
+  approved: ['ok', 'מאושר'],
   rejected: ['neutral', 'הוחלף'],
   failed: ['danger', 'נכשל'],
 };
@@ -162,7 +162,7 @@ export function ShotFrameControls({ p, shotId, shotApproved }: { p: Production; 
         onItem={(path, body) => void p.onItem(path, body)}
         onUpload={canUpload ? (f) => void p.upload('frame', shotId, f) : undefined}
         external={external}
-        lead={shotApproved && m.status === 'approved' ? undefined : <Tag tone={tone}>{text === 'מאושר ✓' ? 'תמונה מאושרת ✓' : text}</Tag>}
+        lead={shotApproved && m.status === 'approved' ? undefined : <Tag tone={tone}>{text === 'מאושר' ? <>תמונה מאושרת <Icon n="check" /></> : text}</Tag>}
       />
       <ShotFixHistory shotId={shotId} signal={`${m.id}:${m.status}:${m.version}`} />
     </div>
@@ -175,7 +175,7 @@ interface ShotHistoryData {
   /** התיקון האחרון לא רץ — הסיבה, ו-taskId כשאפשר "↻ הרץ שוב" */
   stuck?: { at: string; reason: string; taskId: string | null; jobId?: string | null } | null;
 }
-const HIST_ICON: Record<ShotHistoryData['items'][number]['kind'], string> = { note: '✎', redo: '✎', revised: '✦', run: '▶', take: '🖼' };
+const HIST_ICON: Record<ShotHistoryData['items'][number]['kind'], string> = { note: 'pen', redo: 'pen', revised: 'wand', run: 'play', take: 'image' };
 const HIST_STATE: Record<string, [string, string]> = {
   queued: ['muted', 'בתור'],
   running: ['muted', 'רץ עכשיו'],
@@ -224,11 +224,11 @@ function ShotFixHistory({ shotId, signal }: { shotId: string; signal?: string })
       {data.stuck && (
         <div className="shot-hist-stuck small" role="alert">
           <div>
-            <strong>⛔ התיקון לא רץ</strong> <span className="muted">({fmtDateTime(data.stuck.at)})</span>: {data.stuck.reason}
+            <strong><Icon n="block" /> התיקון לא רץ</strong> <span className="muted">({fmtDateTime(data.stuck.at)})</span>: {data.stuck.reason}
           </div>
           {(data.stuck.jobId || data.stuck.taskId) && (
             <button type="button" className="btn small" disabled={retrying} onClick={() => void retry(data.stuck!.jobId ? `/api/jobs/${data.stuck!.jobId}/retry` : `/api/agent/${data.stuck!.taskId}/retry`)}>
-              {retrying ? 'שולח…' : '↻ הרץ שוב'}
+              {retrying ? 'שולח…' : <><Icon n="refresh" /> הרץ שוב</>}
             </button>
           )}
           {retryErr && <div className="error-text">{retryErr}</div>}
@@ -236,7 +236,7 @@ function ShotFixHistory({ shotId, signal }: { shotId: string; signal?: string })
       )}
       {data.items.length > 0 && (
         <button type="button" className="shot-hist-toggle small" aria-expanded={open} onClick={() => setOpen(!open)}>
-          🕘 היסטוריית תיקונים{fixes ? ` (${fixes})` : ''} {open ? '▴' : '▾'}
+          <Icon n="history" /> היסטוריית תיקונים{fixes ? ` (${fixes})` : ''} {open ? <><Icon n="chevronUp" /></> : <><Icon n="chevronDown" /></>}
         </button>
       )}
       {open && (
@@ -244,7 +244,7 @@ function ShotFixHistory({ shotId, signal }: { shotId: string; signal?: string })
           {data.items.map((it, i) => (
             <li key={i}>
               <span className="shot-hist-ico" aria-hidden>
-                {HIST_ICON[it.kind]}
+                <Icon n={HIST_ICON[it.kind]} />
               </span>
               <span className="shot-hist-body">
                 <span className="muted">{fmtDateTime(it.at)}</span> · {it.kind === 'note' || it.kind === 'redo' ? <strong>הערה: </strong> : null}
@@ -314,7 +314,7 @@ export function ProductionTab({ detail, reload, only }: TabProps & { only?: 'ani
         <div className="row between wrap gap-s">
           <div>
             <h2>
-              <span className="muted">05</span> יצירת תמונות {imagesView?.gate?.approvedAt && <Tag tone="ok">אושר ✓</Tag>}
+              <span className="muted">05</span> יצירת תמונות {imagesView?.gate?.approvedAt && <Tag tone="ok">אושר <Icon n="check" /></Tag>}
             </h2>
             <p className="small muted">יצירת התמונות, האישור והתיקונים של כל שוט נמצאים עכשיו בסטורי בורד — מתחת לתמונה של כל שוט.</p>
           </div>
@@ -416,8 +416,8 @@ function StageCard(props: {
   const nextHint = !(props.autoAdvance && next && next.stage !== 'delivery' && next.fullEstimate.lines.length)
     ? ''
     : props.external && next.hfCredits
-      ? ` ← ${TITLE[next.stage].title} בהיגספילד · ${hfRouteCost(props.hfRoute, next.hfCredits)}`
-      : ` ← יתחיל ${TITLE[next.stage].title}${next.fullEstimate.usd > 0 ? ` (~${usd(next.fullEstimate.usd)})` : ''}`;
+      ? <> <Icon n="arrowLeft" /> {TITLE[next.stage].title} בהיגספילד · {hfRouteCost(props.hfRoute, next.hfCredits)}</>
+      : <> <Icon n="arrowLeft" /> יתחיל {TITLE[next.stage].title}{next.fullEstimate.usd > 0 ? ` (~${usd(next.fullEstimate.usd)})` : ''}</>;
 
   return (
     <section id={`stage-${v.stage}`} className={`card prod-stage ${approved ? 'prod-done' : ''}`}>
@@ -426,7 +426,7 @@ function StageCard(props: {
           <h2>
             <span className="muted">{t.n}</span> {t.title}{' '}
             {approved ? (
-              <Tag tone="ok">אושר ✓</Tag>
+              <Tag tone="ok">אושר <Icon n="check" /></Tag>
             ) : generating ? (
               <Tag tone="info">נוצרים {generating}…</Tag>
             ) : allReady ? (
@@ -449,7 +449,7 @@ function StageCard(props: {
               }}
               title={likedOnly ? 'מציג רק הנפשות עם לייק, מכל הגרסאות. לחץ כדי לחזור לתצוגה הרגילה' : 'להציג רק את ההנפשות שסימנת בלייק'}
             >
-              {likedOnly ? '♥' : '♡'} רק לייקים ({likedList.length})
+              {likedOnly ? <><Icon n="heartFill" /></> : <><Icon n="heart" /></>} רק לייקים ({likedList.length})
             </button>
           )}
           {props.external && (v.stage === 'images' || v.stage === 'animation') && (
@@ -463,7 +463,7 @@ function StageCard(props: {
           )}
           {v.stage !== 'delivery' && allReady && !approved && (
             <button className="btn btn-primary" disabled={props.busy} onClick={props.onApprove}>
-              ✓ אשר {t.title}
+              <Icon n="check" /> אשר {t.title}
               {nextHint}
             </button>
           )}
@@ -473,7 +473,7 @@ function StageCard(props: {
                 <Icon n="download" /> הורד את הסרטון
               </a>
               <button className="btn btn-primary" disabled={props.busy} onClick={props.onApprove}>
-                ✓ הלקוח אישר — סגור פרויקט
+                <Icon n="check" /> הלקוח אישר — סגור פרויקט
               </button>
             </>
           )}
@@ -484,7 +484,7 @@ function StageCard(props: {
               disabled={props.busy}
               confirmLabel="לסמן כבוצע? לחץ שוב"
             >
-              ✓ בוצע מחוץ למערכת
+              <Icon n="check" /> בוצע מחוץ למערכת
             </ConfirmButton>
           )}
           {approved && v.stage !== 'delivery' && (
@@ -723,7 +723,7 @@ function MediaControls({
               {m.provider === 'higgsfield' ? (m.params.hfCredits ? ` · ${String(m.params.hfCredits)} קרדיטים ב-Higgsfield` : ' · ללא עלות') : ''}
               {m.note && <span className="media-note"> · {m.note}</span>}
             </span>
-            {long && <span className="media-info-chev" aria-hidden="true">▾</span>}
+            {long && <span className="media-info-chev" aria-hidden="true"><Icon n="chevronDown" /></span>}
           </div>
         );
       })()}
@@ -733,7 +733,7 @@ function MediaControls({
         {!(!locked && m.status === 'ready') && lead}
         {!locked && m.status === 'ready' && (
           <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => onItem(`/api/media/${m.id}/approve`)}>
-            ✓ אשר
+            <Icon n="check" /> אשר
           </button>
         )}
         {!locked && m.status !== 'generating' && m.status !== 'rejected' && (
@@ -745,7 +745,7 @@ function MediaControls({
               setRedo(!redo);
             }}
           >
-            ↻ תקן
+            <Icon n="refresh" /> תקן
           </button>
         )}
         {!locked && m.status === 'rejected' && onUpload && <UploadButton kind={m.kind} onFile={onUpload} />}
@@ -760,12 +760,12 @@ function MediaControls({
           const items = [
             live && hfItem && (
               <ConfirmButton key="var" className="btn" disabled={busy} onConfirm={() => onItem(`/api/media/${m.id}/variants`, { count: 3 })} confirmLabel="לחץ שוב · 3 טייקים">
-                ✦ 3 וריאציות
+                <Icon n="wand" /> 3 וריאציות
               </ConfirmButton>
             ),
             live && hfItem && m.version > 1 && (
               <button key="cmp" className="btn" onClick={() => setComparing(true)}>
-                ⇆ השווה טייקים
+                <Icon n="swap" /> השווה טייקים
               </button>
             ),
             live && onUpload && <UploadButton key="up" kind={m.kind} onFile={onUpload} />,
@@ -823,7 +823,7 @@ function MediaControls({
             {canAttach && (
               <>
                 <button type="button" className="btn btn-sm" disabled={busy || fixFiles.length >= 4} onClick={() => fixInput.current?.click()} title="לצרף תמונה לתיקון (רפרנס). אפשר גם להדביק תמונה בתיבה עם Ctrl+V">
-                  📎 צרף תמונה
+                  <Icon n="clip" /> צרף תמונה
                 </button>
                 <input
                   ref={fixInput}
@@ -855,7 +855,7 @@ function MediaControls({
                       })
                     }
                   >
-                    ✕
+                    <Icon n="x" />
                   </button>
                 </div>
               ))}
@@ -896,7 +896,7 @@ function CompareTakes({ media, aspect, onPick, onClose }: { media: Media; aspect
               {v.kind === 'frame' ? <img src={thumbUrl(`${fileUrl(v)}?v=${v.assetId ?? ''}`, 1280)} alt={`v${v.version}`} /> : <video src={fileUrl(v)} controls preload="metadata" playsInline loop />}
             </div>
             <button className="btn btn-sm btn-primary" onClick={() => onPick(v.id)}>
-              ✓ בחר את זה
+              <Icon n="check" /> בחר את זה
             </button>
           </div>
         ))}

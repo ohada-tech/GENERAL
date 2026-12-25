@@ -157,7 +157,7 @@ export function ShareDialog({
           <div className="row gap-s">
             <input className="grow" dir="ltr" readOnly value={live.url} onFocus={(e) => e.currentTarget.select()} />
             <button className="btn btn-sm" onClick={async () => (await copy(live.url)) && flash('link')}>
-              {copied === 'link' ? 'הועתק ✓' : 'העתק קישור'}
+              {copied === 'link' ? <>הועתק <Icon n="check" /></> : 'העתק קישור'}
             </button>
           </div>
           <label className="small muted">ההודעה לוואטסאפ (אפשר לערוך)</label>
@@ -167,7 +167,7 @@ export function ShareDialog({
               פתח בוואטסאפ
             </a>
             <button className="btn" onClick={async () => (await copy(text)) && flash('msg')}>
-              {copied === 'msg' ? 'הועתק ✓' : 'העתק הודעה'}
+              {copied === 'msg' ? <>הועתק <Icon n="check" /></> : 'העתק הודעה'}
             </button>
             <a className="btn btn-ghost" href={live.url} target="_blank" rel="noopener noreferrer">
               תצוגה כמו אצל הלקוח

@@ -1,4 +1,5 @@
 /** ממשק משטחי עבודה: סרגל האפשרויות של כלי Artboard, מאפייני משטח בפאנל Properties, ודיאלוג Artboards to Files. */
+import { Icon } from '../../components/Icon';
 import { useEffect, useState } from 'react';
 import type { Editor } from '../editor';
 import { cloud, type ExportOpts } from '../io';
@@ -39,7 +40,7 @@ export function ArtboardOptions({ ed }: { ed: Editor }) {
       <span className="pe-lbl">Size</span>
       <SizeSelect w={w} h={h} onPick={(nw, nh) => set(nw, nh)} />
       <Num label="W" value={w} min={1} max={20000} unit="px" width={52} onChange={(v) => set(v, h, true)} />
-      <button type="button" className="pe-small-btn" title="Orientation · החלפת כיוון" onClick={() => set(h, w)}>⇄</button>
+      <button type="button" className="pe-small-btn" title="Orientation · החלפת כיוון" onClick={() => set(h, w)}><Icon n="swap" /></button>
       <Num label="H" value={h} min={1} max={20000} unit="px" width={52} onChange={(v) => set(w, v, true)} />
       <button type="button" className="pe-btn" disabled={!ed.doc} title="משטח חדש מימין למשטח הנבחר" onClick={() => addNewArtboard(ed)}>
         <Ico n="artboard" size={14} /> Add New Artboard · משטח חדש
@@ -59,7 +60,7 @@ export function ArtboardProps({ ed, a }: { ed: Editor; a: Artboard }) {
       <div className="pe-row"><span className="pe-lbl">Size</span><SizeSelect w={a.artboard.w} h={a.artboard.h} onPick={(w, h) => resizeArtboard(ed, a, w, h)} /></div>
       <div className="pe-row">
         <Num label="W" value={a.artboard.w} min={1} max={20000} unit="px" width={56} onChange={(v) => resizeArtboard(ed, a, v, a.artboard.h, true)} />
-        <button type="button" className="pe-small-btn" title="החלפת כיוון" onClick={() => resizeArtboard(ed, a, a.artboard.h, a.artboard.w)}>⇄</button>
+        <button type="button" className="pe-small-btn" title="החלפת כיוון" onClick={() => resizeArtboard(ed, a, a.artboard.h, a.artboard.w)}><Icon n="swap" /></button>
         <Num label="H" value={a.artboard.h} min={1} max={20000} unit="px" width={56} onChange={(v) => resizeArtboard(ed, a, a.artboard.w, v, true)} />
       </div>
       <div className="pe-field">Background · רקע

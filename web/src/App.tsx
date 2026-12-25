@@ -103,7 +103,7 @@ function Shell({ canLogout }: { canLogout: boolean }) {
             <Tag tone="danger">השרת לא זמין</Tag>
           ) : health.data?.engine === 'claude' ? (
             <Tag tone={health.data.openai.verified ? 'auto' : 'warn'} title={health.data.openai.lastError ?? undefined}>
-              {health.data.openai.verified ? 'AI מחובר ✓' : 'AI לא זמין כאן'}
+              {health.data.openai.verified ? <>AI מחובר <Icon n="check" /></> : 'AI לא זמין כאן'}
             </Tag>
           ) : (
             <ConnectionDot keys={health.data?.keys} onClick={() => setKeysOpen(true)} />
@@ -116,7 +116,7 @@ function Shell({ canLogout }: { canLogout: boolean }) {
             <Link className="btn-link top-more-nav" to="/learning">המוח</Link>
             <Link className="btn-link top-more-nav" to="/dna">DNA</Link>
             <Link className="btn-link top-more-nav" to="/photoedit">PHOTOEDIT</Link>
-            <button className="btn-link" onClick={() => setCreating(true)}>+ פרויקט חדש</button>
+            <button className="btn-link" onClick={() => setCreating(true)}><Icon n="plus" /> פרויקט חדש</button>
             {!isCloud() && <ThemeToggle theme={theme} />}
             <button className="btn-link" onClick={() => setKeysOpen(true)}>חיבורים ומפתחות</button>
             <Link className="btn-link" to="/whats-new">מה חדש · AP {APP_VERSION}</Link>

@@ -97,7 +97,7 @@ export function SettingsTab({ detail, reload, health }: TabProps) {
               </Field>
               {s.textProvider === 'collab' || s.textProvider === 'claude' ? (
                 <Field label="סדר העבודה">
-                  <div className="small muted">ChatGPT כותב את הקופי → Claude משפר את "מה רואים" ונותן הצעות. הקופי של ChatGPT לא משתנה.</div>
+                  <div className="small muted">ChatGPT כותב את הקופי <Icon n="arrowRight" /> Claude משפר את "מה רואים" ונותן הצעות. הקופי של ChatGPT לא משתנה.</div>
                 </Field>
               ) : s.textProvider !== 'demo' ? (
                 <Field label="מודל" hint="ריק = ברירת המחדל שבחיבור">
@@ -231,7 +231,7 @@ export function SettingsTab({ detail, reload, health }: TabProps) {
 
       <InlineError error={act.error} onClose={act.clearError} />
       <div className="row end gap-s">
-        {saved ? <Tag tone="ok">נשמר ✓</Tag> : <span className="muted small">ההגדרות נשמרות אוטומטית</span>}
+        {saved ? <Tag tone="ok">נשמר <Icon n="check" /></Tag> : <span className="muted small">ההגדרות נשמרות אוטומטית</span>}
         <button className="btn btn-primary" disabled={act.busy}>
           שמור שם ולקוח
         </button>

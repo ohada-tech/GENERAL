@@ -8,7 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import { api, useApi } from '../lib/api';
 import { fmtRelative } from '../lib/format';
 import { setBadge } from '../lib/push';
-import { Icon } from './Icon';
+import { Icon, iconText } from './Icon';
 
 export function UrgentInbox() {
   const { data, reload } = useApi<Notification[]>('/api/attention', { pollMs: 5000 });
@@ -65,14 +65,14 @@ export function UrgentInbox() {
             )}
           </div>
           {pending.length === 0 ? (
-            <div className="muted pad">אין כרגע שום דבר שמחכה לך ✓</div>
+            <div className="muted pad">אין כרגע שום דבר שמחכה לך <Icon n="check" /></div>
           ) : (
             <ul className="bell-list">
               {pending.map((n) => (
                 <li key={n.id} className="urgent-item">
                   <div className="bell-text">
                     <span className="bell-title">{n.title.replace(/^⏳\s*/, '')}</span>
-                    <span className="urgent-body">{n.body}</span>
+                    <span className="urgent-body">{iconText(n.body)}</span>
                     <span className="bell-time">{fmtRelative(n.createdAt)}</span>
                   </div>
                   <div className="row gap-s">
@@ -82,7 +82,7 @@ export function UrgentInbox() {
                       </button>
                     )}
                     <button className="btn btn-sm" onClick={() => markDone(n)}>
-                      ✓ טופל
+                      <Icon n="check" /> טופל
                     </button>
                   </div>
                 </li>
@@ -93,7 +93,7 @@ export function UrgentInbox() {
             <div className="pad small muted">
               טופל לאחרונה:
               {done.map((n) => (
-                <div key={n.id}>✓ {n.body.slice(0, 80)}</div>
+                <div key={n.id}><Icon n="check" /> {n.body.slice(0, 80)}</div>
               ))}
             </div>
           )}

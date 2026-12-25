@@ -6,7 +6,7 @@ import { api, prefetch, thumbUrl, useAction, useApi } from '../lib/api';
 import { decisionsOf, isDone, isStale, nextOf, type Decision } from '../lib/decisions';
 import { coverSrc, hueOf } from '../components/ProjectHero';
 import { daysUntil, fmtDate, fmtRelative } from '../lib/format';
-import { Icon } from '../components/Icon';
+import { Icon, iconText } from '../components/Icon';
 import { LogoImg } from '../components/LogoImg';
 import { PlanLine, UsageLine } from '../components/UsageLine';
 import { AutonomyCard } from '../components/AutonomyCard';
@@ -59,7 +59,7 @@ function greeting(d = new Date()) {
   return h < 5 ? 'לילה טוב' : h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : h < 21 ? 'ערב טוב' : 'לילה טוב';
 }
 
-function Frame({ p, tag }: { p: ProjectSummary; tag?: string }) {
+function Frame({ p, tag }: { p: ProjectSummary; tag?: React.ReactNode }) {
   const src = coverSrc(p.cover);
   const h = hueOf(p.id);
   // שם הלקוח (המילה הראשונה, בלי סוגריים) — מזהה מהר יותר מראשי תיבות
@@ -90,7 +90,7 @@ function ShareLine({ share, waiting, nudge: canNudge, onNudge }: { share: NonNul
       <span>
         <Icon n="send" /> v{share.label} נשלח {days === 0 ? 'היום' : days === 1 ? 'אתמול' : `לפני ${days} ימים`}
       </span>
-      <span>{share.views > 0 ? '· נפתח ✓' : '· עוד לא נפתח'}</span>
+      <span>{share.views > 0 ? <>· נפתח <Icon n="check" /></> : '· עוד לא נפתח'}</span>
       {nudge && (
         <button
           className="btn-link t-share-hint"
@@ -184,7 +184,7 @@ export function Dashboard() {
           <PlanLine plan={data?.planUsage} />
           <ImportButton onDone={reload} />
           <button className="btn" onClick={() => setCreating(true)}>
-            + פרויקט חדש
+            <Icon n="plus" /> פרויקט חדש
           </button>
         </div>
       </header>
@@ -253,7 +253,7 @@ export function Dashboard() {
               const link = rowLink(navigate, `/projects/${p.id}`);
               return (
                 <article key={p.id} {...link} className={`t-card ${link.className ?? ''} ${done ? 't-card-done' : ''}`} onPointerEnter={() => prefetchSoon(p.id)} onPointerLeave={cancelPrefetch}>
-                  <Frame p={p} tag={done ? '✓ נמסר' : `${cur.number} · ${cur.label}`} />
+                  <Frame p={p} tag={done ? <><Icon n="check" /> נמסר</> : `${cur.number} · ${cur.label}`} />
                   <div className="t-card-menu" onClick={(e) => e.stopPropagation()}>
                     <MoreMenu label={`פעולות על ${p.name}`}>
                       <SpaceChip p={p} onDone={reload} />
@@ -289,7 +289,7 @@ export function Dashboard() {
                     ) : (
                       p.lastUpdate && (
                         <div className="t-update" title={`${p.lastUpdate.by} · ${p.lastUpdate.text}`}>
-                          <span>{p.lastUpdate.text}</span> <time>{fmtRelative(p.lastUpdate.at)}</time>
+                          <span>{iconText(p.lastUpdate.text)}</span> <time>{fmtRelative(p.lastUpdate.at)}</time>
                         </div>
                       )
                     )}
@@ -340,7 +340,7 @@ function DecisionDesk({ now, old, client }: { now: Decision[]; old: Decision[]; 
         </div>
         {n > 0 && (
           <Link className="btn btn-primary desk-go" to="/review">
-            עבור עליהם ברצף ←
+            עבור עליהם ברצף <Icon n="arrowLeft" />
           </Link>
         )}
       </div>
@@ -425,10 +425,10 @@ function StageHints({ projects, onDone }: { projects: ProjectSummary[]; onDone: 
           <Link to={`/projects/${p.id}`} className="hint-what">
             <b>{p.name}</b>
             <span>
-              {STAGE_BY_KEY[p.stageHint!.from].label} ← <em>{STAGE_BY_KEY[p.stageHint!.stage].label}</em>
+              {STAGE_BY_KEY[p.stageHint!.from].label} <Icon n="arrowLeft" /> <em>{STAGE_BY_KEY[p.stageHint!.stage].label}</em>
             </span>
           </Link>
-          <p title={p.stageHint!.text}>{p.stageHint!.text}</p>
+          <p title={p.stageHint!.text}>{iconText(p.stageHint!.text)}</p>
           <span className="hint-act">
             <button className="btn btn-sm" disabled={act.busy} onClick={set([p])}>עדכן</button>
             <button className="btn btn-ghost btn-sm" disabled={act.busy} onClick={no(p)}>לא נכון</button>
@@ -493,7 +493,7 @@ function DoneToggle({ p, done, onDone }: { p: ProjectSummary; done: boolean; onD
   return (
     <div className="row end" onClick={(e) => e.stopPropagation()}>
       <button className="btn btn-sm btn-ghost" disabled={act.busy} onClick={toggle} title={done ? 'החזרה להפקה' : 'הסרטון נמסר והלקוח אישר — הפרויקט יעבור ל"נמסרו"'}>
-        {done ? '↺ החזר להפקה' : <><Icon n="checkCircle" /> נסגר ואושר</>}
+        {done ? <><Icon n="undo" /> החזר להפקה</> : <><Icon n="checkCircle" /> נסגר ואושר</>}
       </button>
       <InlineError error={act.error} onClose={act.clearError} />
     </div>
@@ -573,7 +573,7 @@ function NudgeModal({ p, onClose, onDone }: { p: ProjectSummary; onClose: () => 
               await onDone();
             }}
           >
-            {copied ? '✓ הועתק' : 'העתק'}
+            {copied ? <><Icon n="check" /> הועתק</> : 'העתק'}
           </button>
           <button
             className="btn btn-ghost"
@@ -658,9 +658,9 @@ function NextStep({ p, onDone }: { p: ProjectSummary; onDone: () => Promise<void
           }
         }}
       >
-        {runs ? '▶ ' : ''}הבא: <b>{a.label}</b>
+        {runs ? <><Icon n="play" /> </> : ''}הבא: <b>{a.label}</b>
       </button>
-      {msg && <div className="small ok-text">✓ {msg}</div>}
+      {msg && <div className="small ok-text"><Icon n="check" /> {msg}</div>}
       <InlineError error={act.error} onClose={act.clearError} />
     </div>
   );

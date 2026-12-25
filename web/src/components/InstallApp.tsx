@@ -22,11 +22,11 @@ export function InstallApp() {
         <Modal title="התקנת המערכת כאפליקציה במחשב" onClose={() => setHelp(false)}>
           <div className="stack">
             <p>
-              <b>Chrome או Edge (Windows / Mac):</b> לחץ על סמל ההתקנה בצד שורת הכתובת (מסך עם חץ <Icon n="download" />), או בתפריט ⋮ ←{' '}
-              <b>"שמירה ושיתוף" ← "התקנת הדף כאפליקציה"</b> (ב-Edge: <b>אפליקציות ← "התקן אתר זה כאפליקציה"</b>).
+              <b>Chrome או Edge (Windows / Mac):</b> לחץ על סמל ההתקנה בצד שורת הכתובת (מסך עם חץ <Icon n="download" />), או בתפריט <Icon n="moreV" /> <Icon n="arrowLeft" />{' '}
+              <b>"שמירה ושיתוף" <Icon n="arrowLeft" /> "התקנת הדף כאפליקציה"</b> (ב-Edge: <b>אפליקציות <Icon n="arrowLeft" /> "התקן אתר זה כאפליקציה"</b>).
             </p>
             <p>
-              <b>Safari ב-Mac:</b> תפריט <b>קובץ ← "הוסף ל-Dock"</b>.
+              <b>Safari ב-Mac:</b> תפריט <b>קובץ <Icon n="arrowLeft" /> "הוסף ל-Dock"</b>.
             </p>
             <p className="muted small">
               אחרי ההתקנה המערכת נפתחת בחלון משלה עם אייקון בשולחן העבודה, בשורת המשימות או ב-Dock — בלי לשוניות ובלי שורת כתובת. ההתחברות נשמרת.

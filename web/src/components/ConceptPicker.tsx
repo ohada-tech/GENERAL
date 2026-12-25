@@ -50,7 +50,7 @@ export function ConceptPicker({
       {intel && (
         <div className="intel">
           <button className="btn-link small" onClick={() => setShowIntel((x) => !x)}>
-            <Icon n="search" /> הבנת המוצר · {intel.facts.length} עובדות · {intel.assumptions.length} הנחות · {intel.openQuestions.length} שאלות פתוחות {showIntel ? '▴' : '▾'}
+            <Icon n="search" /> הבנת המוצר · {intel.facts.length} עובדות · {intel.assumptions.length} הנחות · {intel.openQuestions.length} שאלות פתוחות {showIntel ? <><Icon n="chevronUp" /></> : <><Icon n="chevronDown" /></>}
           </button>
           {showIntel && (
             <div className="intel-body small">
@@ -140,7 +140,7 @@ function ConceptCard({ c, chosen, onChoose }: { c: Concept; chosen: boolean; onC
       {c.verdict && <div className="small"><Icon n="scale" /> {c.verdict}</div>}
       {c.rejected && <div className="small warn-text">נפסל ב-QA</div>}
       <button className={`btn btn-sm ${chosen ? '' : 'btn-primary'}`} disabled={chosen} onClick={onChoose}>
-        {chosen ? '✓ נבחר' : 'בחר בכיוון הזה'}
+        {chosen ? <><Icon n="check" /> נבחר</> : 'בחר בכיוון הזה'}
       </button>
     </div>
   );

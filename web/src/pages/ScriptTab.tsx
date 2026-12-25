@@ -35,7 +35,7 @@ import { api, isCloud, useAction, useApi } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
 import type { TabProps } from './ProjectPage';
 import { LikeButton } from '../components/LikeButton';
-import { Icon } from '../components/Icon';
+import { Icon, iconText } from '../components/Icon';
 import { NarrationOrder } from '../components/NarrationOrder';
 
 /**
@@ -73,8 +73,8 @@ function FastToggle() {
   const [fast, set] = useFastScript();
   if (isCloud()) return null;
   return (
-    <label className="row gap-s small" title="⚡ מהיר: ChatGPT כותב בשתי הודעות (כ-1–2 דקות) בלי סבבי QA אוטומטיים. ה-QA רץ אחר כך כשפותחים את הגרסה, ולא משנה אותה. כבוי = התהליך המלא (8–20 הודעות, עד 20 דקות)">
-      <input type="checkbox" checked={fast} onChange={(e) => set(e.target.checked)} /> ⚡ מהיר
+    <label className="row gap-s small" title="מהיר: ChatGPT כותב בשתי הודעות (כ-1–2 דקות) בלי סבבי QA אוטומטיים. ה-QA רץ אחר כך כשפותחים את הגרסה, ולא משנה אותה. כבוי = התהליך המלא (8–20 הודעות, עד 20 דקות)">
+      <input type="checkbox" checked={fast} onChange={(e) => set(e.target.checked)} /> <Icon n="bolt" /> מהיר
     </label>
   );
 }
@@ -157,7 +157,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
           <div className="row gap-s wrap">
             <FastToggle />
             <button className="btn btn-sm" onClick={generate} disabled={gen.busy || running || !project.briefCompletedAt} title="יוצר גרסה חדשה מהאפיון בלי למחוק קודמות">
-              {latest ? '+ טיוטה חדשה (AI)' : 'צור טיוטה (AI)'}
+              {latest ? <><Icon n="plus" /> טיוטה חדשה (AI)</> : 'צור טיוטה (AI)'}
             </button>
             <button
               className="btn btn-sm btn-ghost"
@@ -169,7 +169,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
               disabled={manualOpen || !project.briefCompletedAt}
               title="תסריט שהלקוח ערך (או כל נוסח אחר) — הדבק או העלה Word, והוא נשמר כטיוטה חדשה"
             >
-              + הוספה ידנית
+              <Icon n="plus" /> הוספה ידנית
             </button>
           </div>
         </div>
@@ -204,7 +204,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
                 </span>
                 {v.changeNote && (
                   <span className="small clamp-2" title={v.changeNote}>
-                    {v.changeNote}
+                    {iconText(v.changeNote)}
                   </span>
                 )}
                 <TrailChips t={data?.clientTrail?.versions[v.id]} />
@@ -351,7 +351,7 @@ function RunningNotice({ projectId, detail, onDone }: { projectId: string; detai
       </span>
       {active && (
         <button className="btn btn-sm btn-danger-ghost" disabled={act.busy} onClick={cancel} title="עוצר את המשימה. מה שכבר נשלח ל-AI לא יישמר כגרסה.">
-          ✕ בטל
+          <Icon n="x" /> בטל
         </button>
       )}
       <InlineError error={act.error} onClose={act.clearError} />
@@ -497,7 +497,7 @@ function VersionView({
         {/* הסדר שאוהד ביקש: עריכה, מחיקה, PDF, Word, שפה, בחר כסופי, ובסוף שלח ללקוח */}
         <div className="row gap-s version-actions">
           <button className="btn" onClick={() => onEdit()} title="בסיום תבחר: לשמור על הגרסה הזו או כגרסה חדשה">
-            ✎ ערוך
+            <Icon n="pen" /> ערוך
           </button>
           {version.status !== 'client_approved' && (
             <ConfirmButton
@@ -577,13 +577,13 @@ function VersionView({
         </div>
         {!translated && (
           <button className="btn btn-sm" onClick={() => onEdit('order')} title="הקריינות משפט אחרי משפט, ומשנים את הסדר בגרירה">
-            ⠿ סדר משפטים
+            <Icon n="grip" /> סדר משפטים
           </button>
         )}
         {!translated && <ChangeLine vc={changes} mode={changeMode} setMode={setChangeMode} showBefore={showBefore} setShowBefore={setShowBefore} />}
         {view === 'text' && (
           <button className="btn btn-sm" onClick={() => onEdit('text')} disabled={!!translated} title={translated ? 'עורכים את המקור — חזור לשפת המקור' : 'עריכת כל הטקסטים במקום אחד'}>
-            ✎ ערוך טקסטים
+            <Icon n="pen" /> ערוך טקסטים
           </button>
         )}
       </div>
@@ -802,7 +802,7 @@ function ScriptEditor({
           <Icon n="mic" holo /> קריינות בלבד
         </button>
         <button role="tab" aria-selected={mode === 'order'} className={mode === 'order' ? 'on' : ''} onClick={() => setMode('order')} title="הקריינות משפט אחרי משפט, ומשנים את הסדר בגרירה">
-          ⠿ סדר משפטים
+          <Icon n="grip" /> סדר משפטים
         </button>
         <button role="tab" aria-selected={textOnly} className={textOnly ? 'on' : ''} onClick={() => setMode('text')} title="כל הטקסטים שעולים על המסך במושן גרפיק, סצנה אחרי סצנה">
           <Icon n="type" /> טקסט במושן
@@ -903,10 +903,10 @@ function ScriptEditor({
               />
               <span className="small muted">ש׳</span>
               <button className="btn-link" onClick={() => move(i, -1)} disabled={i === 0} aria-label="למעלה">
-                ↑
+                <Icon n="arrowUp" />
               </button>
               <button className="btn-link" onClick={() => move(i, 1)} disabled={i === c.scenes.length - 1} aria-label="למטה">
-                ↓
+                <Icon n="arrowDown" />
               </button>
               <button className="btn-link danger-text" onClick={() => setC({ ...c, scenes: c.scenes.filter((_, j) => j !== i) })}>
                 מחק
@@ -949,7 +949,7 @@ function ScriptEditor({
           })
         }
       >
-        + הוסף סצנה
+        <Icon n="plus" /> הוסף סצנה
       </button>}
     </section>
   );
@@ -976,7 +976,7 @@ function FastApproveBar({ projectId, version, clientName, onDone }: { projectId:
         {approved ? `תסריט v${version.label} מאושר ע"י הלקוח` : `גרסה אחרונה: v${version.label} · ${SCRIPT_STATUS_LABELS[version.status]}`}
       </span>
       <button type="button" className="btn btn-primary" disabled={act.busy} onClick={() => void go()}>
-        {approved ? '← לסטורי בורד' : '⚡ התסריט מאושר ← לסטורי בורד'}
+        {approved ? <><Icon n="arrowLeft" /> לסטורי בורד</> : <><Icon n="bolt" /> התסריט מאושר <Icon n="arrowLeft" /> לסטורי בורד</>}
       </button>
       <InlineError error={act.error} onClose={act.clearError} />
     </div>
@@ -1035,7 +1035,7 @@ function ApprovalPanel({
         <div className="approval-row">
           <input placeholder="הערה לאישור (אופציונלי)" value={note} onChange={(e) => setNote(e.target.value)} />
           <button className="btn btn-primary" disabled={act.busy} onClick={() => post(`/api/scripts/${version.id}/approve-internal`, { note })}>
-            ✓ אשר פנימית
+            <Icon n="check" /> אשר פנימית
           </button>
         </div>
       )}
@@ -1055,7 +1055,7 @@ function ApprovalPanel({
             disabled={act.busy || !clientBy.trim()}
             onClick={() => post(`/api/scripts/${version.id}/client-approval`, { approvedBy: clientBy, note })}
           >
-            ✓ סמן אישור לקוח
+            <Icon n="check" /> סמן אישור לקוח
           </button>
         </div>
       )}
@@ -1102,7 +1102,7 @@ function ApprovalPanel({
         <ul className="approval-log small">
           {mine.map((a) => (
             <li key={a.id}>
-              {fmtDateTime(a.createdAt)} · {a.kind === 'client' ? 'לקוח' : 'פנימי'} · {a.decision === 'approved' ? '✓ אושר' : '↺ שינויים'} · {a.by}
+              {fmtDateTime(a.createdAt)} · {a.kind === 'client' ? 'לקוח' : 'פנימי'} · {a.decision === 'approved' ? <><Icon n="check" /> אושר</> : <><Icon n="undo" /> שינויים</>} · {a.by}
               {a.note && ` — ${a.note}`}
             </li>
           ))}
@@ -1115,7 +1115,7 @@ function ApprovalPanel({
 function Gate({ n, title, done }: { n: number; title: string; done: boolean }) {
   return (
     <div className={`gate ${done ? 'gate-done' : ''}`}>
-      <span className="gate-n">{done ? '✓' : n}</span> {title}
+      <span className="gate-n">{done ? <><Icon n="check" /></> : n}</span> {title}
     </div>
   );
 }
@@ -1449,11 +1449,11 @@ function ImproveBar({
           onClick={rewrite}
           title={
             fast
-              ? '⚡ מהיר: ChatGPT כותב תסריט חדש מהעובדות ומהכיוון בשתי הודעות, בלי סבבי QA (מכבים ליד "גרסאות")'
+              ? 'מהיר: ChatGPT כותב תסריט חדש מהעובדות ומהכיוון בשתי הודעות, בלי סבבי QA (מכבים ליד "גרסאות")'
               : 'ChatGPT כותב תסריט חדש מהעובדות ומהכיוון — לא מלטש את הנוסח הזה — ועובר QA. ההנחיה (אם יש) מסבירה מה לא עבד'
           }
         >
-          <Icon n="pen" /> {fast ? 'כתוב מחדש ⚡' : 'כתוב מחדש'}
+          <Icon n="pen" /> {fast ? <>כתוב מחדש <Icon n="bolt" /></> : 'כתוב מחדש'}
         </button>
         <button className="btn" disabled={act.busy || running} onClick={() => go('openai')} title="תיקון בתוך אותו שלד: ChatGPT מלטש את הגרסה הזו — נוצרת גרסה חדשה">
           <Icon n="sparkle" holo /> שפר עם ChatGPT
@@ -1486,7 +1486,7 @@ function ImproveBar({
                 {showAll ? 'הצג פחות' : 'הצג הכול'}
               </button>
               <button className="btn btn-sm" onClick={() => setNote(String(last.payload.feedback))} title="מעתיק את ההנחיה לתיבה — אפשר לערוך ולשלוח שוב">
-                ↺ השתמש שוב
+                <Icon n="undo" /> השתמש שוב
               </button>
             </span>
           </div>
@@ -1504,7 +1504,7 @@ function ImproveBar({
                       {n.status === 'cancelled' ? ' · בוטלה' : n.status === 'failed' ? ' · נכשלה' : ''}
                     </span>
                     <button className="btn-link small" onClick={() => setNote(n.text)} title="מעתיק את ההנחיה לתיבה — אפשר לערוך ולשלוח שוב">
-                      ↺ השתמש שוב
+                      <Icon n="undo" /> השתמש שוב
                     </button>
                   </div>
                   <div className="last-note-text" dir="auto">{n.text}</div>

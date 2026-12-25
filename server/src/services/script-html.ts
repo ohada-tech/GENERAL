@@ -2,6 +2,7 @@
  * תסריט כדף לצפייה בדפדפן ולשמירה כ-PDF: אותו תוכן ומיתוג כמו קובץ ה-Word, בלי מידע פנימי.
  * נפתח בכל מחשב וטלפון; "שמור כ-PDF" משתמש בהדפסה של הדפדפן (A4, בלי סרגל הכלים).
  */
+import { HTML_ICON } from './html-icons.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -155,7 +156,7 @@ ${edit ? EDIT_CSS : ''}  @page { size: A4; margin: 12mm; }
 </style>
 </head>
 <body>
-  <div class="bar"><button type="button" onclick="window.print()">${en ? '⬇ Save as PDF' : '⬇ שמור כ-PDF'}</button>${edit?.button ?? ''}<span class="ed-off">${en ? 'In the print window choose “Save as PDF”' : 'בחלון שנפתח: יעד ← "שמירה כ-PDF"'}</span></div>
+  <div class="bar"><button type="button" onclick="window.print()">${HTML_ICON.download} ${en ? 'Save as PDF' : 'שמור כ-PDF'}</button>${edit?.button ?? ''}<span class="ed-off">${en ? 'In the print window choose “Save as PDF”' : 'בחלון שנפתח: יעד ← "שמירה כ-PDF"'}</span></div>
   <main class="page">
     ${brandBlock}
     <h1 dir="auto">${esc(c.title || input.projectName)}</h1>

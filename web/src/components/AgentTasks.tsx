@@ -80,7 +80,7 @@ export function AgentStageControls(props: {
               await props.onChanged();
             }}
           >
-            ↻ תקן את כל מה שנפסל ({props.qaFailed})
+            <Icon n="refresh" /> תקן את כל מה שנפסל ({props.qaFailed})
           </button>
         )}
         {!!props.qaPassed && !active && (
@@ -93,7 +93,7 @@ export function AgentStageControls(props: {
               await props.onChanged();
             }}
           >
-            ✓ אשר את כל מה שעבר QA ({props.qaPassed})
+            <Icon n="check" /> אשר את כל מה שעבר QA ({props.qaPassed})
           </button>
         )}
         {props.hasReady && !active && (
@@ -138,7 +138,7 @@ export function QaBadge({ qa }: { qa?: { verdict: 'pass' | 'fail' | 'unsure'; no
   if (!qa) return null;
   return (
     <div className={`small qa-badge ${qa.verdict === 'pass' ? 'ok-text' : qa.verdict === 'fail' ? 'danger-text' : 'warn-text'}`} title={qa.note ? `בדיקת איכות של Claude: ${qa.note}` : 'בדיקת איכות של Claude'}>
-      {qa.verdict === 'pass' ? '✓ QA עבר' : qa.verdict === 'fail' ? '✗ QA נפסל' : '? QA לא ודאי'}
+      {qa.verdict === 'pass' ? <><Icon n="check" /> QA עבר</> : qa.verdict === 'fail' ? <><Icon n="x" /> QA נפסל</> : <><Icon n="question" /> QA לא ודאי</>}
       {qa.note ? ` · ${qa.note}` : ''}
     </div>
   );

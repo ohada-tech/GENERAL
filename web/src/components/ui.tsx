@@ -54,7 +54,7 @@ export function InlineError({ error, onClose }: { error: string | null; onClose?
       <span>{error}</span>
       {onClose && (
         <button className="btn-link" onClick={onClose} aria-label="סגור">
-          ✕
+          <Icon n="x" />
         </button>
       )}
     </div>
@@ -93,7 +93,7 @@ export function Modal({
         <div className="modal-head">
           <h3>{title}</h3>
           <button className="btn-link" onClick={onClose} aria-label="סגור">
-            ✕
+            <Icon n="x" />
           </button>
         </div>
         <div className="modal-body">{children}</div>
@@ -244,7 +244,7 @@ export function MoreMenu({ children, label = 'עוד פעולות' }: { children
   return (
     <details className="more-menu" ref={ref} onToggle={place}>
       <summary className="btn btn-sm" title={label} aria-label={label}>
-        ⋯
+        <Icon n="more" />
       </summary>
       {/* לא נסגר בלחיצה על פריט: פעולה בתשלום (וריאציות) צריכה לחיצה שנייה לאישור. נסגר בלחיצה מחוץ לתפריט או בגלילה */}
       <div className="more-pop" style={pos} onClick={(e) => (e.target as HTMLElement).closest('a') && ref.current && (ref.current.open = false)}>

@@ -1047,7 +1047,7 @@ export function approveStoryboard(ctx: Ctx, projectId: string, note = '') {
   const unfixed = shots.filter((s) => s.approval === 'needs_revision' && !handled.has(s.id));
   if (unfixed.length) {
     throw new GateError(
-      `יש שוטים עם הערת תיקון שעוד לא טופלה (${unfixed.map((s) => s.number).join(', ')}). לחץ "✨ תקן וייצר מחדש" או אשר אותם כמו שהם`,
+      `יש שוטים עם הערת תיקון שעוד לא טופלה (${unfixed.map((s) => s.number).join(', ')}). לחץ "תקן וייצר מחדש" או אשר אותם כמו שהם`,
     );
   }
   const pendingShots = shots.filter((s) => s.approval !== 'approved');

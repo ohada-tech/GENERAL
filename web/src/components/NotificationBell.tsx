@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { api, useApi } from '../lib/api';
 import { fmtRelative } from '../lib/format';
 import { enablePush, pushSupported } from '../lib/push';
-import { Icon } from './Icon';
+import { Icon, iconText } from './Icon';
 
 const ICON: Record<string, string> = {
   approval_needed: 'hourglass',
@@ -132,8 +132,8 @@ export function NotificationBell() {
                       <Icon n={ICON[n.kind] ?? 'dot'} />
                     </span>
                     <span className="bell-text">
-                      <span className="bell-title">{n.title}</span>
-                      {n.body && <span className="bell-body">{n.body}</span>}
+                      <span className="bell-title">{iconText(n.title)}</span>
+                      {n.body && <span className="bell-body">{iconText(n.body)}</span>}
                       <span className="bell-time">{fmtRelative(n.createdAt)}</span>
                     </span>
                   </button>

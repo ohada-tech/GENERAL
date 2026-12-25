@@ -22,7 +22,7 @@ const SEEN_KEY = 'apos-devchat-seen';
 const STATUS: Record<Msg['status'], { label: string; tone: string }> = {
   new: { label: 'ממתין ל-Claude', tone: 'warn' },
   in_progress: { label: 'Claude עובד על זה', tone: 'info' },
-  done: { label: 'בוצע ✓', tone: 'ok' },
+  done: { label: 'בוצע', tone: 'ok' },
   declined: { label: 'לא בוצע', tone: 'danger' },
   info: { label: '', tone: 'neutral' },
 };
@@ -108,7 +108,7 @@ export function DevChat() {
       // מתוך פרויקט: הבקשה נשלחת יחד עם שם הפרויקט והמסך, כדי שלא יהיה צריך להסביר איפה זה
       const at = /^\/projects\/([^/]+)\/([^/]+)/.exec(location.pathname);
       const name = at ? await api.get<{ project: { name: string } }>(`/api/projects/${at[1]}`).then((d) => d.project.name).catch(() => '') : '';
-      const where = at && name ? `📍 מתוך הפרויקט «${name}» · מסך ${SCREEN[at[2]] ?? at[2]}\n` : '';
+      const where = at && name ? `מתוך הפרויקט «${name}» · מסך ${SCREEN[at[2]] ?? at[2]}\n` : '';
       return api.post('/api/dev/messages', { text: where + text, attachments: files });
     });
     if (r) {
@@ -131,7 +131,7 @@ export function DevChat() {
             <b>שינויים במערכת — עם Claude</b>
             <span className="row gap-s">
               <button className="icon-btn" onClick={() => setOpen(false)} aria-label="סגור">
-                ✕
+                <Icon n="x" />
               </button>
             </span>
           </div>
@@ -143,7 +143,7 @@ export function DevChat() {
             )}
             {msgs.map((m) => (
               <div key={m.id} className={`devchat-msg ${m.role === 'owner' ? 'mine' : 'theirs'}`}>
-                {m.replyTo && byId.get(m.replyTo) && <div className="small muted clamp-2">↩ {byId.get(m.replyTo)!.text}</div>}
+                {m.replyTo && byId.get(m.replyTo) && <div className="small muted clamp-2"><Icon n="reply" /> {byId.get(m.replyTo)!.text}</div>}
                 {m.text && <div className="devchat-text">{m.text}</div>}
                 {m.attachments.map((a) => (
                   <a key={a} href={`/api/dev/attachments/${a}`} target="_blank" rel="noreferrer">
@@ -166,7 +166,7 @@ export function DevChat() {
                   <span key={f} className="devchat-thumb">
                     <img src={`/api/dev/attachments/${f}`} alt="" />
                     <button className="icon-btn" onClick={() => setFiles((x) => x.filter((y) => y !== f))} aria-label="הסר">
-                      ✕
+                      <Icon n="x" />
                     </button>
                   </span>
                 ))}

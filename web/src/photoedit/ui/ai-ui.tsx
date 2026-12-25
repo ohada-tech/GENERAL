@@ -2,6 +2,7 @@
  * ממשק כלי ה-AI: דיאלוג Generative Fill, וסרגל צף מתחת לקנבס (כמו ה-Contextual Task Bar של פוטושופ):
  * פעולות לפי ההקשר (בחירה → Generative Fill; שכבה → הסרת רקע / בחירת נושא), התקדמות, ג'ובים ומעבר בין וריאציות.
  */
+import { Icon } from '../../components/Icon';
 import { useEffect, useState } from 'react';
 import type { Editor } from '../editor';
 import { ai, cancelJob, dismissJob, engines, generativeFill, genGroupOf, showVariant, variantIndex, type FillEngine, type FillJob } from '../ai';
@@ -44,7 +45,7 @@ export function GenFillDialog({ ed }: { ed: Editor }) {
     <Modal title="Generative Fill · מילוי גנרטיבי" onClose={() => ed.closeDialog()}
       footer={<>
         <button type="button" className="pe-btn" onClick={() => ed.closeDialog()}>ביטול</button>
-        <button type="button" className="pe-btn primary" dir="rtl" disabled={!info || !ready || sending} onClick={() => void go()}>{sending ? 'שולח…' : `✨ צור${cost ? ` · ${cost}` : ''}`}</button>
+        <button type="button" className="pe-btn primary" dir="rtl" disabled={!info || !ready || sending} onClick={() => void go()}>{sending ? 'שולח…' : <><Icon n="sparkle" /> צור{cost ? ` · ${cost}` : ''}</>}</button>
       </>}>
       <div dir="rtl" className="pe-ai-dlg">
         <textarea className="pe-ai-prompt" dir="auto" rows={3} autoFocus value={prompt} placeholder="מה להוסיף באזור הנבחר? (ריק = להסיר את מה שיש שם ולהשלים מהרקע)"
@@ -89,10 +90,10 @@ export function AiBar({ ed }: { ed: Editor }) {
       {jobs.map((j) => (
         <span key={j.id} className={`pe-ai-job ${j.status}`}>
           {j.status !== 'failed' && <i className="pe-spin" />}
-          ✨ {j.prompt.trim() ? `"${j.prompt.trim().slice(0, 24)}"` : 'הסרה ומילוי'} · {STATUS_HE[j.status]}
+          <Icon n="sparkle" /> {j.prompt.trim() ? `"${j.prompt.trim().slice(0, 24)}"` : 'הסרה ומילוי'} · {STATUS_HE[j.status]}
           {j.engine === 'higgsfield' && j.status === 'queued' && ' לעובד במחשב '}
           {j.status === 'queued' && <button type="button" onClick={() => void cancelJob(ed, j)}>ביטול</button>}
-          {j.status === 'failed' && <button type="button" title={j.error} onClick={() => dismissJob(ed, j)}>×</button>}
+          {j.status === 'failed' && <button type="button" title={j.error} onClick={() => dismissJob(ed, j)}><Icon n="x" /></button>}
         </span>
       ))}
       {g && (
@@ -105,13 +106,13 @@ export function AiBar({ ed }: { ed: Editor }) {
       {!quiet && !busy && (
         d.selection ? (
           <>
-            <button type="button" className="pe-ai-act primary" onClick={() => ed.run('edit.generativeFill')}>✨ Generative Fill</button>
+            <button type="button" className="pe-ai-act primary" onClick={() => ed.run('edit.generativeFill')}><Icon n="sparkle" /> Generative Fill</button>
             <button type="button" className="pe-ai-act" onClick={() => ed.run('select.inverse')}>היפוך בחירה</button>
           </>
         ) : (
           <>
-            <button type="button" className="pe-ai-act" onClick={() => ed.run('select.subject')}>✨ בחירת נושא</button>
-            {canBg && <button type="button" className="pe-ai-act" onClick={() => ed.run('layer.removeBg')}>✨ הסרת רקע</button>}
+            <button type="button" className="pe-ai-act" onClick={() => ed.run('select.subject')}><Icon n="sparkle" /> בחירת נושא</button>
+            {canBg && <button type="button" className="pe-ai-act" onClick={() => ed.run('layer.removeBg')}><Icon n="sparkle" /> הסרת רקע</button>}
           </>
         )
       )}

@@ -1,4 +1,5 @@
 /** סרגל האפשרויות של Warp ו-Puppet Warp, והכפתורים הנוספים של Free Transform (Skew/Distort/Perspective/Warp). */
+import { Icon } from '../../components/Icon';
 import type { ReactNode } from 'react';
 import type { Editor } from '../editor';
 import type { ToolId } from '../tools';
@@ -43,7 +44,7 @@ export function warpOptions(ed: Editor, t: ToolId): ReactNode | null {
         <button type="button" className="pe-btn" disabled={!l} title="איפוס הרשת" onClick={() => setWarpParams(ed, { preset: 'none' })}>Reset · איפוס</button>
         <span className="pe-opt-hint">גרירה של נקודה או של שטח ברשת · Ctrl+Z = צעד אחורה</span>
         <button type="button" className="pe-btn" onClick={() => endWarp(ed, false)} title="Esc">ביטול</button>
-        <button type="button" className="pe-btn primary" onClick={() => endWarp(ed, true)} title="Enter">✓ אישור</button>
+        <button type="button" className="pe-btn primary" onClick={() => endWarp(ed, true)} title="Enter"><Icon n="check" /> אישור</button>
       </>
     );
   }
@@ -60,7 +61,7 @@ export function warpOptions(ed: Editor, t: ToolId): ReactNode | null {
         <button type="button" className="pe-btn" disabled={!puppetPinCount()} title="Remove All Pins · מחיקת כל הנעצים" onClick={() => clearPins(ed)}>Remove All Pins</button>
         <span className="pe-opt-hint">לחיצה = נעץ · גרירה = עיוות · Alt+לחיצה = מחיקת נעץ · {puppetPinCount()} נעצים</span>
         <button type="button" className="pe-btn" onClick={() => endPuppet(ed, false)} title="Esc">ביטול</button>
-        <button type="button" className="pe-btn primary" onClick={() => endPuppet(ed, true)} title="Enter">✓ אישור</button>
+        <button type="button" className="pe-btn primary" onClick={() => endPuppet(ed, true)} title="Enter"><Icon n="check" /> אישור</button>
       </>
     );
   }

@@ -1,9 +1,10 @@
+import { HTML_ICON } from './html-icons.js';
 /**
  * העריכה הידנית בדף התסריט של הלקוח: אותו מסמך, והתאים בטבלה נפתחים לכתיבה.
  * הטקסט נשמר בדפדפן של הלקוח בזמן שהוא כותב, ונשלח רק בלחיצה.
  */
 const HE = {
-  edit: '✏️ עריכת התסריט',
+  edit: 'עריכת התסריט',
   hint: 'אפשר לשנות כל טקסט בתסריט. שום דבר לא נשלח עד הלחיצה על "שליחת השינויים".',
   send: 'שליחת השינויים',
   sending: 'שולח…',
@@ -14,12 +15,12 @@ const HE = {
   many: '{n} שינויים',
   name: 'שם',
   note: 'הערה כללית (לא חובה)',
-  sent: '✓ השינויים נשלחו, תודה! מוצג כאן הנוסח שערכת.',
+  sent: 'השינויים נשלחו, תודה! מוצג כאן הנוסח שערכת.',
   drop: 'למחוק את השינויים שעוד לא נשלחו?',
   fail: 'השליחה לא הצליחה. הטקסט שמור כאן, אפשר לנסות שוב.',
 };
 const EN: typeof HE = {
-  edit: '✏️ Edit the script',
+  edit: 'Edit the script',
   hint: 'You can change any text in the script. Nothing is sent until you press “Send changes”.',
   send: 'Send changes',
   sending: 'Sending…',
@@ -30,7 +31,7 @@ const EN: typeof HE = {
   many: '{n} changes',
   name: 'Name',
   note: 'General note (optional)',
-  sent: '✓ Your changes were sent, thank you! This page shows your edited text.',
+  sent: 'Your changes were sent, thank you! This page shows your edited text.',
   drop: 'Discard the changes that were not sent?',
   fail: 'Sending failed. Your text is saved here, please try again.',
 };
@@ -218,8 +219,8 @@ export function editParts(en: boolean, version: string) {
   const T = en ? EN : HE;
   const data = JSON.stringify(T).replace(/</g, '\\u003c');
   return {
-    button: `<button type="button" id="ed-open" class="ed-off alt">${T.edit}</button>`,
-    top: `<div class="ed-sent" role="status">${T.sent}</div><div class="ed-hint ed-only">${T.hint}</div>`,
+    button: `<button type="button" id="ed-open" class="ed-off alt">${HTML_ICON.pen} ${T.edit}</button>`,
+    top: `<div class="ed-sent" role="status">${HTML_ICON.check} ${T.sent}</div><div class="ed-hint ed-only">${T.hint}</div>`,
     extra: `<section class="ed-extra ed-only"><label>${T.note}<textarea id="ed-note" rows="3" maxlength="4000" dir="auto"></textarea></label><label>${T.name}<input id="ed-name" maxlength="80" autocomplete="name" dir="auto"></label></section>`,
     foot: `<div class="ed-foot ed-only"><p class="ed-err" id="ed-err" role="alert"></p><div><span id="ed-count"></span><button type="button" class="go" id="ed-go">${T.send}</button><button type="button" id="ed-close">${T.close}</button><button type="button" id="ed-reset">${T.reset}</button></div></div>`,
     script: `<script>const __name=(f)=>f;(${client.toString()})(${data},${JSON.stringify(version)});</script>`,

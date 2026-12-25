@@ -48,7 +48,7 @@ export function RevisionsCard({ project, rounds, onChanged }: { project: Project
         </h2>
         <span className="row gap-s">
           <Link className="btn btn-sm btn-ghost" to={`/projects/${project.id}/review`}>
-            🎬 חדר תיקונים
+            <Icon n="clapper" /> חדר תיקונים
           </Link>
           <Tag tone={rounds.length > included ? 'warn' : 'neutral'}>
             {rounds.length} מתוך {included} כלולים{rounds.length > included ? ` · ${rounds.length - included} מעבר` : ''}
@@ -99,7 +99,7 @@ export function RevisionsCard({ project, rounds, onChanged }: { project: Project
           ) : (
             <div className="row gap-s wrap">
               <button className="btn btn-sm btn-ghost" onClick={() => setAdding(true)}>
-                + הערה
+                <Icon n="plus" /> הערה
               </button>
               <button
                 className="btn btn-sm btn-primary"
@@ -128,7 +128,7 @@ export function RevisionsCard({ project, rounds, onChanged }: { project: Project
           />
           <div className="row gap-s wrap">
             <button className="btn btn-sm btn-primary" disabled={act.busy || !notes.trim()} onClick={() => run(() => api.post(`/api/projects/${project.id}/revisions`, { notes }))}>
-              🔁 פתח סבב תיקונים {nextNo}
+              <Icon n="refresh" /> פתח סבב תיקונים {nextNo}
             </button>
             {nextNo > included && <span className="small warn-text">מעבר ל-{included} הסבבים הכלולים במחיר</span>}
           </div>

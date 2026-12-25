@@ -227,7 +227,7 @@ function FirstPassCard({ stats }: { stats: FirstPass[] }) {
                     {trend !== null && (
                       <span className={trend >= 0 ? '' : 'danger-text'}>
                         {' '}
-                        · {trend >= 0 ? '▲' : '▼'} {Math.abs(trend)}% מהחודש הקודם
+                        · {trend >= 0 ? <><Icon n="trendUp" /></> : <><Icon n="trendDown" /></>} {Math.abs(trend)}% מהחודש הקודם
                       </span>
                     )}
                   </div>

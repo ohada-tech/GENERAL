@@ -1,12 +1,13 @@
+import { Icon } from './Icon';
 import { STAGE_BY_KEY, STATUS_LABELS, type ProjectState, type StageKey } from '@apos/shared';
 
 const ICON: Record<string, string> = {
-  completed: '✓',
-  blocked: '!',
-  needs_revision: '↺',
-  waiting_internal: '●',
-  waiting_client: '●',
-  in_progress: '…',
+  completed: 'check',
+  blocked: 'block',
+  needs_revision: 'undo',
+  waiting_internal: 'clock',
+  waiting_client: 'clock',
+  in_progress: 'more',
   not_started: '',
 };
 
@@ -31,7 +32,7 @@ export function PipelineStepper({
             title={`${def.number} ${def.label} — ${STATUS_LABELS[s.status].he}\n${s.detail}`}
           >
             <button type="button" className="step-btn" onClick={() => onSelect?.(s.key)} disabled={!onSelect}>
-              <span className="step-dot">{ICON[s.status] || def.number}</span>
+              <span className="step-dot">{ICON[s.status] ? <Icon n={ICON[s.status]} size={14} /> : def.number}</span>
               {!compact && (
                 <span className="step-text">
                   <span className="step-name">{def.label}</span>

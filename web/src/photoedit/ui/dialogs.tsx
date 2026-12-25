@@ -1,4 +1,5 @@
 /** דיאלוגים: מסמך חדש, פתיחה, שמירה בשם, ייצוא, גודל תמונה/קנבס, התאמות ופילטרים, מילוי, בחירה, קיצורים. */
+import { Icon } from '../../components/Icon';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { adjustDef, FILTERS } from '../adjust';
 import type { Editor } from '../editor';
@@ -31,7 +32,7 @@ export function Modal({ title, children, onClose, footer, wide }: { title: strin
       <div className={`pe-modal ${wide ? 'wide' : ''}`} role="dialog" aria-label={title} onKeyDown={(e) => e.stopPropagation()}>
         <div className="pe-modal-head">
           <h3>{title}</h3>
-          <button type="button" className="pe-x" onClick={onClose} aria-label="סגירה">×</button>
+          <button type="button" className="pe-x" onClick={onClose} aria-label="סגירה"><Icon n="x" /></button>
         </div>
         <div className="pe-modal-body">{children}</div>
         {footer && <div className="pe-modal-foot">{footer}</div>}
@@ -66,7 +67,7 @@ function NewDialog({ ed, projectId }: { ed: Editor; projectId: string | null }) 
         </div>
         <div className="pe-new-form">
           <label className="pe-field">שם<input value={name} placeholder="ללא שם" onChange={(e) => setName(e.target.value)} autoFocus onKeyDown={(e) => { if (e.key === 'Enter') create(); }} /></label>
-          <div className="pe-row"><Num label="Width" value={w} min={1} max={20000} unit="px" width={64} onChange={setW} /><button type="button" className="pe-small-btn" title="החלפת כיוון" onClick={() => { setW(h); setH(w); }}>⇄</button><Num label="Height" value={h} min={1} max={20000} unit="px" width={64} onChange={setH} /></div>
+          <div className="pe-row"><Num label="Width" value={w} min={1} max={20000} unit="px" width={64} onChange={setW} /><button type="button" className="pe-small-btn" title="החלפת כיוון" onClick={() => { setW(h); setH(w); }}><Icon n="swap" /></button><Num label="Height" value={h} min={1} max={20000} unit="px" width={64} onChange={setH} /></div>
           <Num label="Resolution" value={dpi} min={1} max={1200} unit="ppi" width={52} onChange={setDpi} />
           <Check label="Artboards · משטחי עבודה" checked={artboard} onChange={setArtboard} title="המסמך נפתח עם משטח עבודה אחד במידה הזו; אפשר להוסיף לידו משטחים במידות אחרות (Shift+V)" />
           <div className="pe-field">רקע
@@ -92,7 +93,7 @@ function Thumbs({ docs, onOpen, onDelete }: { docs: CloudDoc[]; onOpen: (d: Clou
             <b dir="auto">{d.name}</b>
             <small dir="ltr">{d.width}×{d.height} · {new Date(d.updatedAt).toLocaleDateString('he-IL')}</small>
           </button>
-          {onDelete && <button type="button" className="pe-doc-del" title="מחיקה" onClick={() => onDelete(d)}>×</button>}
+          {onDelete && <button type="button" className="pe-doc-del" title="מחיקה" onClick={() => onDelete(d)}><Icon n="x" /></button>}
         </div>
       ))}
     </div>
@@ -259,7 +260,7 @@ function ExportDialog({ ed }: { ed: Editor }) {
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </label>
-      <p className="pe-hint" dir="rtl">{format === 'svg' ? 'טקסטים וצורות נשארים וקטוריים; פיקסלים ואפקטים נכנסים כתמונה.' : `${Math.round(d.width * scale)}×${Math.round(d.height * scale)} px`}{size != null ? ` · ${(size / 1024 / 1024).toFixed(2)} MB` : ''}</p>
+      <p className="pe-hint" dir="rtl">{format === 'svg' ? 'טקסטים וצורות נשארים וקטוריים; פיקסלים ואפקטים נכנסים כתמונה.' : <>{Math.round(d.width * scale)}×{Math.round(d.height * scale)} px</>}{size != null ? ` · ${(size / 1024 / 1024).toFixed(2)} MB` : ''}</p>
     </Modal>
   );
 }

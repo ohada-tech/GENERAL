@@ -2,6 +2,7 @@
  * דיאלוגים של Select: Select and Mask, Color Range, Border/Smooth, Save/Load Selection.
  * Select and Mask ו-Color Range הם חלונות צפים (בלי רקע חוסם) — רואים את התצוגה המקדימה על הקנבס ואפשר ללחוץ עליו.
  */
+import { Icon } from '../../components/Icon';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Editor } from '../editor';
 import { renderDoc } from '../render';
@@ -19,7 +20,7 @@ function FloatPanel({ title, children, footer, onClose }: { title: string; child
       <div className="pe-modal" role="dialog" aria-label={title} onKeyDown={(e) => e.stopPropagation()}>
         <div className="pe-modal-head">
           <h3>{title}</h3>
-          <button type="button" className="pe-x" onClick={onClose} aria-label="סגירה">×</button>
+          <button type="button" className="pe-x" onClick={onClose} aria-label="סגירה"><Icon n="x" /></button>
         </div>
         <div className="pe-modal-body">{children}</div>
         <div className="pe-modal-foot">{footer}</div>

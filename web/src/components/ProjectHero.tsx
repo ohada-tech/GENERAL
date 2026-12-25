@@ -105,10 +105,10 @@ export function ProjectHero({
           </span>
         ) : next ? (
           <Link className={`phb-next is-${next.kind}`} to={`/projects/${id}/${next.tab}`} title={next.label}>
-            <span>{next.label}</span> ←
+            <span>{next.label}</span> <Icon n="arrowLeft" />
           </Link>
         ) : (
-          <span className="phb-next is-done">הכול מעודכן ✓</span>
+          <span className="phb-next is-done">הכול מעודכן <Icon n="check" /></span>
         )}
         <MoreMenu label="פעולות על הפרויקט">{menu}</MoreMenu>
       </div>
@@ -116,7 +116,7 @@ export function ProjectHero({
   );
 }
 
-const ICON: Record<string, string> = { completed: '✓', blocked: '!', needs_revision: '↺', in_progress: '…' };
+const ICON: Record<string, string> = { completed: 'check', blocked: 'block', needs_revision: 'undo', in_progress: 'more' };
 
 /** מסילת השלבים: 9 שלבים עם הסטטוס שלהם + שאר מסכי הפרויקט. בטלפון — שורה נגללת */
 export function StageRail({
@@ -149,7 +149,7 @@ export function StageRail({
                 title={`${def.label} — ${STATUS_LABELS[s.status].he}\n${s.detail}`}
                 aria-current={here ? 'page' : undefined}
               >
-                <span className="rail-dot">{ICON[s.status] ?? def.number}</span>
+                <span className="rail-dot">{ICON[s.status] ? <Icon n={ICON[s.status]} size={15} /> : def.number}</span>
                 <span className="rail-text">
                   <span className="rail-name">{def.label}</span>
                   <span className="rail-status">{s.availability === 'planned' ? 'בקרוב' : STATUS_LABELS[s.status].he}</span>
@@ -192,9 +192,9 @@ export function StageNav({ id, state, stage }: { id: string; state: ProjectState
   const step = (s: (typeof state.stages)[number] | undefined, dir: 'prev' | 'next') =>
     s ? (
       <Link to={`/projects/${id}/${s.key}`} className={`stage-nav-step rs-${s.status}`} title={`${STAGE_BY_KEY[s.key].label} — ${STATUS_LABELS[s.status].he}`}>
-        {dir === 'prev' ? '→ ' : ''}
+        {dir === 'prev' ? <><Icon n="arrowRight" /> </> : ''}
         <span className="muted">{STAGE_BY_KEY[s.key].number}</span> {STAGE_BY_KEY[s.key].label}
-        {dir === 'next' ? ' ←' : ''}
+        {dir === 'next' ? <> <Icon n="arrowLeft" /></> : ''}
       </Link>
     ) : (
       <span />

@@ -669,7 +669,7 @@ function alertOwner(ctx: Ctx, t: AgentTask, shotRun: boolean) {
       ? t.blockedBy.map((b) => b.detail).find(Boolean) || 'ההרצה נעצרה'
       : String(t.result || 'ההרצה נכשלה').trim().split(/\n/)[0] || 'ההרצה נכשלה';
     const fix = blocked ? t.blockedBy.map((b) => BLOCK_FIX[b.code]).find(Boolean) : '';
-    const again = shotRun ? 'ואז "↻ הרץ שוב" בכרטיס השוט' : 'ואז לשלוח את המשימה שוב';
+    const again = shotRun ? 'ואז "הרץ שוב" בכרטיס השוט' : 'ואז לשלוח את המשימה שוב';
     needsOwner(ctx, {
       projectId: t.projectId,
       by: BG_BY,
@@ -775,7 +775,7 @@ export function requeueStuckAgentTasks(ctx: Ctx): number {
         needsOwner(ctx, {
           projectId: r.project_id,
           by: BG_BY,
-          text: `⛔ "${r.title}" לא רץ: העובד ברקע במחשב הפסיק לענות (המחשב כבוי, ישן או שהעובד נסגר). מה צריך ממך: להעיר את המחשב ${r.shot_ids ? 'ואז "↻ הרץ שוב" בכרטיס השוט' : 'ואז לשלוח את המשימה שוב'}.`,
+          text: `⛔ "${r.title}" לא רץ: העובד ברקע במחשב הפסיק לענות (המחשב כבוי, ישן או שהעובד נסגר). מה צריך ממך: להעיר את המחשב ${r.shot_ids ? 'ואז "הרץ שוב" בכרטיס השוט' : 'ואז לשלוח את המשימה שוב'}.`,
           link: `/projects/${r.project_id}`,
         });
       } catch {

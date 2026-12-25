@@ -82,7 +82,7 @@ export function TrailChips({ t }: { t: VersionTrail | undefined }) {
   if (t.feedback.length)
     chips.push(
       <Tag key="fb" tone={pending ? 'warn' : 'neutral'}>
-        <Icon n="chat" /> הערות לקוח{pending ? ' · ממתין לתיקון' : ` ← v${t.feedback[t.feedback.length - 1].resultLabel ?? t.feedback[t.feedback.length - 1].laterSent}`}
+        <Icon n="chat" /> הערות לקוח{pending ? ' · ממתין לתיקון' : <> <Icon n="arrowLeft" /> v{t.feedback[t.feedback.length - 1].resultLabel ?? t.feedback[t.feedback.length - 1].laterSent}</>}
       </Tag>,
     );
   if (t.clientDecision)
@@ -152,7 +152,7 @@ export function ClientTrailCard({
         </h3>
         {!marking && (
           <button className="btn btn-sm btn-ghost" onClick={() => setMarking(true)} title='שלחת את הגרסה בוואטסאפ, ב-Word או במייל? סמן אותה כאן כדי שיהיה כתוב. "שלח ללקוח" (קישור) נרשם לבד'>
-            + סמן כנשלח ללקוח
+            <Icon n="plus" /> סמן כנשלח ללקוח
           </button>
         )}
       </div>
@@ -190,7 +190,7 @@ export function ClientTrailCard({
                 נשלחה {fmtDateTime(s.at)} · {s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer">{VIA[s.via] ?? s.via}</a> : (VIA[s.via] ?? s.via)}
                 {t.clientNo ? ` · גרסה ${t.clientNo} אצל הלקוח` : ''}
                 {s.lang ? ` · ${s.lang === 'en' ? 'אנגלית' : 'עברית'}` : ''}
-                {s.via === 'link' ? (s.views ? ` · נפתח ${s.views}× (אחרון ${fmtDateTime(s.lastViewedAt)})` : ' · עוד לא נפתח') : ''}
+                {s.via === 'link' ? (s.views ? <> · נפתח {s.views}× (אחרון {fmtDateTime(s.lastViewedAt)})</> : ' · עוד לא נפתח') : ''}
                 {s.revoked ? ' · הקישור בוטל' : ''}
                 {s.note ? ` · ${s.note}` : ''}
               </span>

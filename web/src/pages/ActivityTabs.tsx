@@ -1,3 +1,4 @@
+import { Icon, iconText } from '../components/Icon';
 import { JOB_LABELS, type Job, type JobAttempt, type ProjectEvent } from '@apos/shared';
 import { Fragment, useState } from 'react';
 import { Empty, ErrorBox, InlineError, Loading, ModeTag, Tag } from '../components/ui';
@@ -46,7 +47,7 @@ export function ActivityTab({ detail }: TabProps) {
             <li key={e.id} className={`tl-${e.type.split('.')[0]} ${e.type.endsWith('failed') ? 'tl-error' : ''}`}>
               <span className="tl-time">{fmtDateTime(e.createdAt)}</span>
               <span className="tl-actor">{e.actor}</span>
-              <span className="tl-msg">{e.message}</span>
+              <span className="tl-msg">{iconText(e.message)}</span>
               <code className="tl-type">{e.type}</code>
             </li>
           ))}
@@ -111,7 +112,7 @@ export function JobsTab({ detail, reload: reloadProject }: TabProps) {
                   <tr>
                     <td>
                       <button className="btn-link" onClick={() => setOpen(open === j.id ? null : j.id)}>
-                        {open === j.id ? '▾' : '▸'} {JOB_LABELS[j.type] ?? j.type}
+                        {open === j.id ? <><Icon n="chevronDown" /></> : <><Icon n="chevronLeft" /></>} {JOB_LABELS[j.type] ?? j.type}
                       </button>
                     </td>
                     <td>
@@ -159,8 +160,8 @@ export function JobsTab({ detail, reload: reloadProject }: TabProps) {
                             <ul>
                               {j.attemptLog.map((a) => (
                                 <li key={a.id}>
-                                  #{a.attempt} · {fmtDateTime(a.startedAt)} → {a.finishedAt ? fmtDateTime(a.finishedAt) : 'לא הסתיים'} ·{' '}
-                                  {a.ok === null ? '…' : a.ok ? '✓ הצליח' : `✕ ${a.error}`}
+                                  #{a.attempt} · {fmtDateTime(a.startedAt)} <Icon n="arrowRight" /> {a.finishedAt ? fmtDateTime(a.finishedAt) : 'לא הסתיים'} ·{' '}
+                                  {a.ok === null ? '…' : a.ok ? <><Icon n="check" /> הצליח</> : <><Icon n="x" /> {a.error}</>}
                                 </li>
                               ))}
                             </ul>

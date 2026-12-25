@@ -173,7 +173,7 @@ export function ReviewTab({ detail, reload }: TabProps) {
     <div className="review-room stack">
       <div className="row between wrap gap-s">
         <h2>
-          🎬 חדר תיקונים · {project.clientName || project.name}
+          <Icon n="clapper" /> חדר תיקונים · {project.clientName || project.name}
           {version && <span className="rr-ver"> v{version.number}</span>}
         </h2>
         <div className="row gap-s wrap">
@@ -204,7 +204,7 @@ export function ReviewTab({ detail, reload }: TabProps) {
       <InlineError error={act.error} onClose={act.clearError} />
       {sent && (
         <div className="card row between wrap gap-s">
-          <span>✅ {sent}</span>
+          <span><Icon n="checkCircle" /> {sent}</span>
           <Link to={`/projects/${project.id}/overview`}>לסבב התיקונים</Link>
         </div>
       )}
@@ -242,10 +242,10 @@ export function ReviewTab({ detail, reload }: TabProps) {
                 <strong>{fmtFine(now)}</strong>
                 <span className="row gap-s">
                   <button className="btn btn-sm btn-ghost" title="פריים אחורה" onClick={() => seek(Math.max(0, now - 1 / FPS))}>
-                    ◀
+                    <Icon n="chevronRight" />
                   </button>
                   <button className="btn btn-sm btn-ghost" title="פריים קדימה" onClick={() => seek(now + 1 / FPS)}>
-                    ▶
+                    <Icon n="chevronLeft" />
                   </button>
                 </span>
               </div>
@@ -308,7 +308,7 @@ export function ReviewTab({ detail, reload }: TabProps) {
                   title={s.action || `שוט ${s.number}`}
                 >
                   {img ? <img className="rr-tile-img" src={thumbUrl(img)} alt="" loading="lazy" /> : <span className="rr-tile-img">{s.number}</span>}
-                  {approved.has(s.id) && <span className="rr-tile-ok">✓</span>}
+                  {approved.has(s.id) && <span className="rr-tile-ok"><Icon n="check" /></span>}
                   <span className="rr-tile-cap">
                     שוט {s.number}
                     {cnt > 0 && <em>{cnt}</em>}
@@ -403,10 +403,10 @@ function ShotPanel(props: {
         )}
         <span className="row gap-s rr-nav">
           <button className="btn btn-sm btn-ghost" disabled={props.isFirst} onClick={() => props.onStep(-1)} title="השוט הקודם">
-            → הקודם
+            <Icon n="arrowRight" /> הקודם
           </button>
           <button className="btn btn-sm btn-ghost" disabled={props.isLast} onClick={() => props.onStep(1)} title="השוט הבא">
-            הבא ←
+            הבא <Icon n="arrowLeft" />
           </button>
         </span>
       </div>
@@ -421,7 +421,7 @@ function ShotPanel(props: {
           {s.narration && (
             <div>
               <div className="small muted">קריינות</div>
-              <div>🎙 {s.narration}</div>
+              <div><Icon n="mic" /> {s.narration}</div>
             </div>
           )}
           {s.action && (
@@ -594,7 +594,7 @@ export function ReviewOfferCard({ detail, reload }: TabProps) {
   return (
     <section className="card rr-offer row between wrap gap-s">
       <div className="stack-s">
-        <strong>🎬 יש גרסה של הסרטון — לעבוד בחדר תיקונים?</strong>
+        <strong><Icon n="clapper" /> יש גרסה של הסרטון — לעבוד בחדר תיקונים?</strong>
         <span className="small muted">הסרטון למעלה, כל השוטים מתחתיו, והערות לפי שוט, פריים, קריינות וטקסט. משם בלחיצה אחת לסבב התיקונים.</span>
       </div>
       <div className="row gap-s">

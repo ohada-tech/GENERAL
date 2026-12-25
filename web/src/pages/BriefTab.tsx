@@ -127,7 +127,7 @@ export function BriefTab({ detail, reload }: TabProps) {
               disabled={!v.complete || complete.busy}
               title={v.complete ? 'יפעיל אוטומטית את כתיבת התסריט' : 'השלם קודם את שדות החובה'}
             >
-              {complete.busy ? 'מסמן…' : '✓ האפיון הושלם — הפעל כתיבת תסריט'}
+              {complete.busy ? 'מסמן…' : <><Icon n="check" /> האפיון הושלם — הפעל כתיבת תסריט</>}
             </button>
           )}
         </div>
@@ -167,7 +167,7 @@ export function BriefTab({ detail, reload }: TabProps) {
               <input className="grow" dir="ltr" type="url" inputMode="url" value={draft.website} onChange={(e) => set('website', e.target.value)} placeholder="https://…" />
               {/^https?:\/\/\S+\.\S+/.test(draft.website.trim()) && (
                 <a className="btn btn-sm" href={draft.website.trim()} target="_blank" rel="noopener noreferrer" title="פתח את האתר בלשונית חדשה">
-                  ↗
+                  <Icon n="arrowOut" />
                 </a>
               )}
             </div>
@@ -259,7 +259,7 @@ export function BriefTab({ detail, reload }: TabProps) {
         <div className="row between">
           <h2>דמויות</h2>
           <button className="btn btn-sm" onClick={() => set('characters', [...draft.characters, { name: '', description: '' }])}>
-            + דמות
+            <Icon n="plus" /> דמות
           </button>
         </div>
         {draft.characters.length === 0 && <div className="muted small">לא הוגדרו דמויות</div>}
@@ -278,7 +278,7 @@ export function BriefTab({ detail, reload }: TabProps) {
               }
             />
             <button className="btn-link" onClick={() => set('characters', draft.characters.filter((_, j) => j !== i))} aria-label="הסר">
-              ✕
+              <Icon n="x" />
             </button>
           </div>
         ))}
@@ -320,7 +320,7 @@ export function BriefTab({ detail, reload }: TabProps) {
         <div className="row between">
           <strong>קישורים</strong>
           <button className="btn btn-sm" onClick={() => set('links', [...draft.links, { label: '', url: '' }])}>
-            + קישור
+            <Icon n="plus" /> קישור
           </button>
         </div>
         {draft.links.map((l, i) => (
@@ -337,7 +337,7 @@ export function BriefTab({ detail, reload }: TabProps) {
               onChange={(e) => set('links', draft.links.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)))}
             />
             <button className="btn-link" onClick={() => set('links', draft.links.filter((_, j) => j !== i))} aria-label="הסר">
-              ✕
+              <Icon n="x" />
             </button>
           </div>
         ))}
@@ -378,7 +378,7 @@ function LogoPicker({ projectId, logoId, hasSite, onDone }: { projectId: string;
     <div className="logo-pick">
       {logoId && <LogoImg src={assetUrl(logoId)} alt="הלוגו של הלקוח" />}
       <label className="btn btn-sm">
-        {act.busy ? 'רגע…' : logoId ? 'החלף לוגו' : '+ העלה לוגו'}
+        {act.busy ? 'רגע…' : logoId ? 'החלף לוגו' : <><Icon n="plus" /> העלה לוגו</>}
         <input type="file" accept="image/*" hidden onChange={onFile} disabled={act.busy} />
       </label>
       {logoId && (
@@ -421,7 +421,7 @@ function Attachments({
       <div className="row between">
         <strong>קבצים מצורפים</strong>
         <label className="btn btn-sm">
-          {up.busy ? 'מעלה…' : '+ העלה קובץ'}
+          {up.busy ? 'מעלה…' : <><Icon n="plus" /> העלה קובץ</>}
           <input type="file" hidden onChange={onFile} disabled={up.busy} />
         </label>
       </div>
@@ -437,7 +437,7 @@ function Attachments({
               </a>{' '}
               <span className="muted small">{Math.round(a.size / 1024)}KB</span>
               <button className="btn-link" onClick={() => onRemove(a.id)} title="הסר מהאפיון (הקובץ נשמר בפרויקט)">
-                ✕
+                <Icon n="x" />
               </button>
             </li>
           ))}
@@ -487,7 +487,7 @@ function DiscoveryCard({ projectId, draft }: { projectId: string; draft: Brief }
           <h2>שאלון לבעל העסק</h2>
           <div className="muted small">
             {open.length === 0
-              ? 'כל השאלות הסטנדרטיות נענו ✓'
+              ? <>כל השאלות הסטנדרטיות נענו <Icon n="check" /></>
               : `${open.length} שאלות עוד לא נענו${critical ? ` · ${critical} קריטיות` : ''} — שאל את הלקוח לפני כתיבת התסריט`}
           </div>
         </div>
@@ -495,7 +495,7 @@ function DiscoveryCard({ projectId, draft }: { projectId: string; draft: Brief }
           {ai.busy ? 'Claude בודק…' : <><Icon n="search" /> מה עוד לשאול?</>}
         </button>
         <button className="btn btn-ghost" onClick={copy} disabled={!open.length && !aiQs?.length}>
-          {copied ? 'הועתק ✓' : <><Icon n="copy" /> העתק לשליחה ללקוח</>}
+          {copied ? <>הועתק <Icon n="check" /></> : <><Icon n="copy" /> העתק לשליחה ללקוח</>}
         </button>
         {open.length > 0 && (
           <button className="btn-link small" onClick={() => setShow((x) => !x)}>

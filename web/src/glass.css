@@ -1,3 +1,4 @@
+:root { --ic-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
 /* ============================================================
    AP 1.5 — שכבת הזכוכית
    עיקרון: זכוכית אמיתית (backdrop-filter) רק במה שצף מעל התוכן — הסרגל, פס הפרויקט, תפריטים,
@@ -250,13 +251,13 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--focus); }
 .progress-line { margin: 0; }
 .ov-log > summary { cursor: pointer; display: flex; align-items: baseline; gap: 12px; list-style: none; } .ov-log > summary::-webkit-details-marker { display: none; }
 .ov-log > summary h2 { margin: 0; } .ov-log[open] > summary { margin-bottom: 10px; }
-.ov-log > summary::after { content: '⌄'; margin-inline-start: auto; color: var(--muted); }
+.ov-log > summary::after { content: ''; flex: none; width: 1.15em; height: 1.15em; background: currentColor; mask: var(--ic-chevron) center / contain no-repeat; margin-inline-start: auto; color: var(--muted); }
 .row-current td { background: color-mix(in srgb, var(--violet) 9%, transparent); }
 .projects-table th, .simple-table th, .scenes-table th, .diff-table th { color: var(--muted); font-size: 12px; letter-spacing: 0; }
 
 /* קבוצות מתקפלות: דפי ידע ארוכים נפתחים במסך אחד */
 .fold > summary { cursor: pointer; display: flex; align-items: baseline; gap: 10px; list-style: none; } .fold > summary::-webkit-details-marker { display: none; }
-.fold > summary h2 { margin: 0; } .fold > summary::after { content: '⌄'; margin-inline-start: auto; color: var(--muted); } .fold[open] > summary { margin-bottom: 14px; }
+.fold > summary h2 { margin: 0; } .fold > summary::after { content: ''; flex: none; width: 1.15em; height: 1.15em; background: currentColor; mask: var(--ic-chevron) center / contain no-repeat; margin-inline-start: auto; color: var(--muted); } .fold[open] > summary { margin-bottom: 14px; }
 .card.fold { padding-block: 14px; } .fold-search { width: 220px; margin-inline-start: auto; min-height: 34px; padding-block: 4px; }
 .dna-page { gap: 10px; }
 
@@ -419,3 +420,11 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--focus); }
 .cpage-row { display: grid; grid-template-columns: 90px 1fr; gap: 12px; align-items: center; } .cpage-row > span { font-weight: 700; } .cpage p { margin: 0; }
 .cpage-link { display: flex; gap: 6px; } .cpage-link input { flex: 1; min-width: 0; font-size: 13px; }
 .rr-client { color: var(--info); }
+
+/* פתיחה וסגירה: אותו חץ כמו שאר האייקונים, במקום המשולש של הדפדפן */
+details:not(.more-menu, .ov-log, .fold) > summary { list-style: none; }
+details:not(.more-menu, .ov-log, .fold) > summary::-webkit-details-marker { display: none; }
+details:not(.more-menu, .ov-log, .fold) > summary::before { content: ''; flex: none; display: inline-block; width: 1.15em; height: 1.15em; margin-inline-end: 4px; vertical-align: -0.25em; background: currentColor; mask: var(--ic-chevron) center / contain no-repeat; transform: rotate(90deg); transition: transform .15s; }
+details[open]:not(.more-menu, .ov-log, .fold) > summary::before { transform: none; }
+.ov-log > summary::after, .fold > summary::after { align-self: center; transition: transform .15s; }
+.ov-log[open] > summary::after, .fold[open] > summary::after { transform: rotate(180deg); }
