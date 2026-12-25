@@ -1142,6 +1142,17 @@ button.chg-dot:hover { background: var(--brand-violet); }
 .narr-row textarea { width: 100%; resize: vertical; font-size: 16px; line-height: 1.5; }
 .narr-meta { display: flex; flex-direction: column; gap: 2px; padding-top: 6px; }
 .narr-visual { grid-column: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* סידור משפטי הקריינות בגרירה */
+.no-row { position: relative; display: grid; grid-template-columns: 32px 24px 1fr; align-items: center; gap: 6px; padding: 7px 0; }
+.no-row.start { border-top: 1px solid var(--border, rgba(255,255,255,.08)); }
+.no-row.dragging { opacity: .45; }
+.no-row.drop-before::before, .no-row.drop-after::after { content: ''; position: absolute; inset-inline: 0; height: 3px; border-radius: 3px; background: var(--holo); }
+.no-row.drop-before::before { top: -2px; }
+.no-row.drop-after::after { bottom: -2px; }
+.no-grip { min-height: 32px; border: 0; background: none; color: inherit; opacity: .6; cursor: grab; touch-action: none; font-size: 18px; border-radius: 8px; }
+.no-grip:hover, .no-grip:focus-visible { opacity: 1; }
+.no-grip:disabled { opacity: .2; cursor: default; }
+.no-text { font-size: 17px; line-height: 1.5; white-space: pre-wrap; }
 /* תצוגת "טקסט במושן": הטקסט שעולה על המסך, גדול ושורה-שורה, והקריינות קטנה מתחתיו */
 .motion-view { display: flex; flex-direction: column; margin-top: 8px; }
 .motion-row { display: grid; grid-template-columns: 150px 1fr; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--border, rgba(255,255,255,.08)); }

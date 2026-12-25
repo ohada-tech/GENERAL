@@ -65,6 +65,7 @@ const ROUTES: Array<[ActionKind | null, string[]]> = [
       'scripts/:vid/choose-final',
       'scripts/:vid/client-approval',
       'projects/:id/storyboard/approve',
+      'projects/:id/storyboard/approve-rest',
       'shots/:sid/approve',
       'projects/:id/shots/approve-all',
       'projects/:id/production/:stage/approve',

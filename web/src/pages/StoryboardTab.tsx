@@ -44,6 +44,8 @@ interface StoryboardData {
   revisionHandled?: string[];
   /** שוטים שתמונה חדשה שלהם כבר בדרך: running = נוצרת עכשיו בהיגספילד, queued = ממתינה בתור */
   imageQueued?: Record<string, 'queued' | 'running'>;
+  /** תמונות שמחכות לאישור בלי הערה פתוחה, וכמה נשארות לבדיקה */
+  rest?: { ids: string[]; left: number };
   /** נפתח לעריכה אחרי שאושר — "סגור עריכה" משאיר את התמונות של שוטים שלא השתנו */
   editingAfterApproval?: boolean;
   /** שוטים שתוקנו אחרי שהועלתה להם תמונה — התמונה בסטורי בורד ישנה */
@@ -382,6 +384,20 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
               title="לתיקונים (למשל בפגישה עם לקוח). התמונות שכבר נוצרו נשארות, ובסגירה רק שוט ששינית יצטרך תמונה חדשה"
             >
               ✏️ פתח לעריכה
+            </button>
+          )}
+          {sb.status !== 'superseded' && (data?.rest?.ids.length ?? 0) > 0 && (
+            <button
+              className="btn"
+              disabled={act.busy}
+              onClick={() => {
+                const { ids, left } = data!.rest!;
+                const stay = left ? ` ${left} עם תיקון, תמונה ישנה או פסילה ב-QA יישארו לבדיקה שלך.` : '';
+                if (window.confirm(`לאשר ${ids.length} תמונות שלא ביקשת לתקן?${stay}`)) void post(`/api/projects/${project.id}/storyboard/approve-rest`);
+              }}
+              title="מאשר את התמונות שאין עליהן הערה. מה שתוקן, נפסל ב-QA או מחכה לתמונה חדשה נשאר לבדיקה. לא יוצר כלום ולא עולה כסף"
+            >
+              ✓ אשר את כל השאר ({data!.rest!.ids.length})
             </button>
           )}
           {(likedOnly || likedCount > 0) && (

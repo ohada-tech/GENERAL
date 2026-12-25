@@ -2,6 +2,7 @@ export * from './stages.js';
 export * from './brief.js';
 export * from './script.js';
 export * from './script-hooks.js';
+export * from './narration-order.js';
 export * from './script-changes.js';
 export * from './client-edits.js';
 export * from './storyboard.js';

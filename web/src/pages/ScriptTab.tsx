@@ -8,7 +8,9 @@ import {
   SCRIPT_STATUS_LABELS,
   STORY_ROLE_LABELS,
   countWords,
+  denseScenes,
   hookOptions,
+  splitDenseScenes,
   sectionNumber,
   wordsPerSecond,
   parseEditedScriptText,
@@ -34,6 +36,7 @@ import { fmtDateTime } from '../lib/format';
 import type { TabProps } from './ProjectPage';
 import { LikeButton } from '../components/LikeButton';
 import { Icon } from '../components/Icon';
+import { NarrationOrder } from '../components/NarrationOrder';
 
 /**
  * "⚡ מהיר" לכתיבת תסריט (אוהד 8.12: "בצ'אט זה לוקח שנייה, למה פה כמה דקות?"):
@@ -386,7 +389,7 @@ function DeletedVersions({ items, onDone }: { items: NonNullable<ScriptsData['de
   );
 }
 
-type EditorMode = 'all' | 'narr' | 'text';
+type EditorMode = 'all' | 'narr' | 'order' | 'text';
 
 /** שורות, מילים והשורה הארוכה ביותר בטקסט שעולה במושן */
 function motionTextStats(t: string) {
@@ -572,6 +575,11 @@ function VersionView({
             <Icon n="type" /> טקסט במושן ({textScenes})
           </button>
         </div>
+        {!translated && (
+          <button className="btn btn-sm" onClick={() => onEdit('order')} title="הקריינות משפט אחרי משפט, ומשנים את הסדר בגרירה">
+            ⠿ סדר משפטים
+          </button>
+        )}
         {!translated && <ChangeLine vc={changes} mode={changeMode} setMode={setChangeMode} showBefore={showBefore} setShowBefore={setShowBefore} />}
         {view === 'text' && (
           <button className="btn btn-sm" onClick={() => onEdit('text')} disabled={!!translated} title={translated ? 'עורכים את המקור — חזור לשפת המקור' : 'עריכת כל הטקסטים במקום אחד'}>
@@ -692,7 +700,7 @@ function ScriptEditor({
     if (initialMode) return initialMode;
     try {
       const m = localStorage.getItem('apos.editor.mode');
-      if (m === 'all' || m === 'narr' || m === 'text') return m;
+      if (m === 'all' || m === 'narr' || m === 'order' || m === 'text') return m;
       return localStorage.getItem('apos.editor.narrOnly') === '1' ? 'narr' : 'all';
     } catch {
       return 'all';
@@ -713,6 +721,11 @@ function ScriptEditor({
   const ltr = !mostlyHebrew(c);
   const [note, setNote] = useState(initialNote);
   const act = useAction();
+  const dense = denseScenes(c);
+  const splitDense = () => {
+    setC(splitDenseScenes(c, () => crypto.randomUUID(), (v) => (ltr ? `Continues: ${v}` : `המשך: ${v}`)));
+    if (!note.trim()) setNote(ltr ? 'Split long scenes, same words' : 'פיצול סצנות עמוסות, בלי שינוי במילים');
+  };
   const setScene = (i: number, patch: Partial<ScriptContent['scenes'][number]>) =>
     setC((x) => ({ ...x, scenes: x.scenes.map((s, j) => (j === i ? { ...s, ...patch } : s)) }));
   const move = (i: number, d: number) =>
@@ -788,10 +801,22 @@ function ScriptEditor({
         <button role="tab" aria-selected={narrOnly} className={narrOnly ? 'on' : ''} onClick={() => setMode('narr')}>
           <Icon n="mic" holo /> קריינות בלבד
         </button>
+        <button role="tab" aria-selected={mode === 'order'} className={mode === 'order' ? 'on' : ''} onClick={() => setMode('order')} title="הקריינות משפט אחרי משפט, ומשנים את הסדר בגרירה">
+          ⠿ סדר משפטים
+        </button>
         <button role="tab" aria-selected={textOnly} className={textOnly ? 'on' : ''} onClick={() => setMode('text')} title="כל הטקסטים שעולים על המסך במושן גרפיק, סצנה אחרי סצנה">
           <Icon n="type" /> טקסט במושן
         </button>
       </div>
+      {dense.length > 0 && (
+        <div className="row gap-s small">
+          <span className="muted">{dense.length === 1 ? `סצנה ${dense[0] + 1} עמוסה בקריינות` : `סצנות ${dense.map((i) => i + 1).join(', ')} עמוסות בקריינות`}</span>
+          <button className="btn btn-sm" onClick={splitDense} title="מחלק כל סצנה עמוסה לסצנות קצרות לפי משפטים. המילים והזמן הכולל לא משתנים, והוויזואל נשאר בחלק הראשון">
+            פצל לסצנות קצרות
+          </button>
+        </div>
+      )}
+      {mode === 'order' && <NarrationOrder content={c} language={language} ltr={ltr} onChange={setC} />}
       {textOnly && (
         <div className="narr-list motion-edit" dir={ltr ? 'ltr' : 'rtl'}>
           <div className="small muted">{ltr ? 'Each line = a separate line on screen. Leave empty for no text.' : 'כל שורה = שורה נפרדת על המסך. ריק = בלי טקסט בסצנה.'}</div>

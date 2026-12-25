@@ -37,6 +37,7 @@ import * as hf from '../services/hf-runs.js';
 import { reportHfItem, type HfItemReport } from '../services/hf-ledger.js';
 import { qaRunning } from '../services/auto-qa.js';
 import { dismissStageHint } from '../services/stage-hint.js';
+import { approveRest, restToApprove } from '../services/approve-rest.js';
 import * as agent from '../services/agent-tasks.js';
 import * as act from '../services/actions.js';
 import { runNextStep } from '../services/next-step.js';
@@ -316,6 +317,8 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       revisionHandled: [...prod.handledRevisionShots(ctx, id)],
       // שוטים שתמונה חדשה שלהם כבר בדרך (משימת Claude בהיגספילד בתור או רצה)
       imageQueued: Object.fromEntries(agent.pendingImageShots(ctx, id)),
+      // תמונות שמחכות לאישור ואין עליהן הערה — "אשר את כל השאר"
+      rest: restToApprove(ctx, id),
       // נפתח לעריכה אחרי אישור: "סגור עריכה" משאיר את התמונות של שוטים שלא השתנו
       editingAfterApproval: prod.storyboardEditingAfterApproval(ctx, id),
       // הסטורי בורד מבוסס על תסריט ישן — לכפתור "סטורי בורד מחדש לתסריט המעודכן"
@@ -335,6 +338,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/api/projects/:id/storyboard/approve', async (req) =>
     cmd.approveStoryboard(ctx, (req.params as any).id, ((req.body ?? {}) as Body).note ?? ''),
   );
+  app.post('/api/projects/:id/storyboard/approve-rest', async (req) => approveRest(ctx, (req.params as any).id));
   app.post('/api/projects/:id/storyboard/reopen', async (req) => cmd.reopenStoryboard(ctx, (req.params as any).id));
   app.post('/api/projects/:id/shots', async (req, reply) => {
     reply.code(201);
