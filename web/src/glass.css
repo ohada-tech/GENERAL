@@ -283,6 +283,11 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--focus); }
   .shot-card:not(:hover):not(:focus-within) > .shot-insert { opacity: 0.25; }
 }
 .shot-card > .row.end.shot-del .btn { backdrop-filter: none; background: rgba(12, 12, 16, 0.78); color: #ffb4b4; border-color: transparent; }
+.shot-card > .row.end.shot-del .btn.shot-hide { color: #fff; }
+/* שוט מוסתר: מעומעם, ו"הצג" גלוי תמיד */
+.shot-card.is-hidden { border-style: dashed; }
+.shot-card.is-hidden > .shot-open { opacity: 0.45; }
+.shot-card.is-hidden > .row.end.shot-del { opacity: 1; }
 .shot-insert { background: var(--solid); }
 .take-thumb.on, .clip-tile.on { border-color: var(--violet); box-shadow: 0 0 0 2px color-mix(in srgb, var(--violet) 30%, transparent); }
 .take-thumb .take-engine:not(.unknown), .clip-tile .clip-tile-status.st-ready { color: var(--bg); }

@@ -7,7 +7,7 @@
 import { shotFieldsSchema } from '@apos/shared';
 import { GateError, NotFoundError, type Ctx } from '../context.js';
 import { json, tx } from '../db/db.js';
-import { currentStoryboard, getShot, getStoryboard, listShots } from '../db/repo.js';
+import { currentStoryboard, getShot, getStoryboard, listAllShots } from '../db/repo.js';
 import { emit } from './events.js';
 
 type Row = Record<string, unknown>;
@@ -22,7 +22,7 @@ function insertRow(ctx: Ctx, table: 'shots' | 'media' | 'refs', row: Row) {
 }
 
 function placeAt(ctx: Ctx, storyboardId: string, shotId: string, number: number) {
-  const ids = listShots(ctx.db, storyboardId)
+  const ids = listAllShots(ctx.db, storyboardId)
     .map((s) => s.id)
     .filter((id) => id !== shotId);
   ids.splice(Math.max(0, Math.min(ids.length, number - 1)), 0, shotId);
@@ -47,7 +47,7 @@ export function restoreDeletedShot(ctx: Ctx, projectId: string, shotId: string, 
 
   const sb = (snap && getStoryboard(ctx.db, String(snap.shot.storyboard_id))) || currentStoryboard(ctx.db, projectId);
   if (!sb) throw new GateError('אין סטורי בורד');
-  const number = input.number || (snap ? Number(snap.shot.number) : deletedNumber) || listShots(ctx.db, sb.id).length + 1;
+  const number = input.number || (snap ? Number(snap.shot.number) : deletedNumber) || listAllShots(ctx.db, sb.id).length + 1;
 
   return tx(ctx.db, () => {
     let restoredMedia = 0;

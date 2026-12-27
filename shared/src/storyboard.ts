@@ -47,6 +47,8 @@ export interface Shot extends ShotFields {
   revisionNote: string;
   previewAssetId: string | null;
   updatedAt: string;
+  /** הוסתר מהסטורי בורד: לא נספר, לא נכנס להפקה ולא מוצג ללקוח. נשמר עם הטייקים שלו וחוזר בלחיצה */
+  hidden: boolean;
 }
 
 /** שוט ריק (נוסף ב-"+" ועוד לא נכתב): הבקשה הראשונה עליו יוצרת אותו, ולא מתקנת. hasImage = יש לו תמונה מההפקה */

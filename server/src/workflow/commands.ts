@@ -38,6 +38,7 @@ import {
   getStoryboard,
   listScripts,
   nextScriptVersion,
+  listAllShots,
   listShots,
   STORYBOARD_CONTAINER_SOURCE,
 } from '../db/repo.js';
@@ -730,7 +731,7 @@ export function addShot(ctx: Ctx, projectId: string, fields: unknown = {}, at?: 
     sb = currentStoryboard(ctx.db, projectId)!;
   }
   if (sb.status !== 'draft') throw new GateError('הסטורי בורד אושר. פתח אותו מחדש לעריכה.');
-  const existing = listShots(ctx.db, sb.id);
+  const existing = listAllShots(ctx.db, sb.id);
   const pos = at === undefined || !Number.isFinite(at) ? existing.length + 1 : Math.min(Math.max(1, Math.round(at)), existing.length + 1);
   // שוט באמצע: אותה סצנה כמו השוט שלפניו (או שאחריו, כשהוא ראשון)
   const neighbour = existing[pos - 2] ?? existing[pos - 1];
@@ -780,7 +781,8 @@ export function deleteShot(ctx: Ctx, shotId: string) {
     const narration = shot.narration?.trim() ?? '';
     let movedTo: number | null = null;
     if (narration) {
-      const all = listShots(ctx.db, sb.id);
+      // שוט מוסתר לא מקבל קריינות — היא הייתה נעלמת מהסרט
+      const all = listAllShots(ctx.db, sb.id).filter((s) => !s.hidden || s.id === shotId);
       const i = all.findIndex((s) => s.id === shotId);
       const prev = all[i - 1];
       const next = all[i + 1];
@@ -802,7 +804,7 @@ export function deleteShot(ctx: Ctx, shotId: string) {
     renumber(
       ctx,
       sb.id,
-      listShots(ctx.db, sb.id).map((s) => s.id),
+      listAllShots(ctx.db, sb.id).map((s) => s.id),
     );
     emit(ctx, {
       projectId: shot.projectId,
@@ -817,11 +819,16 @@ export function deleteShot(ctx: Ctx, shotId: string) {
 
 export function moveShot(ctx: Ctx, shotId: string, direction: 'up' | 'down') {
   const { shot, sb } = mustDraftStoryboardOfShot(ctx, shotId);
-  const ids = listShots(ctx.db, sb.id).map((s) => s.id);
+  const all = listAllShots(ctx.db, sb.id);
+  const ids = all.map((s) => s.id);
   const i = ids.indexOf(shotId);
-  const j = direction === 'up' ? i - 1 : i + 1;
+  const step = direction === 'up' ? -1 : 1;
+  // מדלגים מעל שוטים מוסתרים: ההזזה היא ביחס לשוט שרואים
+  let j = i + step;
+  while (all[j]?.hidden) j += step;
   if (j < 0 || j >= ids.length) return getShot(ctx.db, shotId)!;
-  [ids[i], ids[j]] = [ids[j], ids[i]];
+  ids.splice(i, 1);
+  ids.splice(j, 0, shotId);
   return tx(ctx.db, () => {
     renumber(ctx, sb.id, ids);
     emit(ctx, {
@@ -829,6 +836,34 @@ export function moveShot(ctx: Ctx, shotId: string, direction: 'up' | 'down') {
       type: 'shot.moved',
       actor: owner(ctx),
       message: `שוט ${shot.number} הועבר למיקום ${j + 1}`,
+      payload: { shotId },
+    });
+    return getShot(ctx.db, shotId)!;
+  });
+}
+
+/**
+ * הסתרת שוט / החזרה שלו (אוהד 27.12). כמו שקף מוסתר במצגת: השוט לא נספר, לא נכנס להפקה ולא מוצג ללקוח,
+ * והוא נשמר עם הטייקים, הקריינות והמספר שלו. מותר גם בסטורי בורד מאושר — התוכן של שאר השוטים לא משתנה.
+ */
+export function setShotHidden(ctx: Ctx, shotId: string, hidden: unknown) {
+  if (typeof hidden !== 'boolean') throw new GateError('hidden חייב להיות true או false', 400);
+  const shot = getShot(ctx.db, shotId);
+  if (!shot) throw new NotFoundError('שוט');
+  const sb = getStoryboard(ctx.db, shot.storyboardId)!;
+  if (sb.status === 'superseded') throw new GateError('זו גרסת סטורי בורד ישנה — לקריאה בלבד');
+  if (shot.hidden === hidden) return shot;
+  if (hidden && listShots(ctx.db, sb.id).length === 1) throw new GateError('זה השוט האחרון שמוצג. חייב להישאר לפחות שוט אחד');
+  // שוט שעוד לא אושר חוזר לסטורי בורד מאושר — הסטורי בורד נפתח לעריכה, כמו בהוספת שוט
+  if (!hidden && sb.status === 'approved' && shot.approval !== 'approved') reopenStoryboard(ctx, shot.projectId);
+  return tx(ctx.db, () => {
+    // בלי updated_at: התוכן לא השתנה, והתמונה לא נחשבת ישנה
+    ctx.db.prepare('UPDATE shots SET hidden = ? WHERE id = ?').run(hidden ? 1 : 0, shotId);
+    emit(ctx, {
+      projectId: shot.projectId,
+      type: hidden ? 'shot.hidden' : 'shot.unhidden',
+      actor: owner(ctx),
+      message: hidden ? `שוט ${shot.number} הוסתר` : `שוט ${shot.number} חזר לסטורי בורד`,
       payload: { shotId },
     });
     return getShot(ctx.db, shotId)!;
@@ -1130,7 +1165,7 @@ export function reopenStoryboard(ctx: Ctx, projectId: string) {
       actor: owner(ctx),
       message: `סטורי בורד v${sb.version} נפתח מחדש לעריכה (התמונות שנוצרו נשארות)`,
       // חתימה של כל שוט ברגע הפתיחה — בסגירה רק שוט שהשתנה יצטרך תמונה חדשה
-      payload: { storyboardId: sb.id, snapshot: Object.fromEntries(listShots(ctx.db, sb.id).map((s) => [s.id, frameSignature(s)])) },
+      payload: { storyboardId: sb.id, snapshot: Object.fromEntries(listAllShots(ctx.db, sb.id).map((s) => [s.id, frameSignature(s)])) },
     });
     return getStoryboard(ctx.db, sb.id)!;
   });

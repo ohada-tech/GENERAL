@@ -164,6 +164,8 @@ const EVENTS: Record<string, ActionKind> = {
   'shot.added': 'storyboard',
   'shot.deleted': 'storyboard',
   'shot.moved': 'storyboard',
+  'shot.hidden': 'storyboard',
+  'shot.unhidden': 'storyboard',
   'storyboard.reopened': 'storyboard',
   'brief.updated': 'brief',
   'brief.reopened': 'brief',

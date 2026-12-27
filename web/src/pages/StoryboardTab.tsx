@@ -31,6 +31,8 @@ interface StoryboardData {
   versions: Storyboard[];
   storyboard: Storyboard | null;
   shots: Shot[];
+  /** שוטים שהוסתרו: לא נספרים ולא נכנסים לשום פעולה, מוצגים רק ב"מוסתרים" */
+  hiddenShots?: Shot[];
   references: Reference[];
   /** התמונה של כל שוט מההפקה (shotId → טייק) */
   frames?: Record<string, { mediaId: string; assetId?: string | null; status: string; version: number; outdated?: boolean }>;
@@ -140,6 +142,8 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
       localStorage.setItem('sb-liked-only', v ? '0' : '1');
       return !v;
     });
+  /** מציג גם את השוטים המוסתרים, במקום שלהם, כדי להחזיר אותם */
+  const [showHidden, setShowHidden] = useState(false);
   /** תצוגה מלאה של תמונת השוט — נשמרת כשעוברים בין שוטים */
   const [fullView, setFullView] = useState(false);
   const act = useAction();
@@ -195,6 +199,9 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
   if (error && !data) return <ErrorBox error={error} onRetry={reload} />;
   const sb = data?.storyboard ?? null;
   const shots = data?.shots ?? [];
+  const hiddenShots = data?.hiddenShots ?? [];
+  // מה שמוצג ברשת: המוסתרים מופיעים רק כשמבקשים, לפי המספר שלהם
+  const shown = showHidden && hiddenShots.length ? [...shots, ...hiddenShots].sort((a, b) => a.number - b.number) : shots;
   const refs = data?.references ?? [];
   const readOnly = !sb || sb.status !== 'draft';
   const approvedCount = shots.filter((s) => s.approval === 'approved').length;
@@ -256,7 +263,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
   }
 
   const shotRefs = (id: string) => refs.filter((r) => r.shotId === id);
-  const current = shots.find((s) => s.id === openShot) ?? null;
+  const current = shown.find((s) => s.id === openShot) ?? null;
   // התמונה שמוצגת לשוט: פריים שנוצר, אחרת תמונה שהועלתה, אחרת רפרנס מאושר
   const shotImage = (s: Shot): string | undefined => {
     if (peek[s.id]) return `/api/media/${peek[s.id]}/file`;
@@ -410,6 +417,16 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
               {likedOnly ? <><Icon n="heartFill" /></> : <><Icon n="heart" /></>} רק לייקים ({likedCount})
             </button>
           )}
+          {hiddenShots.length > 0 && (
+            <button
+              className="btn"
+              aria-pressed={showHidden}
+              onClick={() => setShowHidden((v) => !v)}
+              title={showHidden ? 'להציג רק את השוטים שבסרט' : 'להציג גם את השוטים שהסתרת, כדי להחזיר אותם'}
+            >
+              <Icon n={showHidden ? 'eyeOff' : 'eye'} /> {showHidden ? 'סגור מוסתרים' : 'מוסתרים'} ({hiddenShots.length})
+            </button>
+          )}
           {sb.status !== 'superseded' && scriptDone && (
             <button
               className="btn btn-ghost"
@@ -498,16 +515,16 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
         <Empty title="אין שוטים בגרסה הזו" />
       ) : (
         <div className={`shot-grid ar-${project.brief.aspectRatio.replace(':', 'x') || '16x9'}`}>
-          {shots.map((s) => {
+          {shown.map((s, i) => {
             const r = shotRefs(s.id);
             const frame = data?.frames?.[s.id];
             const preview = shotImage(s);
             return (
-              <div key={s.id} className={`shot-card ap-${s.approval}`}>
+              <div key={s.id} className={`shot-card ap-${s.approval}${s.hidden ? ' is-hidden' : ''}`}>
                 {(sb.status === 'draft' || sb.status === 'approved') && (
                   <>
-                    {s.number === 1 && (
-                      <button type="button" className="shot-insert is-before" disabled={act.busy} title="הוסף שוט לפני שוט 1" aria-label="הוסף שוט לפני שוט 1" onClick={() => void post(`/api/projects/${project.id}/shots`, { at: 1 })}>
+                    {i === 0 && (
+                      <button type="button" className="shot-insert is-before" disabled={act.busy} title={`הוסף שוט לפני שוט ${s.number}`} aria-label={`הוסף שוט לפני שוט ${s.number}`} onClick={() => void post(`/api/projects/${project.id}/shots`, { at: s.number })}>
                         +
                       </button>
                     )}
@@ -537,7 +554,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                       <strong>
                         #{s.number} · סצנה {s.sceneIndex + 1}
                       </strong>
-                      <StatusBadge status={approvalTone(s.approval)} label={SHOT_APPROVAL_LABELS[s.approval]} />
+                      {s.hidden ? <Tag>מוסתר</Tag> : <StatusBadge status={approvalTone(s.approval)} label={SHOT_APPROVAL_LABELS[s.approval]} />}
                     </span>
                     <span className="small muted">
                       {r.length > 0 && (
@@ -556,11 +573,24 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                   {!s.imagePrompt && <div className="small warn-text">חסר פרומפט תמונה</div>}
                 </div>
                 </button>
-                {shotTakes(s)}
-                {sb.status !== 'superseded' && <ShotFrameControls p={prod} shotId={s.id} shotApproved={s.approval === 'approved'} />}
-                <ShotFixBox shot={s} blank={isBlankShot(s, !!frame)} fixing={fixing.has(s.id)} readOnly={readOnly} onChanged={refresh} />
+                {!s.hidden && shotTakes(s)}
+                {!s.hidden && sb.status !== 'superseded' && <ShotFrameControls p={prod} shotId={s.id} shotApproved={s.approval === 'approved'} />}
+                {!s.hidden && <ShotFixBox shot={s} blank={isBlankShot(s, !!frame)} fixing={fixing.has(s.id)} readOnly={readOnly} onChanged={refresh} />}
                 {sb.status !== 'superseded' && (
-                  <div className="row end shot-del">
+                  <div className="row end gap-s shot-del">
+                    <button
+                      type="button"
+                      className="btn btn-sm shot-hide"
+                      disabled={act.busy}
+                      onClick={() => void post(`/api/shots/${s.id}/hidden`, { hidden: !s.hidden })}
+                      title={
+                        s.hidden
+                          ? 'מחזיר את השוט לסרט, למקום שלו'
+                          : `השוט יוצא מהסטורי בורד, מההפקה וממה שהלקוח רואה, ונשמר עם הטייקים שלו.${s.narration?.trim() ? ' הקריינות שלו מוסתרת איתו.' : ''} מחזירים ב"מוסתרים" למעלה`
+                      }
+                    >
+                      <Icon n={s.hidden ? 'eye' : 'eyeOff'} /> {s.hidden ? 'הצג' : 'הסתר'}
+                    </button>
                     <ConfirmButton
                       disabled={act.busy}
                       confirmLabel={
@@ -588,9 +618,9 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           key={current.id}
           projectId={project.id}
           shot={current}
-          total={shots.length}
+          total={shots.length + hiddenShots.length}
           refs={shotRefs(current.id)}
-          readOnly={readOnly}
+          readOnly={readOnly || current.hidden}
           refsLocked={sb.status === 'superseded'}
           aspectRatio={project.brief.aspectRatio}
           onClose={() => {
@@ -604,12 +634,12 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           fullView={fullView}
           onFullView={setFullView}
           onNavigate={(dir) => {
-            const i = shots.findIndex((s) => s.id === current.id);
-            const next = shots[i + dir];
+            const i = shown.findIndex((s) => s.id === current.id);
+            const next = shown[i + dir];
             if (next) setOpenShot(next.id);
           }}
-          hasPrev={shots.findIndex((s) => s.id === current.id) > 0}
-          hasNext={shots.findIndex((s) => s.id === current.id) < shots.length - 1}
+          hasPrev={shown.findIndex((s) => s.id === current.id) > 0}
+          hasNext={shown.findIndex((s) => s.id === current.id) < shown.length - 1}
         />
       )}
     </div>
@@ -1094,7 +1124,7 @@ function ShotEditor({
     return r;
   };
   const save = async () => {
-    const { id: _i, storyboardId: _s, projectId: _p, number: _n, approval: _a, revisionNote: _r, previewAssetId: _pa, updatedAt: _u, ...fields } = f;
+    const { id: _i, storyboardId: _s, projectId: _p, number: _n, approval: _a, revisionNote: _r, previewAssetId: _pa, updatedAt: _u, hidden: _h, ...fields } = f;
     const r = await act.run(() => api.patch(`/api/shots/${shot.id}`, fields));
     if (r) {
       // קודם הנתונים החדשים ורק אז "נשמר": אחרת השדות קופצים לרגע לנוסח הישן. מה שהוקלד בזמן השמירה נשאר

@@ -755,4 +755,7 @@ export const MIGRATIONS: string[] = [
   );
   ALTER TABLE review_notes ADD COLUMN author TEXT NOT NULL DEFAULT '';
   `,
+  /* הסתרת שוט (אוהד 27.12: "תוסיף הסתר לשוטים") — יוצא מהסטורי בורד ומההפקה בלי להימחק */ `
+  ALTER TABLE shots ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

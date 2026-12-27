@@ -13,7 +13,7 @@ import path from 'node:path';
 import { shotFieldsSchema } from '@apos/shared';
 import { GateError, NotFoundError, type Ctx } from '../context.js';
 import { json, tx, uid } from '../db/db.js';
-import { currentStoryboard, getShot, getStoryboard, listShots } from '../db/repo.js';
+import { currentStoryboard, getShot, getStoryboard, listAllShots } from '../db/repo.js';
 import { emit } from './events.js';
 import { frameSignature, latestMedia } from './production.js';
 
@@ -79,7 +79,7 @@ export function takeToNewShot(ctx: Ctx, mediaId: string) {
       .prepare('INSERT INTO shots (id, storyboard_id, project_id, number, fields, approval, updated_at) VALUES (?, ?, ?, -9999, ?, ?, ?)')
       .run(shotId, sb.id, projectId, json(fields), approval, ts(ctx));
     // מיד אחרי השוט המקורי
-    const ids = listShots(ctx.db, sb.id)
+    const ids = listAllShots(ctx.db, sb.id)
       .map((s) => s.id)
       .filter((id) => id !== shotId);
     ids.splice(ids.indexOf(src.id) + 1, 0, shotId);

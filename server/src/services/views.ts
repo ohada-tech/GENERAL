@@ -23,12 +23,14 @@ import { canAutoLogo, projectLogo } from './logo.js';
 
 export function projectState(ctx: Ctx, project: Project) {
   const storyboard = currentStoryboard(ctx.db, project.id);
+  const shots = storyboard ? listShots(ctx.db, storyboard.id) : [];
+  const shown = new Set(shots.map((s) => s.id));
   return computeProjectState({
     project,
     scripts: listScripts(ctx.db, project.id),
     storyboard,
-    shots: storyboard ? listShots(ctx.db, storyboard.id) : [],
-    refs: storyboard ? listRefsForStoryboard(ctx.db, storyboard.id) : [],
+    shots,
+    refs: storyboard ? listRefsForStoryboard(ctx.db, storyboard.id).filter((r) => shown.has(r.shotId)) : [],
     jobs: listJobs(ctx.db, project.id, 20),
     blockers: openBlockers(ctx.db, project.id),
     lastActivityAt: lastEventAt(ctx.db, project.id),
@@ -86,13 +88,13 @@ export function projectCover(ctx: Ctx, projectId: string, clientName = ''): Proj
   const m = ctx.db
     .prepare(
       `SELECT m.id FROM media m LEFT JOIN shots s ON s.id = m.shot_id
-       WHERE m.project_id = ? AND m.kind = 'frame' AND m.status IN ('approved', 'ready') AND m.asset_id IS NOT NULL
+       WHERE m.project_id = ? AND m.kind = 'frame' AND m.status IN ('approved', 'ready') AND m.asset_id IS NOT NULL AND COALESCE(s.hidden, 0) = 0
        ORDER BY (m.status = 'approved') DESC, s.number ASC, m.version DESC LIMIT 1`,
     )
     .get(projectId) as { id: string } | undefined;
   if (m) return { mediaId: m.id };
   const a = ctx.db
-    .prepare('SELECT preview_asset_id AS id FROM shots WHERE project_id = ? AND preview_asset_id IS NOT NULL ORDER BY number ASC LIMIT 1')
+    .prepare('SELECT preview_asset_id AS id FROM shots WHERE project_id = ? AND preview_asset_id IS NOT NULL AND hidden = 0 ORDER BY number ASC LIMIT 1')
     .get(projectId) as { id: string } | undefined;
   return a ? { assetId: a.id } : null;
 }

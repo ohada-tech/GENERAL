@@ -84,6 +84,7 @@ export const mapShot = (r: Row): Shot => ({
   revisionNote: r.revision_note,
   previewAssetId: r.preview_asset_id ?? null,
   updatedAt: r.updated_at,
+  hidden: !!r.hidden,
 });
 
 export const mapRef = (r: Row): Reference => ({
@@ -296,8 +297,12 @@ export const currentStoryboard = (db: DB, projectId: string) => {
   return r ? mapStoryboard(r) : null;
 };
 
-export const listShots = (db: DB, storyboardId: string) =>
+/** כל השוטים, כולל מוסתרים — רק למספור, לסדר ולמסך הסטורי בורד */
+export const listAllShots = (db: DB, storyboardId: string) =>
   (db.prepare('SELECT * FROM shots WHERE storyboard_id = ? ORDER BY number').all(storyboardId) as Row[]).map(mapShot);
+
+/** השוטים של הסרט: בלי שוטים שהוסתרו. זו הרשימה שכל ההפקה, הבדיקות והייצוא ללקוח עובדים לפיה */
+export const listShots = (db: DB, storyboardId: string) => listAllShots(db, storyboardId).filter((s) => !s.hidden);
 
 export const getShot = (db: DB, id: string) => {
   const r = db.prepare('SELECT * FROM shots WHERE id = ?').get(id) as Row | undefined;

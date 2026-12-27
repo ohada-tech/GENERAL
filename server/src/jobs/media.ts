@@ -364,7 +364,7 @@ const editRender: JobHandler<MediaOut> = {
     const { latest } = latestMedia(ctx, m.projectId);
     const sb = ctx.db.prepare("SELECT id FROM storyboards WHERE project_id = ? AND status = 'approved' ORDER BY version DESC LIMIT 1").get(m.projectId) as { id: string } | undefined;
     if (!sb) throw new GateError('אין סטורי בורד מאושר');
-    const shots = ctx.db.prepare('SELECT id, number, fields FROM shots WHERE storyboard_id = ? ORDER BY number').all(sb.id) as Array<{ id: string; number: number; fields: string }>;
+    const shots = ctx.db.prepare('SELECT id, number, fields FROM shots WHERE storyboard_id = ? AND hidden = 0 ORDER BY number').all(sb.id) as Array<{ id: string; number: number; fields: string }>;
     const filePath = (assetId: string | null) => {
       const row = assetId ? getAssetRow(ctx.db, assetId) : null;
       if (!row || !fs.existsSync(row.stored_path)) return null;

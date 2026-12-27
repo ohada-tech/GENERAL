@@ -108,7 +108,7 @@ export function storyboardHtml(input: {
       return `<section class="sheet shot ${vertical ? 'v' : 'h'}">
       <div class="media">${frame(x, 'img')}</div>
       <div class="info">
-        <div class="num">${two(s.number)}<small>/${two(n)}</small></div>
+        <div class="num">${two(s.number)}${s.number <= n && input.shots.at(-1)!.shot.number === n ? `<small>/${two(n)}</small>` : ''}</div>
         <div class="tags"><span>${L.scene} ${s.sceneIndex + 1}</span>${role ? `<span>${esc(role)}</span>` : ''}${s.durationSec ? `<span>${s.durationSec}${L.sec}</span>` : ''}</div>
         <div class="block vo">
           <label>${L.narration}</label>

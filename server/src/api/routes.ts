@@ -21,6 +21,7 @@ import {
   listDeletedScripts,
   listScriptNotes,
   listScripts,
+  listAllShots,
   listShots,
   listMedia,
   listStoryboards,
@@ -296,6 +297,8 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       versions,
       storyboard,
       shots: storyboard ? listShots(ctx.db, storyboard.id) : [],
+      // שוטים שהוסתרו — רק למסך הסטורי בורד, כדי להחזיר אותם
+      hiddenShots: storyboard ? listAllShots(ctx.db, storyboard.id).filter((s) => s.hidden) : [],
       references: storyboard ? listRefsForStoryboard(ctx.db, storyboard.id) : [],
       // התמונה של כל שוט (הטייק המוצג בהפקה) — כדי שהסטורי בורד יראה תמונות ולא רק טקסט
       frames: Object.fromEntries(
@@ -366,6 +369,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   );
   app.post('/api/projects/:id/shots/approve-all', async (req) => cmd.approveAllShots(ctx, (req.params as any).id));
   app.post('/api/shots/:sid/lipsync', async (req) => cmd.setShotLipsync(ctx, (req.params as any).sid, (req.body as any)?.on));
+  app.post('/api/shots/:sid/hidden', async (req) => cmd.setShotHidden(ctx, (req.params as any).sid, (req.body as any)?.hidden));
   app.post('/api/shots/:sid/approve', async (req) => cmd.setShotApproval(ctx, (req.params as any).sid, 'approved'));
   // הערת תיקון על שוט: נשמרת, ו-Claude מתקן את השוט מיד ברקע (apply: false = רק לשמור)
   app.post('/api/shots/:sid/request-revision', async (req) => {
