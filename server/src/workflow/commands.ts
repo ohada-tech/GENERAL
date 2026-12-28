@@ -288,6 +288,30 @@ export function markDelivered(ctx: Ctx, projectId: string, input: { note?: strin
 }
 
 /**
+ * תיקון תאריך המסירה (נמסר ביום אחר וסומן באיחור): משנה רק את התאריך, גם בסבב התיקונים שנסגר באותה מסירה.
+ * day בפורמט YYYY-MM-DD; נשמר בצהריים UTC כדי שהיום יהיה נכון גם בשעון ישראל.
+ */
+export function setDeliveredDate(ctx: Ctx, projectId: string, input: { day?: string; by?: string }) {
+  const p = mustProject(ctx, projectId);
+  if (!p.deliveredAt) throw new GateError('הפרויקט לא מסומן כנמסר', 409);
+  const day = String(input.day ?? '');
+  const noon = new Date(`${day}T12:00:00.000Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(noon.getTime()) || noon.toISOString().slice(0, 10) !== day) throw new GateError('תאריך לא תקין', 400);
+  const now = ctx.now().toISOString();
+  if (day > now.slice(0, 10)) throw new GateError('תאריך המסירה לא יכול להיות בעתיד', 400);
+  const at = noon.toISOString() < now ? noon.toISOString() : now;
+  const by = String(input.by ?? '').trim().slice(0, 40) || owner(ctx);
+  return tx(ctx.db, () => {
+    // סבב לא יכול להיסגר לפני שנפתח
+    ctx.db.prepare('UPDATE revision_rounds SET closed_at = MAX(?, opened_at) WHERE project_id = ? AND closed_at = ?').run(at, projectId, p.deliveredAt);
+    ctx.db.prepare('UPDATE projects SET delivered_at = ?, updated_at = ? WHERE id = ?').run(at, now, projectId);
+    const [y, m, d] = day.split('-').map(Number);
+    emit(ctx, { projectId, type: 'project.progress', actor: by, message: `תאריך המסירה תוקן ל-${d}.${m}.${y}`, payload: { by, deliveredAt: at } });
+    return { ...p, deliveredAt: at };
+  });
+}
+
+/**
  * מחיקת פרויקט — רק כשהוא ריק (נפתח בטעות): בלי גרסאות תסריט (גם לא מחוקות), סטורי בורד, מדיה או קבצים.
  * פרויקט שיש בו עבודה לא נמחק אף פעם מכאן.
  */

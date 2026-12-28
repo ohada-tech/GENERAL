@@ -30,6 +30,28 @@ describe('"נמסר ללקוח" — הפקה שנעשתה מחוץ למערכת'
   });
 });
 
+describe('תיקון תאריך המסירה', () => {
+  it('משנה את התאריך בפרויקט ובסבב שנסגר איתו, משאיר את ההערה; דוחה תאריך לא תקין, עתידי או פרויקט שלא נמסר', async () => {
+    const ctx = makeCtx();
+    const p = projectWithBrief(ctx);
+    const app = await buildApp(ctx);
+    const url = `/api/projects/${p.id}/delivered`;
+    const patch = (day: string) => app.inject({ method: 'PATCH', url, payload: { day } });
+    expect((await patch('2020-01-05')).statusCode).toBe(409);
+    await app.inject({ method: 'POST', url, payload: { note: 'אושר' } });
+    await app.inject({ method: 'POST', url: `/api/projects/${p.id}/revisions`, payload: { notes: 'הערה' } });
+    await app.inject({ method: 'POST', url, payload: { note: 'אושר שוב' } });
+    const opened = '2020-01-03T10:00:00.000Z';
+    ctx.db.prepare('UPDATE revision_rounds SET opened_at = ?, closed_at = (SELECT delivered_at FROM projects WHERE id = ?) WHERE project_id = ?').run(opened, p.id, p.id);
+    expect((await patch('2020-01-05')).statusCode).toBe(200);
+    const after = getProject(ctx.db, p.id)!;
+    expect(after.deliveredAt).toBe('2020-01-05T12:00:00.000Z');
+    expect(after.deliveredNote).toBe('אושר שוב');
+    expect((await app.inject({ method: 'GET', url: `/api/projects/${p.id}/revisions` })).json()[0].closedAt).toBe('2020-01-05T12:00:00.000Z');
+    for (const bad of ['2020-02-31', 'אתמול', '2999-01-01']) expect((await patch(bad)).statusCode).toBe(400);
+  });
+});
+
 describe('הפרויקט התקדם מחוץ למערכת (externalStage)', () => {
   it('עריכה הושלמה ונשארו תיקוני לקוח: כל השלבים עד המסירה הושלמו, האחוז מעל 90, והפעולה הבאה היא סגירה', async () => {
     const ctx = makeCtx();

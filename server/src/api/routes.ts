@@ -196,6 +196,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     const b = (req.body ?? {}) as { note?: string; by?: string };
     return cmd.markDelivered(ctx, (req.params as any).id, b);
   });
+  app.patch('/api/projects/:id/delivered', async (req) => cmd.setDeliveredDate(ctx, (req.params as any).id, (req.body ?? {}) as { day?: string; by?: string }));
   app.delete('/api/projects/:id/delivered', async (req) => cmd.unmarkDelivered(ctx, (req.params as any).id));
   // סבבי תיקונים אחרי מסירה
   app.get('/api/projects/:id/revisions', async (req) => rev.listRevisions(ctx, (req.params as any).id));
