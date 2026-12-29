@@ -1,6 +1,7 @@
 import { VersionQa } from '../components/QaPanel';
 import {
   nextScriptNumbers,
+  scriptApprovalInfo,
   scriptChangeSize,
   versionLabel,
   computeTiming,
@@ -19,6 +20,7 @@ import {
   type Approval,
   type Comment,
   type Job,
+  type ScriptApprovalInfo,
   type ScriptContent,
   type ScriptVersion,
 } from '@apos/shared';
@@ -32,7 +34,7 @@ import { allVersionChanges, ChangeLine, ChangeRecord, Marked, MarkedText, pickCh
 import { ClientWordsBlock, SceneWords, wordsFor, type ShownWords } from '../components/ClientWords';
 import { ConfirmButton, Empty, ErrorBox, Field, InlineError, Loading, ModeTag, StatusBadge, Tag } from '../components/ui';
 import { api, isCloud, useAction, useApi } from '../lib/api';
-import { fmtDateTime } from '../lib/format';
+import { fmtDate, fmtDateTime } from '../lib/format';
 import type { TabProps } from './ProjectPage';
 import { LikeButton } from '../components/LikeButton';
 import { Icon, iconText } from '../components/Icon';
@@ -202,6 +204,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
                 <span className="small muted">
                   {SOURCE_LABEL[v.source]} · {fmtDateTime(v.createdAt)}
                 </span>
+                <ApprovedOn info={scriptApprovalInfo(v, versions, data?.approvals ?? [])} short />
                 {v.changeNote && (
                   <span className="small clamp-2" title={v.changeNote}>
                     {iconText(v.changeNote)}
@@ -275,6 +278,7 @@ export function ScriptTab({ detail, reload: reloadProject }: TabProps) {
           <>
             <VersionView
               version={selected}
+              approval={scriptApprovalInfo(selected, versions, data?.approvals ?? [])}
               changes={changes[selected.id]}
               words={wordsFor(selected.id, changes[selected.id], data?.clientTrail)}
               isLatest={selected.id === latest?.id}
@@ -404,8 +408,26 @@ function mostlyHebrew(c: ScriptContent) {
   return he >= en;
 }
 
+/** מתי אושר התסריט ומי אישר (אוהד 29.12) */
+function ApprovedOn({ info, short }: { info: ScriptApprovalInfo | null; short?: boolean }) {
+  if (!info) return null;
+  const who = info.kind === 'client' ? 'אושר ע"י הלקוח' : 'אושר פנימית';
+  const name = info.by && info.by !== 'הלקוח' ? info.by : '';
+  const date = info.imported ? `לפני ${fmtDate(info.at)}` : fmtDate(info.at);
+  const title = info.imported
+    ? 'האישור ניתן לפני שהפרויקט יובא למערכת. זה תאריך הייבוא'
+    : `${fmtDateTime(info.at)}${name ? ` · ${name}` : ''}${info.note ? ` · ${info.note}` : ''}`;
+  return (
+    <span className="small approved-on" title={title}>
+      <Icon n="check" /> {short ? `${info.kind === 'client' ? 'לקוח' : 'פנימי'} · ${date}` : `${who}${name ? ` (${name})` : ''} · ${date}`}
+      {info.viaLabel && ` · זהה ל-v${info.viaLabel}`}
+    </span>
+  );
+}
+
 function VersionView({
   version,
+  approval,
   changes,
   words,
   isLatest,
@@ -418,6 +440,7 @@ function VersionView({
   onChanged,
 }: {
   version: ScriptVersion;
+  approval: ScriptApprovalInfo | null;
   changes: VersionChanges | undefined;
   words: ShownWords[];
   isLatest: boolean;
@@ -493,6 +516,7 @@ function VersionView({
             {version.provider ? (version.provider === "collab" ? version.model : `${version.provider} · ${version.model}`) : `נכתב ע"י ${version.createdBy}`} · {fmtDateTime(version.createdAt)}
             {!isLatest && ' · גרסה ישנה (לקריאה)'}
           </div>
+          <ApprovedOn info={approval} />
         </div>
         {/* הסדר שאוהד ביקש: עריכה, מחיקה, PDF, Word, שפה, בחר כסופי, ובסוף שלח ללקוח */}
         <div className="row gap-s version-actions">

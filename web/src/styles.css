@@ -486,6 +486,7 @@ input[type='checkbox'], input[type='radio'] { width: auto; accent-color: var(--b
 .like-version:hover, .like-version.on { color: #e11d48; }
 .version-item:hover { border-color: var(--border-strong); }
 .version-item.on { border-color: var(--brand-violet); box-shadow: 0 0 0 1px var(--brand-violet); }
+.approved-on { color: var(--ok); display: block; }
 /* מעקב מול הלקוח: תגים בכרטיס הגרסה + כרטיס "מול הלקוח" */
 .trail-chips { margin-top: 3px; }
 .trail-chips .tag { font-size: 11px; padding: 2px 7px; }

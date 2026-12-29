@@ -187,3 +187,36 @@ export const STORY_ROLE_LABELS_EN: Record<string, string> = {
   transition: 'Transition',
   other: 'Other',
 };
+
+/** מתי ומי אישר גרסת תסריט, לתצוגה ליד הגרסה. null = הגרסה לא מאושרת (או שאין רישום). */
+export interface ScriptApprovalInfo {
+  kind: 'client' | 'internal';
+  at: string;
+  by: string;
+  note: string;
+  /** יובא למערכת אחרי שכבר אושר: התאריך הוא תאריך הייבוא, לא האישור */
+  imported: boolean;
+  /** הלקוח אישר גרסה קודמת עם תוכן זהה (הגרסה הזו היא עותק שלה) */
+  viaLabel?: string;
+}
+
+type ApprovalRow = { subjectId: string; kind: string; decision: string; by: string; note: string; createdAt: string };
+type VersionRow = { id: string; label: string; status: string; content: unknown };
+
+export function scriptApprovalInfo(version: VersionRow, versions: VersionRow[], approvals: ApprovalRow[]): ScriptApprovalInfo | null {
+  if (version.status !== 'client_approved' && version.status !== 'internal_approved') return null;
+  const last = (id: string, kind: 'client' | 'internal'): ScriptApprovalInfo | null => {
+    const a = approvals
+      .filter((x) => x.subjectId === id && x.kind === kind && x.decision === 'approved')
+      .reduce<ApprovalRow | null>((m, x) => (!m || x.createdAt > m.createdAt ? x : m), null);
+    return a && { kind, at: a.createdAt, by: a.by.replace(/\s*\(נרשם ע"י [^)]*\)/g, '').trim(), note: a.note, imported: a.note.trim() === 'יובא' };
+  };
+  if (version.status === 'client_approved') return last(version.id, 'client');
+  const body = JSON.stringify(version.content);
+  for (const v of versions) {
+    if (v.id === version.id || v.status !== 'client_approved' || JSON.stringify(v.content) !== body) continue;
+    const a = last(v.id, 'client');
+    if (a) return { ...a, viaLabel: v.label };
+  }
+  return last(version.id, 'internal');
+}
