@@ -40,3 +40,11 @@ export function sectionIndex(options: HookOption[], n: number): number | null {
   if (!options.length) return n - 1;
   return n >= 2 ? n + options.length - 2 : null;
 }
+
+/** הקריינות נטו להעתקה: רק המילים שנאמרות, שורה לכל סצנה. כמה הוקים לבחירה = כל חלופה בפסקה משלה, בלי הכותרת שלה */
+export function narrationText(content: Pick<ScriptContent, 'scenes'>): string {
+  const hooks = hookOptions(content);
+  const clean = (list: string[]) => list.map((x) => x.trim()).filter((x) => x && !/^[-–—]$/.test(x));
+  const body = clean(content.scenes.slice(hooks.length).map((s) => s.narration)).join('\n');
+  return clean([...hooks.map((h) => h.narration), body]).join('\n\n');
+}

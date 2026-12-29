@@ -11,6 +11,7 @@ import {
   countWords,
   denseScenes,
   hookOptions,
+  narrationText,
   splitDenseScenes,
   sectionNumber,
   wordsPerSecond,
@@ -27,7 +28,7 @@ import {
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { DocsSendDialog } from '../components/DocsSendDialog';
-import { ShareDialog, videoNameFor } from '../components/ShareDialog';
+import { copy, ShareDialog, videoNameFor } from '../components/ShareDialog';
 import { ClientFeedbackChanges, ClientFeedbackImport, type FeedbackImport } from '../components/ClientFeedback';
 import { ClientTrailCard, TrailChips, type ClientTrailData } from '../components/ClientTrail';
 import { allVersionChanges, ChangeLine, ChangeRecord, Marked, MarkedText, pickChanges, useChangeMode, type VersionChanges } from '../components/ScriptChanges';
@@ -425,6 +426,28 @@ function ApprovedOn({ info, short }: { info: ScriptApprovalInfo | null; short?: 
   );
 }
 
+/** העתקת הקריינות נטו: בלי ויזואל, טקסט על המסך, הערות ומספרי סצנות (אוהד 30.12) */
+function CopyNarration({ content }: { content: ScriptContent }) {
+  const [state, setState] = useState<'copied' | 'failed' | null>(null);
+  const text = narrationText(content);
+  useEffect(() => setState(null), [text]);
+  useEffect(() => {
+    if (!state) return;
+    const t = setTimeout(() => setState(null), 2000);
+    return () => clearTimeout(t);
+  }, [state]);
+  return (
+    <button
+      className="btn btn-sm"
+      disabled={!text}
+      onClick={async () => setState((await copy(text)) ? 'copied' : 'failed')}
+      title={text ? 'מעתיק רק את מילות הקריינות, שורה לכל סצנה' : 'אין קריינות בגרסה הזו'}
+    >
+      {state === 'copied' ? <><Icon n="check" /> הועתק</> : state === 'failed' ? 'ההעתקה נכשלה, נסה שוב' : <><Icon n="copy" /> העתק קריינות</>}
+    </button>
+  );
+}
+
 function VersionView({
   version,
   approval,
@@ -599,6 +622,7 @@ function VersionView({
             <Icon n="type" /> טקסט במושן ({textScenes})
           </button>
         </div>
+        <CopyNarration content={c} />
         {!translated && (
           <button className="btn btn-sm" onClick={() => onEdit('order')} title="הקריינות משפט אחרי משפט, ומשנים את הסדר בגרירה">
             <Icon n="grip" /> סדר משפטים

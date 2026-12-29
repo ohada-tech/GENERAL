@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hookOptions, mergeEditedScenes, scenesFromDocTable, sectionIndex, sectionNumber, type ScriptContent } from '@apos/shared';
+import { hookOptions, mergeEditedScenes, narrationText, scenesFromDocTable, sectionIndex, sectionNumber, type ScriptContent } from '@apos/shared';
 import JSZip from 'jszip';
 import { itemsFromDocx, parseDocx, scenesFor } from '../src/services/client-feedback.js';
 import { scriptDocx } from '../src/services/script-docx.js';
@@ -94,5 +94,16 @@ describe('כמה הוקים לבחירה באותו תסריט', () => {
     }
     const back = await fill(await scriptDocx(input(plain)), [['הערות לקטע 1:', 'הערות לקטע 1: מצוין']]);
     expect(itemsFromDocx(parseDocx(back), plain).map((x) => [x.text, x.scenes])).toEqual([['מצוין', [0]]]);
+  });
+});
+
+describe('הקריינות נטו להעתקה', () => {
+  it('שורה לכל סצנה, בלי סצנות ריקות', () => {
+    const c = { scenes: [plain.scenes[0], sc('x', 'other', ' — ', 2), sc('y', 'other', '', 2), plain.scenes[1]] } as ScriptContent;
+    expect(narrationText(c)).toBe('הנה הפתרון.\nמתקשרים היום.');
+    expect(narrationText({ scenes: [] })).toBe('');
+  });
+  it('הוקים לבחירה: כל חלופה בפסקה משלה, בלי "הוק N לבחירה"', () => {
+    expect(narrationText(base)).toBe('קמים מוקדם.\n\nחוזרים מאוחר.\n\nהנה הפתרון.\nמתקשרים היום.');
   });
 });
