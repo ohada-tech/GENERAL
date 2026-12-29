@@ -118,6 +118,54 @@ export function productionScript(ctx: Ctx, projectId: string) {
   return null;
 }
 
+const NO_LINE = new Set(['', '—', '-', '–']);
+const spoken = (xs: string[]) => xs.map((x) => (x ?? '').trim()).filter((x) => !NO_LINE.has(x));
+const sameWords = (a: string, b: string) => {
+  const w = (x: string) => (x.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');
+  return w(a) === w(b);
+};
+
+/** הקריינות כמו שהיא מחולקת לשוטים: שורה לכל סצנה, לפי סדר השוטים */
+function boardNarration(shots: Shot[]): string {
+  const rows: Array<{ scene: number; parts: string[] }> = [];
+  for (const s of shots) {
+    const [line] = spoken([s.narration]);
+    if (!line) continue;
+    const last = rows[rows.length - 1];
+    if (last && last.scene === s.sceneIndex) last.parts.push(line);
+    else rows.push({ scene: s.sceneIndex, parts: [line] });
+  }
+  return rows.map((r) => r.parts.join(' ')).join('\n');
+}
+
+/** אוהד ערך קריינות בסטורי בורד הזה, וההקלטה נלקחת ממנו (הסימון נשמר באירוע של העריכה) */
+export function voiceFollowsBoard(ctx: Ctx, projectId: string, storyboardId: string): boolean {
+  return !!ctx.db
+    .prepare("SELECT 1 FROM events WHERE project_id = ? AND type = 'shot.updated' AND json_extract(payload, '$.voiceBoard') = ? LIMIT 1")
+    .get(projectId, storyboardId);
+}
+
+/**
+ * לפני עריכת קריינות בשוט: האם ההקלטה יכולה לעבור לסטורי בורד. רק כשהשוטים מכילים בדיוק את המילים של התסריט,
+ * אחרת (קריינות חלקית בשוטים) ההקלטה הייתה מאבדת משפטים.
+ */
+export function boardCarriesNarration(ctx: Ctx, projectId: string): boolean {
+  const sb = currentStoryboard(ctx.db, projectId);
+  const script = productionScript(ctx, projectId);
+  if (!sb || !script || sb.scriptVersionId !== script.id) return false;
+  if (voiceFollowsBoard(ctx, projectId, sb.id)) return true;
+  return sameWords(spoken(script.content.scenes.map((x) => x.narration)).join('\n'), boardNarration(listShots(ctx.db, sb.id)));
+}
+
+/** הקריינות של ההפקה: מהתסריט שלה, ואם אוהד ערך אותה בסטורי בורד — הנוסח הערוך. null = אין תסריט להפקה */
+export function productionNarration(ctx: Ctx, projectId: string): string | null {
+  const script = productionScript(ctx, projectId);
+  if (!script) return null;
+  const sb = currentStoryboard(ctx.db, projectId);
+  if (sb && sb.scriptVersionId === script.id && voiceFollowsBoard(ctx, projectId, sb.id)) return boardNarration(listShots(ctx.db, sb.id));
+  return spoken(script.content.scenes.map((x) => x.narration)).join('\n');
+}
+
 /** הסטורי בורד הנוכחי נפתח לעריכה אחרי שכבר אושר (לא גרסה חדשה) — מה שנוצר בהפקה נשאר בתוקף */
 export function storyboardEditingAfterApproval(ctx: Ctx, projectId: string): boolean {
   const sb = currentStoryboard(ctx.db, projectId);
@@ -235,8 +283,7 @@ function approvedShots(ctx: Ctx, projectId: string): Shot[] {
 }
 
 function narrationText(ctx: Ctx, projectId: string) {
-  const s = productionScript(ctx, projectId);
-  return s ? s.content.scenes.map((x) => x.narration.trim()).filter(Boolean).join('\n') : '';
+  return productionNarration(ctx, projectId) ?? '';
 }
 
 /** אילו פריטים ייווצרו בשלב, ובכמה קרדיטים (לפני שמשלמים). */

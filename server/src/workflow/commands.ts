@@ -36,6 +36,7 @@ import {
   getScript,
   getShot,
   getStoryboard,
+  listMedia,
   listScripts,
   nextScriptVersion,
   listAllShots,
@@ -44,7 +45,7 @@ import {
 } from '../db/repo.js';
 import { emit } from './events.js';
 import { enqueueJob } from './queue.js';
-import { approveStage, frameSignature, handledRevisionShots, latestMedia, outdatedFrameShots, stalePreviewShots, type ProductionStage } from './production.js';
+import { approveStage, boardCarriesNarration, frameSignature, handledRevisionShots, latestMedia, outdatedFrameShots, stalePreviewShots, type ProductionStage } from './production.js';
 import { regenerateFixedShots } from '../services/actions.js';
 import { pendingImageShots } from '../services/agent-tasks.js';
 
@@ -690,6 +691,7 @@ export function updateShot(ctx: Ctx, shotId: string, patch: unknown) {
   // ליפסינק הוא הוראת הפקה, לא תוכן השוט: לא מחזיר את השוט לבדיקה
   const contentChanged = Object.entries(fieldPatch).some(([k, val]) => k !== 'lipsync' && (shot as any)[k] !== val);
   const fields = shotFieldsSchema.parse({ ...shot, ...fieldPatch });
+  const voiceBoard = fields.narration !== shot.narration && boardCarriesNarration(ctx, shot.projectId) ? shot.storyboardId : undefined;
   return tx(ctx.db, () => {
     // שינוי תוכן שוט מאושר מחזיר אותו לבדיקה — האישור תמיד משקף את התוכן הנוכחי
     const approval = contentChanged && shot.approval === 'approved' ? 'pending' : shot.approval;
@@ -710,6 +712,7 @@ export function updateShot(ctx: Ctx, shotId: string, patch: unknown) {
       // changed: רק השדות שהשתנו בפועל (הטופס שולח את כל השדות בכל שמירה)
       payload: {
         shotId,
+        ...(voiceBoard ? { voiceBoard } : {}),
         fields: Object.keys(parsed),
         changed: [
           ...Object.entries(fieldPatch).filter(([k, val]) => (shot as any)[k] !== val).map(([k]) => k),
@@ -743,6 +746,39 @@ export function setShotLipsync(ctx: Ctx, shotId: string, on: unknown) {
       payload: { shotId, fields: ['lipsync'], changed: ['lipsync'] },
     });
     return getShot(ctx.db, shotId)!;
+  });
+}
+
+/**
+ * עריכת הקריינות של שוט ישירות מהכרטיס (אוהד 29.12). מותר גם בסטורי בורד מאושר: הקריינות לא משנה את התמונה,
+ * ולכן השוט נשאר מאושר והסטורי בורד לא נפתח. ההקלטה הבאה והייצוא ללקוח לוקחים את הנוסח הערוך.
+ * voice: board = ההקלטה תיקח את הנוסח הזה · script = הקריינות בשוטים לא תואמת לתסריט, וההקלטה נשארת לפי התסריט.
+ * recorded = כבר יש הקלטה, והיא בנוסח הקודם.
+ */
+export function setShotNarration(ctx: Ctx, shotId: string, value: unknown) {
+  if (typeof value !== 'string') throw new GateError('narration חייב להיות טקסט', 400);
+  const narration = value.trim();
+  if (narration.length > 2000) throw new GateError('הקריינות ארוכה מדי לשוט אחד', 400);
+  const shot = getShot(ctx.db, shotId);
+  if (!shot) throw new NotFoundError('שוט');
+  const sb = getStoryboard(ctx.db, shot.storyboardId)!;
+  if (sb.status === 'superseded') throw new GateError('זו גרסת סטורי בורד ישנה — לקריאה בלבד');
+  if (shot.hidden) throw new GateError('השוט מוסתר. הצג אותו כדי לערוך את הקריינות');
+  const follows = boardCarriesNarration(ctx, shot.projectId);
+  const voice = follows ? ('board' as const) : ('script' as const);
+  const recorded = listMedia(ctx.db, shot.projectId).some((m) => m.kind === 'voiceover' && (m.status === 'ready' || m.status === 'approved' || m.status === 'generating'));
+  if (shot.narration.trim() === narration) return { shot, voice, recorded };
+  const fields = shotFieldsSchema.parse({ ...shot, narration });
+  return tx(ctx.db, () => {
+    ctx.db.prepare('UPDATE shots SET fields = ?, updated_at = ? WHERE id = ?').run(json(fields), ts(ctx), shotId);
+    emit(ctx, {
+      projectId: shot.projectId,
+      type: 'shot.updated',
+      actor: owner(ctx),
+      message: `שוט ${shot.number}: הקריינות נערכה`,
+      payload: { shotId, fields: ['narration'], changed: ['narration'], before: shot.narration, ...(follows ? { voiceBoard: sb.id } : {}) },
+    });
+    return { shot: getShot(ctx.db, shotId)!, voice, recorded };
   });
 }
 

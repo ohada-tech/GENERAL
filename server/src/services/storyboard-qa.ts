@@ -12,6 +12,7 @@ import { ProviderError } from '../providers/types.js';
 import { enqueueJob } from '../workflow/queue.js';
 import * as dna from './dna.js';
 import { decisionsText, projectPolicy } from './preflight.js';
+import { voiceFollowsBoard } from '../workflow/production.js';
 import { reportsOf } from './quality-lookup.js';
 import { artifactOf, saveQualityReport } from './quality.js';
 import { metaGet, quotedIn, tuneIssues } from './script-gate.js';
@@ -54,12 +55,17 @@ function load(ctx: Ctx, projectId: string, storyboardId?: string): Loaded | null
   if (!board || board.projectId !== projectId) return null;
   const shots = listShots(ctx.db, board.id);
   const script = getScript(ctx.db, board.scriptVersionId);
+  const ownWords = voiceFollowsBoard(ctx, projectId, board.id);
   const voice = approvedVoice(ctx, projectId);
   const refs = new Map<string, number>();
   for (const r of safe(() => listRefsForStoryboard(ctx.db, board.id), [])) if (r.status === 'approved') refs.set(r.shotId, (refs.get(r.shotId) ?? 0) + 1);
   const input: BoardInput = {
     shots,
-    scenes: (script?.content.scenes ?? []).map((s) => ({ narration: s.narration ?? '', onScreenText: s.onScreenText ?? '' })),
+    // קריינות שאוהד ערך בסטורי בורד היא הנוסח הקובע: לא נבדקת מול הנוסח הישן של התסריט
+    scenes: (script?.content.scenes ?? []).map((s, i) => ({
+      narration: ownWords ? shots.filter((x) => x.sceneIndex === i).map((x) => x.narration.trim()).filter(Boolean).join(' ') : (s.narration ?? ''),
+      onScreenText: s.onScreenText ?? '',
+    })),
     durationSec: p.brief.durationSec ?? null,
     voiceSec: voice?.sec ?? null,
     voiced: p.brief.voiceoverNeeded !== false,

@@ -567,12 +567,10 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                   </div>
                   <div className="small">{[s.shotType, s.cameraAngle].filter(Boolean).join(' · ') || <span className="muted">ללא סוג שוט</span>}</div>
                   {s.action && <div className="small muted clamp-2">{s.action}</div>}
-                  <div className={`shot-vo small${s.narration?.trim() ? '' : ' muted'}`} title={s.narration?.trim() ? `קריינות לשוט הזה:\n${s.narration.trim()}` : 'קריינות לשוט הזה'}>
-                    <span aria-hidden><Icon n="mic" /></span> {s.narration?.trim() || 'ללא קריינות בשוט הזה'}
-                  </div>
                   {!s.imagePrompt && <div className="small warn-text">חסר פרומפט תמונה</div>}
                 </div>
                 </button>
+                <ShotNarration shot={s} canEdit={!s.hidden && sb.status !== 'superseded'} onChanged={refresh} />
                 {!s.hidden && shotTakes(s)}
                 {!s.hidden && sb.status !== 'superseded' && <ShotFrameControls p={prod} shotId={s.id} shotApproved={s.approval === 'approved'} />}
                 {!s.hidden && <ShotFixBox shot={s} blank={isBlankShot(s, !!frame)} fixing={fixing.has(s.id)} readOnly={readOnly} onChanged={refresh} />}
@@ -641,6 +639,86 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           hasPrev={shown.findIndex((s) => s.id === current.id) > 0}
           hasNext={shown.findIndex((s) => s.id === current.id) < shown.length - 1}
         />
+      )}
+    </div>
+  );
+}
+
+/** הקריינות של השוט על הכרטיס: לחיצה פותחת עריכה במקום. עובד גם בסטורי בורד מאושר, בלי לפתוח אותו ובלי לגעת בתמונה */
+function ShotNarration({ shot, canEdit, onChanged }: { shot: Shot; canEdit: boolean; onChanged: () => Promise<void> }) {
+  const text = shot.narration?.trim() ?? '';
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ voice: 'board' | 'script'; recorded: boolean } | null>(null);
+  const act = useAction();
+  const save = async () => {
+    if (draft === null || act.busy) return;
+    if (draft.trim() === text) {
+      setDraft(null);
+      return;
+    }
+    const r = await act.run(() => api.post<{ voice: 'board' | 'script'; recorded: boolean }>(`/api/shots/${shot.id}/narration`, { narration: draft }));
+    if (!r) return; // נכשל: הנוסח שנכתב נשאר בתיבה
+    await onChanged();
+    setSaved(r);
+    setDraft(null);
+  };
+  if (draft !== null && canEdit) {
+    return (
+      <div className="shot-vo-edit">
+        <textarea
+          autoFocus
+          dir={!draft || /[א-ת]/.test(draft) ? 'rtl' : 'ltr'}
+          rows={3}
+          maxLength={2000}
+          value={draft}
+          disabled={act.busy}
+          aria-label={`קריינות לשוט ${shot.number}`}
+          placeholder="מה הקריין אומר בשוט הזה"
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void save();
+            } else if (e.key === 'Escape') setDraft(null);
+          }}
+        />
+        <div className="row gap-s">
+          <button type="button" className="btn btn-sm btn-primary" disabled={act.busy} onClick={() => void save()}>
+            שמור קריינות
+          </button>
+          <button type="button" className="btn btn-sm" disabled={act.busy} onClick={() => setDraft(null)}>
+            ביטול
+          </button>
+        </div>
+        <InlineError error={act.error} onClose={act.clearError} />
+      </div>
+    );
+  }
+  if (!canEdit && !text) return null;
+  const start = () => {
+    setSaved(null);
+    setDraft(text);
+  };
+  return (
+    <div className="shot-vo-wrap">
+      {text && (
+        <div className="shot-vo small" title={`קריינות לשוט הזה:\n${text}`}>
+          <span aria-hidden><Icon n="mic" /></span> {text}
+        </div>
+      )}
+      {canEdit && (
+        <button type="button" className="btn btn-sm shot-vo-btn" onClick={start}>
+          <Icon n={text ? 'pen' : 'mic'} /> {text ? 'ערוך קריינות' : 'הוסף קריינות'}
+        </button>
+      )}
+      {saved && (
+        <div className={`small ${saved.voice === 'board' && !saved.recorded ? 'ok-text' : 'warn-text'}`}>
+          {saved.voice === 'script'
+            ? 'נשמר בסטורי בורד. ההקלטה נלקחת מהתסריט, כי הקריינות בשוטים לא זהה לו. צריך לעדכן גם שם.'
+            : saved.recorded
+              ? 'נשמר. ההקלטה הקיימת בנוסח הקודם, צריך טייק קריינות חדש.'
+              : 'נשמר. ההקלטה תהיה לפי הנוסח הזה.'}
+        </div>
       )}
     </div>
   );

@@ -462,6 +462,8 @@ const shotRevise: JobHandler<ShotReviseRun> = {
       closeFixBatch(ctx, job);
       return { shotId: r.shotId, skipped: 'stale' };
     }
+    // הקריינות נערכת על הכרטיס גם בזמן שהתיקון רץ — הנוסח העדכני נשאר
+    r.fields.narration = shot.narration;
     const ts = ctx.now().toISOString();
     // בסבב "תקן וייצר מחדש" אוהד כבר אישר את התיקון בלחיצה — השוט מאושר ומקבל תמונה חדשה
     const batch = String(job.payload.batch ?? '');
@@ -486,6 +488,7 @@ const shotRevise: JobHandler<ShotReviseRun> = {
 function persistNewShot(ctx: Ctx, job: Job, r: ShotReviseRun, shot: Shot, draft: boolean) {
   // אוהד שינה את הבקשה, אישר או כתב בעצמו את השוט בזמן הריצה — לא דורסים
   if (!draft || shot.approval !== 'pending' || shot.revisionNote.trim() !== r.note || shot.imagePrompt.trim() || shot.action.trim()) return { shotId: r.shotId, skipped: 'stale' };
+  r.fields.narration = shot.narration;
   ctx.db.prepare("UPDATE shots SET fields = ?, revision_note = '', updated_at = ? WHERE id = ?").run(json(r.fields), ctx.now().toISOString(), r.shotId);
   emit(ctx, { projectId: job.projectId, type: 'shot.created', actor: 'claude', message: `שוט ${shot.number} נכתב לפי הבקשה "${r.note}"`, payload: { shotId: r.shotId, note: r.note } });
   if (job.payload.image) {

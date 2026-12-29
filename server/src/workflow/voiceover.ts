@@ -1,6 +1,6 @@
 /**
  * שלב הקריינות: קריינות מהתסריט דרך ElevenLabs (החשבון של אוהד), מיד אחרי התסריט —
- * בלי לחכות לתמונות ולהנפשה. הטקסט הוא הקריינות של התסריט כמו ש-ChatGPT כתב (לא נערך כאן).
+ * בלי לחכות לתמונות ולהנפשה. הטקסט הוא הקריינות של התסריט כמו ש-ChatGPT כתב, או הנוסח שאוהד ערך על השוטים בסטורי בורד.
  * כל לחיצה = טייק חדש (גרסה), אפשר להשוות ולבחור. הטייק המאושר הוא זה שנכנס לעריכה.
  */
 import { countWords, wordsPerSecond, type Media, type ScriptVersion } from '@apos/shared';
@@ -12,7 +12,7 @@ import { recordFeedback } from '../services/learning.js';
 import { projectPolicy } from '../services/preflight.js';
 import { cleanRespell, speechText, type Respell } from '../services/speech-text.js';
 import { emit } from './events.js';
-import { productionScript } from './production.js';
+import { productionNarration, productionScript } from './production.js';
 import { enqueueJob } from './queue.js';
 
 export { requestMusic } from '../services/music.js';
@@ -32,10 +32,11 @@ export const narrationOf = (s: ScriptVersion): string =>
 /** הקריינות שתוקרא: מהתסריט שההפקה עובדת לפיו; אם אין — מהגרסה המאושרת פנימית; אם אין — מהגרסה האחרונה. הטייס: רק מהתסריט של ההפקה */
 export function narrationSource(ctx: Ctx, projectId: string) {
   const all = listScripts(ctx.db, projectId);
-  const pick = productionScript(ctx, projectId) ?? (ctx.auto ? null : (all.find((s) => s.status === 'internal_approved') ?? all[0] ?? null));
+  const production = productionScript(ctx, projectId);
+  const pick = production ?? (ctx.auto ? null : (all.find((s) => s.status === 'internal_approved') ?? all[0] ?? null));
   if (!pick) return null;
   const source: NarrationSource = pick.status === 'client_approved' ? 'client' : pick.status === 'internal_approved' ? 'internal' : 'draft';
-  return { scriptId: pick.id, version: pick.version, label: `v${pick.label || pick.version}`, source, text: narrationOf(pick) };
+  return { scriptId: pick.id, version: pick.version, label: `v${pick.label || pick.version}`, source, text: (production && productionNarration(ctx, projectId)) ?? narrationOf(pick) };
 }
 
 export function voiceoverTakes(ctx: Ctx, projectId: string): Media[] {

@@ -6,7 +6,7 @@
 import { videoModel, videoResLabel, type DnaStage, type ScriptVersion, type VideoRes } from '@apos/shared';
 import type { Ctx } from '../context.js';
 import { currentStoryboard, getProject, listRefsForStoryboard, listShots } from '../db/repo.js';
-import { externalRequests, latestMedia, productionScript } from '../workflow/production.js';
+import { externalRequests, latestMedia, productionNarration } from '../workflow/production.js';
 import { dnaChecklist } from './dna.js';
 import { decisionsText } from './preflight.js';
 
@@ -166,16 +166,6 @@ function lipsyncTakes(ctx: Ctx, projectId: string, shotIds?: string[]) {
     })
     .filter(Boolean)
     .join('; ');
-}
-
-/** הקריינות של התסריט של ההפקה, שורה לכל סצנה */
-function narration(s: ScriptVersion | null) {
-  if (!s) return '';
-  return s.content.scenes
-    .map((x) => x.narration.trim())
-    .filter((x) => x && !['—', '-', '–'].includes(x))
-    .join('\n')
-    .slice(0, 5000);
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -378,7 +368,7 @@ export function buildAgentPrompt(ctx: Ctx, projectId: string, kind: AgentKind, s
   if (kind === 'final_qa') {
     const mediaId = str(target.input?.mediaId);
     const round = Number(target.input?.round) || 1;
-    const script = narration(productionScript(ctx, projectId));
+    const script = productionNarration(ctx, projectId);
     return join([
       ...common,
       `TASK: final quality check of the rendered film (media ${mediaId}, round ${round}). Watch it and listen to it like the owner would before it goes to the client. You judge only — do not edit, render, approve or upload anything.`,

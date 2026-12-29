@@ -603,6 +603,11 @@ button.chg-dot:hover { background: var(--brand-violet); }
 .shot-thumb-flag { position: absolute; inset-inline: 6px; bottom: 6px; direction: rtl; text-align: right; background: rgba(180, 83, 9, 0.92); color: #fff; font-size: 12px; font-weight: 600; padding: 4px 8px; border-radius: 6px; }
 .shot-meta { padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; }
 .shot-vo { background: var(--surface-2); border-inline-start: 3px solid var(--mark-c); border-radius: var(--r-sm); padding: 4px 8px; color: var(--text); line-height: 1.5; text-align: start; white-space: pre-wrap; }
+/* עריכת קריינות על הכרטיס */
+.shot-vo-wrap, .shot-vo-edit { padding: 0 10px 8px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; cursor: default; }
+.shot-vo-wrap .shot-vo { width: 100%; }
+.shot-vo-edit textarea { width: 100%; min-height: 76px; resize: vertical; font: inherit; font-size: 0.95em; line-height: 1.5; }
+.shot-card.is-hidden > .shot-vo-wrap { opacity: 0.45; }
 .shot-vo.muted { color: var(--faint); border-inline-start-color: var(--border-strong); }
 .shot-editor { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; margin-top: 12px; }
 .preview-box { border: 1px solid var(--border); border-radius: var(--r-md); padding: 10px; display: flex; flex-direction: column; gap: 8px; align-items: center; background: var(--surface-2); }

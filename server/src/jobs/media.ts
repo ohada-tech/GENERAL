@@ -27,7 +27,7 @@ import { paidFileReady, payOnce } from '../services/paid-audio.js';
 import { ffprobeDuration, renderVideo } from '../services/render.js';
 import { speechText } from '../services/speech-text.js';
 import { emit } from '../workflow/events.js';
-import { latestMedia, productionScript } from '../workflow/production.js';
+import { latestMedia, productionNarration } from '../workflow/production.js';
 import type { JobHandler } from './handlers.js';
 
 interface MediaOut {
@@ -228,9 +228,9 @@ const clipGenerate: JobHandler<MediaOut> = {
 };
 
 function approvedScriptText(ctx: Ctx, projectId: string) {
-  const s = productionScript(ctx, projectId);
-  if (!s) throw new GateError('אין תסריט מאושר');
-  return s.content.scenes.map((x) => x.narration.trim()).filter(Boolean).join('\n');
+  const text = productionNarration(ctx, projectId);
+  if (text === null) throw new GateError('אין תסריט מאושר');
+  return text;
 }
 
 /** הקובץ של הספק (קריינות / מוזיקה): נשמר לפני כל דבר אחר, ומשמש בכל הרצה חוזרת של אותו פריט */
