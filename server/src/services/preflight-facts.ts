@@ -122,7 +122,7 @@ function looseValue(key: PolicyKey, raw: string): AutopilotPolicy[PolicyKey] | u
 
 /* ---------- הסרטון הקודם של הלקוח ---------- */
 
-const clientKey = (s: string) =>
+export const clientKey = (s: string) =>
   s
     .normalize('NFKC')
     .replace(/["'`׳״]/g, '')

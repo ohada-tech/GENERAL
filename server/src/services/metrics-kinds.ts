@@ -109,6 +109,7 @@ const ROUTES: Array<[ActionKind | null, string[]]> = [
       'projects/:id/scripts/generate',
       'projects/:id/storyboard/generate',
       'projects/:id/voiceover/generate',
+      'projects/:id/voiceover/auto',
       'projects/:id/agent',
       'projects/:id/production/:stage/start',
       'projects/:id/edit',

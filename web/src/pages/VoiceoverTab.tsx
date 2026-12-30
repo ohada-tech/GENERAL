@@ -1,13 +1,14 @@
 import type { Media } from '@apos/shared';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { AutoVoice, type AutoVoiceView } from '../components/AutoVoice';
 import { Icon } from '../components/Icon';
 import { ConfirmButton, ErrorBox, Field, InlineError, Loading, MoreMenu, Tag } from '../components/ui';
 import { api, useAction, useApi } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
 import type { TabProps } from './ProjectPage';
 
-interface VoiceoverView {
+interface VoiceoverView extends Pick<AutoVoiceView, 'auto' | 'autoTakes'> {
   connected: boolean;
   voiceId: string;
   model: string;
@@ -48,6 +49,11 @@ export function VoiceoverTab({ detail, reload }: TabProps) {
     if (data && !voiceId) setVoiceId(data.voiceId);
     if (data && !model) setModel(data.model);
   }, [data, voiceId, model]);
+  // הקול שנבחר אוטומטית נשמר לפרויקט, והרשימה מציגה אותו
+  const saved = data?.voiceId;
+  useEffect(() => {
+    if (saved) setVoiceId(saved);
+  }, [saved]);
 
   if (loading && !data) return <Loading />;
   if (error && !data) return <ErrorBox error={error} onRetry={reloadVo} />;
@@ -88,6 +94,8 @@ export function VoiceoverTab({ detail, reload }: TabProps) {
         {!v.connected && <div className="notice warn">ElevenLabs לא מחובר — לחץ על "מפתחות" בסרגל העליון והדבק את המפתח מ-elevenlabs.io.</div>}
         <InlineError error={act.error} onClose={act.clearError} />
       </section>
+
+      <AutoVoice projectId={project.id} view={v} onChanged={refresh} />
 
       <section className="card stack">
         <div className="row between wrap gap-s">

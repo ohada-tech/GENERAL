@@ -6,6 +6,7 @@ import { preflightGapsHandler } from '../services/preflight.js';
 import { scriptCalibrateHandler, scriptQaHandler } from '../services/script-calibrate.js';
 import { sfxHandler } from '../services/sfx.js';
 import { storyboardQaHandler } from '../services/storyboard-qa.js';
+import { onVoiceChecked } from '../services/voice-auto.js';
 import { voiceQaHandler } from '../services/voice-qa.js';
 import { voSegmentHandler } from '../services/lipsync.js';
 import { getProject } from '../db/repo.js';
@@ -25,7 +26,15 @@ export const STUDIO_HANDLERS = {
   'dna.learn': dnaLearnHandler,
   'concept.propose': conceptPropose,
   'preflight.gaps': preflightGapsHandler,
-  'voice.qa': voiceQaHandler,
+  'voice.qa': {
+    ...voiceQaHandler,
+    persist: (ctx, job, r) => {
+      const out = voiceQaHandler.persist(ctx, job, r);
+      // "בחר במקומי": הבדיקה ממשיכה לאישור או לטייק נוסף
+      onVoiceChecked(ctx, String(job.payload.mediaId ?? ''));
+      return out;
+    },
+  } satisfies typeof voiceQaHandler,
   'script.calibrate': scriptCalibrateHandler,
   'script.qa': scriptQaHandler,
   'storyboard.qa': storyboardQaHandler,

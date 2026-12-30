@@ -52,6 +52,7 @@ import * as cmd from '../workflow/commands.js';
 import { emit } from '../workflow/events.js';
 import * as prod from '../workflow/production.js';
 import * as vo from '../workflow/voiceover.js';
+import { AUTO_TAKES, autoVoiceState, startAutoVoice } from '../services/voice-auto.js';
 import { importProjects, importStoryboard } from '../workflow/import.js';
 import { restoreDeletedShot } from '../workflow/shot-restore.js';
 import { takeToNewShot } from '../workflow/take-to-shot.js';
@@ -593,7 +594,16 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     prod.reopenStage(ctx, (req.params as any).id, mustStage((req.params as any).stage)),
   );
   // שלב הקריינות (ElevenLabs) — מיד אחרי התסריט, בלי לחכות להנפשה
-  app.get('/api/projects/:id/voiceover', async (req) => vo.voiceoverOverview(ctx, (req.params as any).id));
+  app.get('/api/projects/:id/voiceover', async (req) => ({
+    ...vo.voiceoverOverview(ctx, (req.params as any).id),
+    auto: autoVoiceState(ctx, (req.params as any).id),
+    autoTakes: AUTO_TAKES,
+  }));
+  // "בחר במקומי": קול, הקלטה, בדיקה ואישור בלחיצה אחת
+  app.post('/api/projects/:id/voiceover/auto', async (req, reply) => {
+    reply.code(201);
+    return startAutoVoice(ctx, (req.params as any).id);
+  });
   app.post('/api/projects/:id/voiceover/generate', async (req, reply) => {
     const b = (req.body ?? {}) as { voiceId?: string; model?: string; note?: string; respell?: unknown };
     reply.code(201);

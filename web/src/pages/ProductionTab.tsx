@@ -5,6 +5,7 @@ import { ConfirmButton, Empty, ErrorBox, InlineError, Loading, Modal, MoreMenu, 
 import { api, thumbUrl, useAction, useApi } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
 import type { TabProps } from './ProjectPage';
+import { AutoVoiceStage } from '../components/AutoVoice';
 import { Icon } from '../components/Icon';
 import { HfRouteToggle, hfRouteCost } from '../components/HfRoute';
 import { AgentStageControls, QaBadge, useAgentTasks, type AgentTask } from '../components/AgentTasks';
@@ -325,6 +326,15 @@ export function ProductionTab({ detail, reload, only }: TabProps & { only?: 'ani
           </Link>
         </div>
       </section>}
+
+      {only === 'audio' && (
+        <AutoVoiceStage
+          projectId={project.id}
+          onChanged={async () => {
+            await Promise.all([reloadProd(), reload()]);
+          }}
+        />
+      )}
 
       {/* הסרטון הסופי הוא חלק מהמסירה, לא שלב נפרד */}
       {(only === 'delivery' ? (['editing', 'delivery'] as Stage[]) : only ? [only] : (['animation', 'audio', 'editing', 'delivery'] as Stage[])).map((st) => (

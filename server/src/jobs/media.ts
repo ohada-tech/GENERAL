@@ -26,6 +26,7 @@ import { musicDirection, musicPrompt, musicSeconds } from '../services/music.js'
 import { paidFileReady, payOnce } from '../services/paid-audio.js';
 import { ffprobeDuration, renderVideo } from '../services/render.js';
 import { speechText } from '../services/speech-text.js';
+import { onVoiceRecorded } from '../services/voice-auto.js';
 import { emit } from '../workflow/events.js';
 import { latestMedia, productionNarration } from '../workflow/production.js';
 import type { JobHandler } from './handlers.js';
@@ -318,7 +319,12 @@ const voiceoverGenerate: JobHandler<MediaOut> = {
       prompt: text,
     };
   },
-  persist: persistMedia,
+  persist: (ctx, job, r) => {
+    const out = persistMedia(ctx, job, r);
+    // "בחר במקומי": ההקלטה ממשיכה לבדיקה
+    onVoiceRecorded(ctx, r.mediaId);
+    return out;
+  },
   onFinalFail: failMedia,
 };
 

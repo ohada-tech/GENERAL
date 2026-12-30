@@ -14,6 +14,8 @@ export interface ElevenVoice {
   name: string;
   category: string;
   description: string;
+  /** מין, מבטא, גיל ושפה, כשהקול מתויג */
+  labels?: { gender?: string; accent?: string; age?: string; language?: string };
 }
 
 export interface ScribeWord {
@@ -134,6 +136,7 @@ export class ElevenLabsClient {
       name: String(v.name ?? ''),
       category: String(v.category ?? ''),
       description: String(v.description ?? v.labels?.description ?? ''),
+      labels: Object.fromEntries(['gender', 'accent', 'age', 'language'].filter((k) => v.labels?.[k]).map((k) => [k, String(v.labels[k])])),
     }));
   }
 
