@@ -111,6 +111,17 @@ export function addRevisionItems(ctx: Ctx, roundId: string, notes: string) {
   return mustRound(ctx, roundId);
 }
 
+/** החלפת הרשימה של סבב פתוח (סידור מחדש, ניסוח, מחיקת שורות מיותרות). שורה שלא השתנתה שומרת על הסימון שלה */
+export function replaceRevisionItems(ctx: Ctx, roundId: string, notes: string) {
+  const r = mustRound(ctx, roundId);
+  if (r.closedAt) throw new GateError('הסבב כבר נסגר', 409);
+  const done = new Set(r.items.filter((i) => i.done).map((i) => i.text));
+  const items = parseItems(notes).map((i) => ({ ...i, done: done.has(i.text) }));
+  if (!items.length) throw new GateError('כתוב את הערות הלקוח — שורה לכל הערה', 400);
+  ctx.db.prepare('UPDATE revision_rounds SET items = ? WHERE id = ?').run(json(items), roundId);
+  return mustRound(ctx, roundId);
+}
+
 export function setRevisionItem(ctx: Ctx, roundId: string, index: number, done: boolean) {
   const r = mustRound(ctx, roundId);
   if (!r.items[index]) throw new NotFoundError('הערה');

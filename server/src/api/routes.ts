@@ -206,6 +206,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     return rev.openRevision(ctx, (req.params as any).id, b);
   });
   app.post('/api/revisions/:rid/items', async (req) => rev.addRevisionItems(ctx, (req.params as any).rid, String(((req.body ?? {}) as { notes?: string }).notes ?? '')));
+  app.put('/api/revisions/:rid/items', async (req) => rev.replaceRevisionItems(ctx, (req.params as any).rid, String(((req.body ?? {}) as { notes?: string }).notes ?? '')));
   app.post('/api/revisions/:rid/items/:i', async (req) =>
     rev.setRevisionItem(ctx, (req.params as any).rid, Number((req.params as any).i), Boolean(((req.body ?? {}) as { done?: boolean }).done)),
   );
