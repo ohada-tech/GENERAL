@@ -11,6 +11,7 @@ import {
   hfVideoCredits,
   hfVideoRes,
   isFaceShot,
+  isGenerativeShot,
   isVideoRes,
   videoModel,
   videoModelForShot,
@@ -70,6 +71,32 @@ function load(defaultRoute: Route): Cfg {
 
 const GROUP_HE: Record<Group, string> = { all: 'כל השוטים', faces: 'שוטי פנים', others: 'שאר השוטים (בלי פנים)' };
 
+/** כל האפשרויות גלויות כשורת כפתורים (לא בתפריט נפתח), וההסבר של מה שנבחר לידן */
+function Chips(props: { label: string; title: string; value: string; disabled?: boolean; options: Array<{ id: string; label: string; hint?: string }>; onPick: (id: string) => void }) {
+  const hint = props.options.find((o) => o.id === props.value)?.hint;
+  return (
+    <div className="row gap-s wrap" role="group" aria-label={props.label} style={{ alignItems: 'center' }}>
+      <span className="small muted" style={{ minWidth: 62 }}>
+        {props.title}
+      </span>
+      {props.options.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          className={`btn btn-sm ${o.id === props.value ? 'btn-primary' : ''}`}
+          aria-pressed={o.id === props.value}
+          disabled={props.disabled}
+          title={o.hint}
+          onClick={() => props.onPick(o.id)}
+        >
+          {o.label}
+        </button>
+      ))}
+      {hint && !props.disabled && <span className="small muted">{hint}</span>}
+    </div>
+  );
+}
+
 export function AnimationRunPanel(props: {
   projectId: string;
   items: Array<{ shotId: string | null; media: Media | null }>;
@@ -80,6 +107,8 @@ export function AnimationRunPanel(props: {
   agentActive: boolean;
   busy: boolean;
   onChanged: () => Promise<void> | void;
+  /** רץ לפני ההרצה, באותה לחיצה (אישור הסטורי בורד הקיים). נכשל — ההנפשה לא יוצאת */
+  before?: () => Promise<unknown>;
 }) {
   const [cfg, setCfg] = useState<Cfg>(() => load(props.defaultRoute));
   const act = useAction();
@@ -97,7 +126,8 @@ export function AnimationRunPanel(props: {
   const waiting = props.items
     .filter((i) => i.shotId && (!i.media || i.media.status === 'failed' || i.media.status === 'rejected'))
     .map((i) => byId.get(i.shotId!))
-    .filter((s): s is Shot => !!s);
+    // שוט ידני / מושן בקוד לא נשלח למודל, ולכן גם לא נספר כאן
+    .filter((s): s is Shot => !!s && isGenerativeShot(s, 'clip'));
   if (!waiting.length) return null;
   const shotsOf = (g: Group) => (g === 'all' ? waiting : waiting.filter((s) => isFaceShot(s) === (g === 'faces')));
   const groups: Group[] = cfg.mode === 'all' ? ['all'] : (['faces', 'others'] as Group[]).filter((g) => shotsOf(g).length > 0);
@@ -134,6 +164,7 @@ export function AnimationRunPanel(props: {
 
   const launch = (scope: 'pilot' | 'all') =>
     act.run(async () => {
+      await props.before?.();
       if (credit.length) await api.post(`/api/projects/${props.projectId}/production/animation/hf-run`, { scope, custom: true, ...body(credit) });
       if (unlimited.length) await api.post(`/api/projects/${props.projectId}/agent`, { kind: 'hf_unlimited', stage: 'animation', scope, ...body(unlimited) });
       await props.onChanged();
@@ -174,29 +205,40 @@ export function AnimationRunPanel(props: {
       {(cfg.mode === 'all' ? (['all'] as Group[]) : (['faces', 'others'] as Group[])).map((g) => {
         const list = shotsOf(g);
         return (
-          <div key={g} className="row gap-s wrap" style={{ alignItems: 'center' }} title={list.length ? `שוטים: ${list.map((s) => s.number).join(', ')}` : undefined}>
-            <span className="small" style={{ minWidth: 150 }}>
+          <div key={g} className="stack anim-run-group" title={list.length ? `שוטים: ${list.map((s) => s.number).join(', ')}` : undefined}>
+            <strong className="small">
               {GROUP_HE[g]} ({list.length})
-            </span>
-            <select aria-label={`מסלול · ${GROUP_HE[g]}`} value={cfg[g].route} disabled={!list.length} onChange={(e) => setGroup(g, { route: e.target.value as Route })}>
-              <option value="unlimited">אנלימיטד (0 קרדיטים)</option>
-              <option value="credits">קרדיטים</option>
-            </select>
-            <select aria-label={`מודל · ${GROUP_HE[g]}`} value={cfg[g].model} disabled={!list.length} onChange={(e) => setGroup(g, { model: e.target.value })}>
-              <option value="">לפי ההמלצה בכל שוט</option>
-              {VIDEO_MODELS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-            <select aria-label={`איכות · ${GROUP_HE[g]}`} title="איכות ההנפשה" value={cfg[g].res} disabled={!list.length} onChange={(e) => setGroup(g, { res: e.target.value as VideoRes })}>
-              {VIDEO_RESOLUTIONS.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
+            </strong>
+            <Chips
+              label={`מסלול · ${GROUP_HE[g]}`}
+              title="איך להריץ"
+              value={cfg[g].route}
+              disabled={!list.length}
+              options={[
+                { id: 'unlimited', label: 'אנלימיטד · 0 קרדיטים', hint: 'Claude מריץ בדפדפן, בלי עלות, לאט יותר' },
+                { id: 'credits', label: 'קרדיטים · CLI', hint: 'רץ מהמחשב דרך ה-CLI, מהיר, לפי המחיר שמוצג' },
+              ]}
+              onPick={(v) => setGroup(g, { route: v as Route })}
+            />
+            <Chips
+              label={`מודל · ${GROUP_HE[g]}`}
+              title="מודל"
+              value={cfg[g].model}
+              disabled={!list.length}
+              options={[
+                { id: '', label: 'לפי ההמלצה בכל שוט', hint: 'שוט בלי המלצה ירוץ ב-Kling 3.0' },
+                ...VIDEO_MODELS.map((m) => ({ id: m.id, label: m.label.split(' · ')[0], hint: m.label.split(' · ').slice(1).join(' · ') })),
+              ]}
+              onPick={(v) => setGroup(g, { model: v })}
+            />
+            <Chips
+              label={`איכות · ${GROUP_HE[g]}`}
+              title="איכות"
+              value={cfg[g].res}
+              disabled={!list.length}
+              options={VIDEO_RESOLUTIONS.map((r) => ({ id: r.id, label: r.label }))}
+              onPick={(v) => setGroup(g, { res: v as VideoRes })}
+            />
             {list.length > 0 && resNote(g) && <span className="small muted">{resNote(g)}</span>}
             {list.length > 0 && cfg[g].route === 'credits' && <span className="small muted">~{hfCostLabel(creditsOf(g, 'all'))}</span>}
             {!list.length && <span className="small muted">אין שוטים שמחכים</span>}

@@ -25,6 +25,7 @@ import type { TabProps } from './ProjectPage';
 import { Icon } from '../components/Icon';
 import { HfRouteToggle, hfRouteCost } from '../components/HfRoute';
 import { LikeButton } from '../components/LikeButton';
+import { boardImages } from '../components/ApproveBoard';
 import { ImagesStageBar, ShotFrameControls, useProduction } from './ProductionTab';
 
 interface StoryboardData {
@@ -477,7 +478,15 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           היא תחליף את התמונה הישנה כאן ברגע שתעלה, אין צורך ללחוץ שוב. אפשר להמשיך לכתוב הערות על שוטים אחרים — הן נכנסות לאותו תור.
         </div>
       )}
-      {sb.status !== 'superseded' && <ImagesStageBar p={prod} detail={detail} />}
+      {sb.status !== 'superseded' && <ImagesStageBar
+          p={prod}
+          detail={detail}
+          board={boardImages(
+            shots,
+            (s) => (data?.frames?.[s.id] ? data.frames[s.id].status !== 'rejected' : !!s.previewAssetId),
+            (s) => imgOutdated(s.id) || !!imageQueued[s.id] || fixing.has(s.id) || needsRevision.includes(s),
+          )}
+        />}
       {data?.scriptRefresh && sb.status !== 'superseded' ? (
         <div className="notice warn row gap-s wrap" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
           <span>

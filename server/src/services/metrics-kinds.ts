@@ -70,6 +70,7 @@ const ROUTES: Array<[ActionKind | null, string[]]> = [
       'projects/:id/shots/approve-all',
       'projects/:id/production/:stage/approve',
       'projects/:id/production/:stage/approve-qa-passed',
+      'projects/:id/production/images/approve-existing',
       'media/:mid/approve',
     ],
   ],

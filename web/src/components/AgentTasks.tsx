@@ -46,6 +46,8 @@ export function AgentStageControls(props: {
   qaPassed?: number;
   /** בהנפשה: כפתורי ההרצה נמצאים בפאנל ההנפשה המותאמת */
   hideRun?: boolean;
+  /** יש פעולה ראשית אחרת בשלב (אישור התמונות הקיימות) — כפתור ההרצה לא מודגש */
+  quietRun?: boolean;
   onChanged: () => Promise<void> | void;
 }) {
   const act = useAction();
@@ -63,7 +65,7 @@ export function AgentStageControls(props: {
       <div className="row gap-s wrap">
         {props.route === 'unlimited' && props.canRun && !active && !props.hideRun && (
           <>
-            <button className="btn btn-primary" disabled={act.busy} onClick={() => send('hf_unlimited', 'pilot', `Claude ייצר בהיגספילד באנלימיטד (0 קרדיטים) — שוט אחד לפיילוט. להתחיל?`)}>
+            <button className={`btn ${props.quietRun ? '' : 'btn-primary'}`} disabled={act.busy} onClick={() => send('hf_unlimited', 'pilot', `Claude ייצר בהיגספילד באנלימיטד (0 קרדיטים) — שוט אחד לפיילוט. להתחיל?`)}>
               <Icon n="play" /> פיילוט באנלימיטד: שוט אחד
             </button>
             <button className="btn" disabled={act.busy} onClick={() => send('hf_unlimited', 'all', `Claude ייצר בהיגספילד באנלימיטד (0 קרדיטים) את כל ה${what} שמחכים. להתחיל?`)}>

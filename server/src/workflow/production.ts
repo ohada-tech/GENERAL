@@ -31,7 +31,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { GateError, NotFoundError, type Ctx } from '../context.js';
 import { json, parse, tx, uid } from '../db/db.js';
-import { currentStoryboard, getMedia, getProject, getShot, listGates, listMedia, listScripts, listShots } from '../db/repo.js';
+import { currentStoryboard, getAssetRow, getMedia, getProject, getShot, listGates, listMedia, listScripts, listShots } from '../db/repo.js';
 import { emit } from './events.js';
 import { enqueueJob } from './queue.js';
 
@@ -760,6 +760,70 @@ export function approveStage(ctx: Ctx, projectId: string, stage: ProductionStage
     return { stage, approved: true };
   });
   return result;
+}
+
+/**
+ * "אשר סטורי בורד קיים": התמונות שכבר על השוטים (previewAssetId) הופכות לתמונות המאושרות של הסטורי בורד, בלי לייצר מחדש.
+ * אותו קובץ, שורת מדיה חדשה. שוט שכבר יש לו טייק של ההפקה נשאר איתו. חסרה תמונה באחד השוטים — לא נוגעים בכלום.
+ */
+export function adoptBoardImages(ctx: Ctx, projectId: string, actor = ctx.config.ownerName): number {
+  mustProject(ctx, projectId);
+  const sb = currentStoryboard(ctx.db, projectId);
+  if (!sb) throw new GateError('אין סטורי בורד לאישור');
+  const shots = listShots(ctx.db, sb.id);
+  if (!shots.length) throw new GateError('אין שוטים בסטורי בורד');
+  const { latest } = latestMedia(ctx, projectId);
+  const old = new Set([...outdatedFrameShots(ctx, projectId), ...stalePreviewShots(ctx, projectId)]);
+  const nums = (list: Shot[]) => list.map((s) => s.number).join(', ');
+  const stale = shots.filter((s) => old.has(s.id));
+  if (stale.length) throw new GateError(`שוטים ${nums(stale)} תוקנו ומחכים לתמונה חדשה — אי אפשר לאשר את התמונה הישנה`);
+  const running = shots.filter((s) => latest.get(`frame:${s.id}`)?.status === 'generating');
+  if (running.length) throw new GateError(`התמונה של שוטים ${nums(running)} עדיין נוצרת`);
+  const assetOf = (s: Shot) => {
+    const a = s.previewAssetId ? getAssetRow(ctx.db, s.previewAssetId) : null;
+    return a && String(a.mime).startsWith('image/') && fs.existsSync(a.stored_path) ? a : null;
+  };
+  const adopt: Array<{ shot: Shot; asset: NonNullable<ReturnType<typeof assetOf>> }> = [];
+  const missing: Shot[] = [];
+  for (const s of shots) {
+    const m = latest.get(`frame:${s.id}`);
+    if (m && (m.status === 'ready' || m.status === 'approved')) continue;
+    // טייק שנדחה = אוהד ביקש תמונה אחרת — לא חוזרים בשקט לתמונה הישנה
+    const asset = m?.status === 'rejected' ? null : assetOf(s);
+    if (asset) adopt.push({ shot: s, asset });
+    else missing.push(s);
+  }
+  if (missing.length) throw new GateError(`לשוטים ${nums(missing)} אין תמונה — צריך תמונה לכל שוט לפני שעוברים להנפשה`);
+  if (!adopt.length) return 0;
+  return tx(ctx.db, () => {
+    for (const { shot, asset } of adopt) {
+      ctx.db
+        .prepare(
+          `INSERT INTO media (id, project_id, shot_id, kind, version, status, provider, model, prompt, params, asset_id, note, created_at, updated_at)
+           VALUES (?, ?, ?, 'frame', ?, 'approved', 'manual', ?, ?, ?, ?, 'התמונה מהסטורי בורד', ?, ?)`,
+        )
+        .run(
+          uid(),
+          projectId,
+          shot.id,
+          nextVersion(ctx, projectId, 'frame', shot.id),
+          shot.imageModel || 'סטורי בורד',
+          shot.imagePrompt,
+          json({ source: 'storyboard', shotSignature: frameSignature(shot) }),
+          asset.id,
+          ts(ctx),
+          ts(ctx),
+        );
+    }
+    emit(ctx, {
+      projectId,
+      type: 'media.approved',
+      actor,
+      message: `${adopt.length} תמונות מהסטורי בורד אושרו כתמונות של ההפקה, בלי יצירה מחדש`,
+      payload: { count: adopt.length, source: 'storyboard' },
+    });
+    return adopt.length;
+  });
 }
 
 /** "בוצע מחוץ למערכת": השלב נעשה ידנית (Higgsfield, עריכה בתוכנה אחרת) — מסמנים אותו כמאושר בלי פריטים */

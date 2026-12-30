@@ -1,6 +1,6 @@
 import { hfCostLabel, mediaEngine, STAGE_BY_KEY, type CostEstimate, type Media, type MediaKind, type Shot } from '@apos/shared';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ConfirmButton, Empty, ErrorBox, InlineError, Loading, Modal, MoreMenu, Tag } from '../components/ui';
 import { api, thumbUrl, useAction, useApi } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
@@ -9,6 +9,7 @@ import { Icon } from '../components/Icon';
 import { HfRouteToggle, hfRouteCost } from '../components/HfRoute';
 import { AgentStageControls, QaBadge, useAgentTasks, type AgentTask } from '../components/AgentTasks';
 import { AnimationRunPanel } from '../components/AnimationRunPanel';
+import { ApproveBoardButton, type BoardImages } from '../components/ApproveBoard';
 import { LikeButton } from '../components/LikeButton';
 import '../shot-history.css';
 
@@ -113,14 +114,14 @@ function stageCardProps(st: Stage, o: Overview, p: Production, detail: TabProps[
 }
 
 /** תמונות השוטים, בתוך הסטורי בורד: כותרת וכפתורים. התמונות עצמן בכרטיסי השוטים */
-export function ImagesStageBar({ p, detail }: { p: Production; detail: TabProps['detail'] }) {
+export function ImagesStageBar({ p, detail, board }: { p: Production; detail: TabProps['detail']; board?: BoardImages }) {
   const o = p.prod.data;
   const v = o?.stages.find((s) => s.stage === 'images');
-  // הסטורי בורד עוד פתוח ואין תמונות: אין מה לעשות בשלב הזה, והשוטים עולים למעלה
-  if (!o || (v && !v.canStart && !v.gate?.approvedAt && !v.items.some((i) => i.media))) return null;
+  // הסטורי בורד עוד פתוח ואין תמונות (גם לא תמונות שעל השוטים עצמם): אין מה לעשות בשלב הזה, והשוטים עולים למעלה
+  if (!o || (v && !board?.withImage && !v.canStart && !v.gate?.approvedAt && !v.items.some((i) => i.media))) return null;
   return (
     <>
-      <StageCard {...stageCardProps('images', o, p, detail)} hideGrid />
+      <StageCard {...stageCardProps('images', o, p, detail)} hideGrid board={board} />
       <InlineError error={p.act.error} onClose={p.act.clearError} />
     </>
   );
@@ -396,7 +397,10 @@ function StageCard(props: {
   onAgentChanged: () => Promise<void> | void;
   /** בסטורי בורד: בלי רשת התוצרים — התמונות מוצגות בכרטיסי השוטים */
   hideGrid?: boolean;
+  /** התמונות שכבר על השוטים — לכפתור "אשר סטורי בורד קיים" */
+  board?: BoardImages;
 }) {
+  const navigate = useNavigate();
   const { view: v, next } = props;
   const t = TITLE[v.stage];
   const approved = !!v.gate?.approvedAt;
@@ -414,6 +418,12 @@ function StageCard(props: {
   const liked = useApi<Media[]>(likeStage ? `/api/projects/${props.projectId}/media/liked?stage=animation` : null, { pollMs: 5000 });
   const likedList = liked.data ?? [];
   const showLiked = likeStage && likedOnly;
+
+  // יש כבר תמונות בסטורי בורד: האישור שלהן והמעבר להנפשה הם הפעולה הראשית כאן
+  const board = props.external && v.stage === 'images' && props.board?.withImage ? props.board : null;
+  const boardReady = !!board && !board.blocked;
+  const activeIn = (stage: Stage) => props.agentTasks.some((t) => t.stage === stage && t.kind === 'hf_unlimited' && (t.status === 'queued' || t.status === 'running'));
+  const hfActive = (s?: StageView) => s?.hfRun?.status === 'queued' || s?.hfRun?.status === 'running';
 
   const nextHint = !(props.autoAdvance && next && next.stage !== 'delivery' && next.fullEstimate.lines.length)
     ? ''
@@ -454,6 +464,20 @@ function StageCard(props: {
               {likedOnly ? <><Icon n="heartFill" /></> : <><Icon n="heart" /></>} רק לייקים ({likedList.length})
             </button>
           )}
+          {board && (
+            <ApproveBoardButton
+              projectId={props.projectId}
+              board={board}
+              approved={approved}
+              imagesActive={activeIn('images') || hfActive(v)}
+              clips={next?.items ?? []}
+              defaultRoute={props.hfRoute}
+              hfActive={hfActive(next)}
+              agentActive={activeIn('animation')}
+              onChanged={props.onAgentChanged}
+              onDone={() => navigate(`/projects/${props.projectId}/animation`)}
+            />
+          )}
           {props.external && (v.stage === 'images' || v.stage === 'animation') && (
             <HfRunControls view={v} route={props.hfRoute} busy={props.busy} missing={missing} approved={approved} onRun={props.onHfRun} statusOnly={v.stage === 'animation'} />
           )}
@@ -463,7 +487,7 @@ function StageCard(props: {
               {v.pendingEstimate.usd > 0 ? ` · ~${usd(v.pendingEstimate.usd)}` : ''}
             </button>
           )}
-          {v.stage !== 'delivery' && allReady && !approved && (
+          {v.stage !== 'delivery' && allReady && !approved && !board && (
             <button className="btn btn-primary" disabled={props.busy} onClick={props.onApprove}>
               <Icon n="check" /> אשר {t.title}
               {nextHint}
@@ -513,6 +537,7 @@ function StageCard(props: {
       {props.external && (v.stage === 'images' || v.stage === 'animation') && (
         <AgentStageControls
           hideRun={v.stage === 'animation'}
+          quietRun={boardReady}
           projectId={props.projectId}
           stage={v.stage}
           tasks={props.agentTasks}

@@ -40,12 +40,13 @@ import {
   listScripts,
   nextScriptVersion,
   listAllShots,
+  listGates,
   listShots,
   STORYBOARD_CONTAINER_SOURCE,
 } from '../db/repo.js';
 import { emit } from './events.js';
 import { enqueueJob } from './queue.js';
-import { approveStage, boardCarriesNarration, frameSignature, handledRevisionShots, latestMedia, outdatedFrameShots, stalePreviewShots, type ProductionStage } from './production.js';
+import { adoptBoardImages, approveStage, boardCarriesNarration, frameSignature, handledRevisionShots, latestMedia, outdatedFrameShots, stalePreviewShots, type ProductionStage } from './production.js';
 import { regenerateFixedShots } from '../services/actions.js';
 import { pendingImageShots } from '../services/agent-tasks.js';
 
@@ -1222,6 +1223,36 @@ export function approveProductionStage(ctx: Ctx, projectId: string, stage: Produ
     }
   }
   return approveStage(ctx, projectId, stage, note);
+}
+
+/**
+ * "אשר סטורי בורד קיים": לחיצה אחת שמאשרת את הסטורי בורד (אם הוא עוד פתוח), לוקחת את התמונות שכבר בו
+ * כתמונות המאושרות, ומאשרת את שלב התמונות — כדי שאפשר יהיה להנפיש. הכל או כלום. לחיצה חוזרת לא עושה כלום.
+ */
+export function approveExistingBoard(ctx: Ctx, projectId: string) {
+  const project = getProject(ctx.db, projectId);
+  if (!project) throw new NotFoundError('פרויקט');
+  const sb = currentStoryboard(ctx.db, projectId);
+  if (!sb) throw new GateError('אין סטורי בורד לאישור');
+  if (sb.status === 'approved' && listGates(ctx.db, projectId).images?.approvedAt) return { approved: true, adopted: 0 };
+  // תיקון או הרצת תמונות שעוד בדרך היו מחליפים תמונה מאושרת אחרי שההנפשה כבר התחילה
+  const busy = ctx.db
+    .prepare(
+      `SELECT 1 FROM agent_tasks WHERE project_id = ? AND kind = 'hf_unlimited' AND stage = 'images' AND status IN ('queued','running')
+       UNION ALL SELECT 1 FROM hf_runs WHERE project_id = ? AND stage = 'images' AND status IN ('queued','running')
+       UNION ALL SELECT 1 FROM shot_image_retry WHERE project_id = ? LIMIT 1`,
+    )
+    .get(projectId, projectId, projectId);
+  if (busy || activeShotFixes(ctx, projectId).size) throw new GateError('יש תמונות שעוד נוצרות או מתוקנות — חכה שיסתיימו, או עצור את ההרצה');
+  const handled = handledRevisionShots(ctx, projectId);
+  const unfixed = listShots(ctx.db, sb.id).filter((s) => s.approval === 'needs_revision' && !handled.has(s.id));
+  if (unfixed.length) throw new GateError(`יש שוטים עם הערת תיקון שעוד לא טופלה (${unfixed.map((s) => s.number).join(', ')})`);
+  return tx(ctx.db, () => {
+    // קודם התמונות ואז האישור: כך אישור הסטורי בורד לא פותח הרצת תמונות לשוטים שכבר יש להם תמונה
+    const adopted = adoptBoardImages(ctx, projectId);
+    approveProductionStage(ctx, projectId, 'images');
+    return { approved: true, adopted };
+  });
 }
 
 export function reopenStoryboard(ctx: Ctx, projectId: string) {

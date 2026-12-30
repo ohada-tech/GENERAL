@@ -286,6 +286,10 @@ export function computeProjectState(input: StateInput): ProjectState {
       } else if (total > 0 && ready === total) {
         set(key, { status: 'waiting_internal', detail: `כל ${total} הפריטים מוכנים — בדוק ואשר`, milestones });
         actions.push({ kind: 'approval', stage: key, label: `בדוק ואשר את ${LABEL[key]}`, tab: TAB[key] });
+      } else if (key === 'images' && prod?.generator === 'higgsfield' && created === 0 && shots.length > 0 && shots.every((s) => !!s.previewAssetId)) {
+        // התמונות כבר על השוטים בסטורי בורד: הצעד הוא לאשר אותן ולהנפיש, לא לייצר הכל מחדש
+        set(key, { status: 'waiting_internal', detail: `${total} תמונות כבר בסטורי בורד — אשר אותן ועבור להנפשה`, milestones });
+        actions.push({ kind: 'approval', stage: key, label: 'אשר סטורי בורד קיים ועבור להנפשה', tab: TAB[key] });
       } else {
         const external = prod?.generator === 'higgsfield' && (key === 'images' || key === 'animation');
         const blockedKie = !external && !prod?.kieConfigured && key !== 'editing' && key !== 'audio';

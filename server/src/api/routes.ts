@@ -580,6 +580,8 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/api/projects/:id/production/:stage/approve-qa-passed', async (req) =>
     prod.approveQaPassed(ctx, (req.params as any).id, mustStage((req.params as any).stage)),
   );
+  // התמונות שכבר בסטורי בורד מאושרות כמו שהן, והפרויקט עובר להנפשה
+  app.post('/api/projects/:id/production/images/approve-existing', async (req) => cmd.approveExistingBoard(ctx, (req.params as any).id));
   app.post('/api/projects/:id/production/:stage/approve', async (req) =>
     cmd.approveProductionStage(ctx, (req.params as any).id, mustStage((req.params as any).stage), ((req.body ?? {}) as Body).note ?? ''),
   );
