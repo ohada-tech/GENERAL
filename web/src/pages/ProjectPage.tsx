@@ -1,7 +1,7 @@
 import {
   resumeStage,
   STAGE_BY_KEY,
-  STAGE_KEYS,
+  stageHome,
   STAGES,
   STATUS_LABELS,
   type Approval,
@@ -65,13 +65,13 @@ const EXTRA_TABS: Array<{ key: string; label: string; icon: string }> = [
 ];
 
 /** כל שלב — עמוד משלו (אוהד 11.12: לחיצה על "הנפשה" סימנה גם את שלושת השלבים שאחריה, כי כולם חלקו לשונית אחת) */
-const STAGE_TAB: Partial<Record<StageKey, string>> = Object.fromEntries(STAGE_KEYS.map((k) => [k, k]));
+const STAGE_TAB: Partial<Record<StageKey, string>> = Object.fromEntries(STAGES.map((s) => [s.key, s.key]));
 /** שלבי ההפקה — כל אחד מהם עמוד של כרטיס שלב יחיד */
-const PROD_STAGES = ['animation', 'audio', 'editing', 'delivery'] as const;
+const PROD_STAGES = ['animation', 'audio', 'delivery'] as const;
 type ProdStage = (typeof PROD_STAGES)[number];
 const isProdStage = (t: string): t is ProdStage => (PROD_STAGES as readonly string[]).includes(t);
-/** שלבים שחיים בתוך הסטורי בורד (רפרנסים ותמונות לכל שוט) — אותו מסך, גלילה לחלק של השלב */
-const SB_STAGES = new Set(['storyboard', 'references', 'images']);
+/** שלבים שכבר לא מוצגים (אוהד 30.12): קישור ישן נפתח במסך שהם גרים בו */
+const OLD_TABS = new Set(['references', 'images', 'editing']);
 
 export function ProjectPage({ health }: { health: Health | null }) {
   const { id, tab: tabParam } = useParams();
@@ -90,7 +90,7 @@ export function ProjectPage({ health }: { health: Health | null }) {
   // ?at=<שלב>: אחרי הפתיחה גוללים לכרטיס של השלב שבו הפרויקט עומד (הנפשה / סאונד / עריכה / מסירה / תמונות),
   // כי כמה שלבים חולקים לשונית אחת. גוללים פעם אחת ומורידים את הפרמטר, כדי שהרענון לא יקפיץ שוב.
   const [search, setSearch] = useSearchParams();
-  const at = search.get('at') ?? (tab === 'references' || tab === 'images' ? tab : null);
+  const at = search.get('at');
   useEffect(() => {
     if (!at) return;
     let tries = 0;
@@ -128,10 +128,11 @@ export function ProjectPage({ health }: { health: Health | null }) {
   }
   // קישורים ישנים ל"הפקה" (התראות, טייס, דשבורד): לשלב ההפקה שביקשו (?at=) או לזה שהפרויקט עומד בו
   if (tab === 'production') {
-    const want = at && STAGE_TAB[at as StageKey] ? at : resumeStage(state.stages);
-    const to = isProdStage(want) || want === 'images' || want === 'references' ? want : 'animation';
-    return <Navigate replace to={`/projects/${project.id}/${to}`} />;
+    const want = at ? stageHome(at as StageKey) : resumeStage(state.stages);
+    const to = isProdStage(want) || (at && want === 'storyboard') ? want : 'animation';
+    return <Navigate replace to={`/projects/${project.id}/${to}${at === 'images' ? '?at=images' : ''}`} />;
   }
+  if (OLD_TABS.has(tab)) return <Navigate replace to={`/projects/${project.id}/${stageHome(tab as StageKey)}${tab === 'images' ? '?at=images' : ''}`} />;
 
   const setPipeline = async (action: 'pause' | 'resume' | 'stop') => {
     await pipeline.run(() => api.post(`/api/projects/${project.id}/pipeline`, { action }));
@@ -203,7 +204,7 @@ export function ProjectPage({ health }: { health: Health | null }) {
                   <label className="phb-stage" title="הפרויקט התקדם מחוץ למערכת? בחר עד איפה הוא הגיע, והאחוז יתעדכן">
                     <span>איפה הפרויקט בפועל</span>
                     <select
-                      value={project.settings.externalStage ?? ''}
+                      value={project.settings.externalStage ? stageHome(project.settings.externalStage) : ''}
                       disabled={pipeline.busy}
                       onChange={async (e) => {
                         await pipeline.run(() => api.patch(`/api/projects/${project.id}`, { settings: { externalStage: e.target.value } }));
@@ -246,7 +247,7 @@ export function ProjectPage({ health }: { health: Health | null }) {
         {tab === 'brief' && <BriefTab {...props} />}
         {tab === 'script' && <ScriptTab {...props} />}
         {tab === 'voiceover' && <VoiceoverTab {...props} />}
-        {SB_STAGES.has(tab) && <StoryboardTab {...props} />}
+        {tab === 'storyboard' && <StoryboardTab {...props} />}
         {isProdStage(tab) && <ProductionTab {...props} only={tab} />}
         {tab === 'review' && <ReviewTab {...props} />}
         {tab === 'autopilot' && <AutopilotTab {...props} />}

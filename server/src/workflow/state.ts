@@ -4,7 +4,9 @@
  * ולכן תמיד משקף את המצב האמיתי.
  */
 import {
+  ALL_STAGES,
   JOB_STAGE,
+  stageHome,
   STAGES,
   STAGE_KEYS,
   validateBrief,
@@ -54,8 +56,18 @@ export interface ProductionSummary {
   storyboardEditing?: boolean;
 }
 
-/** כל שלב — עמוד משלו בממשק (/projects/:id/<שלב>) */
-const TAB: Record<StageKey, string> = Object.fromEntries(STAGE_KEYS.map((k) => [k, k])) as Record<StageKey, string>;
+/** כל שלב מוצג — עמוד משלו בממשק (/projects/:id/<שלב>); התמונות נמצאות בסטורי בורד והסרטון הסופי במסירה */
+const TAB: Record<StageKey, string> = Object.fromEntries(STAGE_KEYS.map((k) => [k, stageHome(k)])) as Record<StageKey, string>;
+
+/** מצב שלב מוצג מתוך שני שלבי מנוע עוקבים: הראשון שעוד פתוח קובע. מסירה שאושרה סוגרת גם סרטון שלא אושר במערכת */
+function fold(first: StageState, second: StageState, key: StageKey, also?: StageState): StageState {
+  const blocked = [first, second, also].find((s) => s?.status === 'blocked');
+  const closed = key === 'delivery' && second.status === 'completed';
+  let shown = blocked ?? (first.status !== 'completed' && !closed ? first : second);
+  // החלק הראשון נסגר והשני עוד לא התחיל: השלב באמצע, לא "טרם התחיל"
+  if (shown === second && second.status === 'not_started') shown = { ...second, status: 'in_progress' };
+  return { ...shown, key, worked: first.worked || second.worked || undefined, milestones: [...first.milestones, ...second.milestones] };
+}
 
 function latestJobFor(jobs: Job[], stage: StageKey) {
   // תיקון שוט בודד (shot.revise) לא קובע את מצב השלב כולו — הוא מוצג על כרטיס השוט
@@ -73,7 +85,7 @@ export function computeProjectState(input: StateInput): ProjectState {
   const stages: Record<string, StageState> = {};
 
   const set = (key: StageKey, s: Omit<StageState, 'key' | 'availability' | 'blockedReason'> & { blockedReason?: string | null }) => {
-    const def = STAGES.find((d) => d.key === key)!;
+    const def = ALL_STAGES.find((d) => d.key === key)!;
     stages[key] = { key, availability: def.availability, blockedReason: s.blockedReason ?? null, ...s };
   };
   const jobRunningDetail = (j: Job) =>
@@ -236,14 +248,14 @@ export function computeProjectState(input: StateInput): ProjectState {
         detail: `${covered}/${shots.length} שוטים עם רפרנס מאושר · לא חובה — מה שיאושר ישמש כתמונת ייחוס`,
         milestones,
       });
-      if (pending) actions.push({ kind: 'approval', stage: 'references', label: `סקור ${pending} רפרנסים מועמדים`, tab: 'storyboard' });
     }
   }
 
   /* 05–09 — הפקה אוטומטית */
   {
     const prod = input.production;
-    const LABEL: Record<string, string> = { images: 'התמונות', animation: 'ההנפשה', audio: 'הסאונד', editing: 'העריכה', delivery: 'המסירה' };
+    const LABEL: Record<string, string> = { images: 'התמונות', animation: 'ההנפשה', audio: 'הסאונד', editing: 'הסרטון הסופי', delivery: 'המסירה' };
+    const MADE: Record<string, string> = { images: 'תמונות מוכנות', editing: 'הסרטון מוכן' };
     let prevDone = sbDone || !!prod?.storyboardEditing;
     for (const ps of prod?.stages ?? []) {
       const key = ps.stage as StageKey;
@@ -256,8 +268,8 @@ export function computeProjectState(input: StateInput): ProjectState {
         key === 'delivery'
           ? [{ label: 'הסרטון אושר ע"י הלקוח', done: ps.approved }]
           : [
-              { label: `נוצרו (${ready}/${total})`, done: total > 0 && ready === total },
-              { label: 'השלב אושר', done: ps.approved },
+              { label: `${MADE[key] ?? 'נוצרו'} (${ready}/${total})`, done: total > 0 && ready === total },
+              { label: key === 'images' ? 'התמונות אושרו' : key === 'editing' ? 'הסרטון אושר' : 'השלב אושר', done: ps.approved },
             ];
       if (ps.approved) {
         set(key, { status: 'completed', detail: key === 'delivery' ? 'הסרטון נמסר ואושר ע"י הלקוח' : `אושר (${total} פריטים)`, milestones });
@@ -293,7 +305,9 @@ export function computeProjectState(input: StateInput): ProjectState {
             ? `Higgsfield: לייצר ולהעלות את ${LABEL[key]}`
             : blockedKie
               ? 'חבר מפתח KIE כדי ליצור תמונות, וידאו וסאונד'
-              : `הפעל את ${LABEL[key]} (~$${ps.pendingUsd})`,
+              : key === 'editing'
+                ? 'הרכב את הסרטון הסופי (ללא עלות)'
+                : `הפעל את ${LABEL[key]} (~$${ps.pendingUsd})`,
           tab: TAB[key],
         });
       }
@@ -302,7 +316,7 @@ export function computeProjectState(input: StateInput): ProjectState {
       prevDone = ps.approved;
     }
     if (!prod) {
-      for (const def of STAGES.filter((d) => ['images', 'animation', 'audio', 'editing', 'delivery'].includes(d.key))) {
+      for (const def of ALL_STAGES.filter((d) => ['images', 'animation', 'audio', 'editing', 'delivery'].includes(d.key))) {
         set(def.key, { status: 'not_started', detail: 'ממתין לשלבים הקודמים', milestones: [{ label: 'השלב הושלם', done: false }] });
       }
     }
@@ -331,9 +345,9 @@ export function computeProjectState(input: StateInput): ProjectState {
   // הפרויקט התקדם מחוץ למערכת (עריכה בסשן / CapCut): השלבים שלפני השלב שסומן הושלמו בפועל,
   // גם אם במערכת הם לא אושרו — והפעולות הפתוחות שלהם כבר לא רלוונטיות
   const ext = project.settings.externalStage;
-  const extIdx = ext ? STAGES.findIndex((d) => d.key === ext) : -1;
+  const extIdx = ext ? ALL_STAGES.findIndex((d) => d.key === ext) : -1;
   if (extIdx >= 0 && !project.deliveredAt && !rev) {
-    const before = new Set(STAGES.slice(0, extIdx).map((d) => d.key));
+    const before = new Set(ALL_STAGES.slice(0, extIdx).map((d) => d.key));
     for (const key of before) {
       const st = stages[key];
       if (st.status !== 'completed') {
@@ -358,7 +372,7 @@ export function computeProjectState(input: StateInput): ProjectState {
     }
   }
   if (project.deliveredAt || rev) {
-    for (const d of STAGES) {
+    for (const d of ALL_STAGES) {
       const st = stages[d.key];
       if (st.status !== 'completed') {
         st.status = 'completed';
@@ -380,7 +394,12 @@ export function computeProjectState(input: StateInput): ProjectState {
     }
   }
 
-  const ordered = STAGES.map((d) => stages[d.key]);
+  // שישה שלבים מוצגים: התמונות בתוך הסטורי בורד, הסרטון הערוך בתוך המסירה, רפרנסים לא שלב (stages.ts)
+  const shown: Partial<Record<StageKey, StageState>> = {
+    storyboard: fold(stages.storyboard, stages.images, 'storyboard', stages.references),
+    delivery: fold(stages.editing, stages.delivery, 'delivery'),
+  };
+  const ordered = STAGES.map((d) => shown[d.key] ?? stages[d.key]);
   const all = ordered.flatMap((s) => s.milestones);
   const progress = all.length ? Math.round((all.filter((m) => m.done).length / all.length) * 100) : 0;
   const currentIdx = ordered.findIndex((s) => s.status !== 'completed');
@@ -392,10 +411,10 @@ export function computeProjectState(input: StateInput): ProjectState {
   else if (current.status === 'not_started') overallStatus = currentIdx === 0 ? 'not_started' : 'in_progress';
   else overallStatus = current.status;
 
-  const stageOrder = (k: StageKey) => STAGES.findIndex((s) => s.key === k);
+  const stageOrder = (k: StageKey) => STAGE_KEYS.indexOf(k);
   actions.sort((a, b) => stageOrder(a.stage) - stageOrder(b.stage));
   let nextAction: ActionItem | null =
-    actions.find((a) => a.kind === 'fix') ?? actions.find((a) => a.stage === current.key) ?? actions[0] ?? null;
+    actions.find((a) => a.kind === 'fix') ?? actions.find((a) => stageHome(a.stage) === current.key) ?? actions[0] ?? null;
 
 
   return {

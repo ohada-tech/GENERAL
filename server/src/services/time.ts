@@ -6,6 +6,7 @@ import {
   estimateActiveSeconds,
   formatDuration,
   intervalPoints,
+  stageHome,
   STAGE_KEYS,
   type RunningTimer,
   type StageKey,
@@ -189,7 +190,8 @@ export function deleteEntry(ctx: Ctx, entryId: string) {
 export function timeSummary(ctx: Ctx, projectId: string): TimeSummary {
   const entries = listEntries(ctx, projectId);
   const byStage: Partial<Record<StageKey, number>> = {};
-  for (const e of entries) byStage[e.stage] = (byStage[e.stage] ?? 0) + e.durationSec;
+  // זמן ישן על תמונות / עריכה נספר בשלב שמוצג היום
+  for (const e of entries) byStage[stageHome(e.stage)] = (byStage[stageHome(e.stage)] ?? 0) + e.durationSec;
   // פעולות שלך בלבד (לא של ה-worker או של ספקי AI)
   const actions = ctx.db
     .prepare('SELECT created_at FROM events WHERE project_id = ? AND actor = ? ORDER BY created_at')

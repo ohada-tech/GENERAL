@@ -163,7 +163,9 @@ describe('Storyboard stage', () => {
     // שאר השוטים עדיין "ממתינים" — האישור של הסטורי בורד מאשר אותם
     cmd.approveStoryboard(ctx, p.id);
     expect(listShots(ctx.db, sb.id).every((s) => s.approval === 'approved')).toBe(true);
-    expect(stage(ctx, p.id, 'storyboard').status).toBe('completed');
+    // השלב נשאר פתוח עד שגם תמונות השוטים מאושרות
+    expect(currentStoryboard(ctx.db, p.id)!.status).toBe('approved');
+    expect(stage(ctx, p.id, 'storyboard').status).toBe('in_progress');
     expect(() => cmd.updateShot(ctx, shots[0].id, { imagePrompt: 'x' })).toThrow(/פתח אותו מחדש/);
   });
 
@@ -328,7 +330,7 @@ describe('Project state', () => {
     const p = cmd.createProject(ctx, { name: 'A', clientName: 'B' });
     const s0 = state(ctx, p.id);
     expect(s0.progress).toBe(0);
-    expect(s0.stages.find((s) => s.key === 'images')!.status).toBe('not_started');
+    expect(s0.stages.find((s) => s.key === 'animation')!.status).toBe('not_started');
 
     const { p: p2 } = await toClientApprovedScript(ctx);
     await drain(ctx);
@@ -339,7 +341,7 @@ describe('Project state', () => {
     expect(s1.nextAction?.stage).toBe('storyboard');
   });
 
-  it('references stage tracks approved references per shot', async () => {
+  it('references are not a stage and never wait for a decision', async () => {
     const ctx = makeCtx();
     const { p } = await toClientApprovedScript(ctx);
     await drain(ctx);
@@ -348,12 +350,13 @@ describe('Project state', () => {
     const ref = cmd.addReference(ctx, shots[0].id, { url: 'https://www.pinterest.com/pin/123/', category: 'lighting' });
     expect(ref.platform).toBe('Pinterest');
     expect(ref.verification).toBe('unverified');
-    expect(stage(ctx, p.id, 'references').status).toBe('waiting_internal');
+    expect(state(ctx, p.id).stages.map((s) => s.key)).toEqual(['brief', 'script', 'storyboard', 'animation', 'audio', 'delivery']);
+    expect(state(ctx, p.id).myActions.some((a) => a.stage === 'references')).toBe(false);
     for (const s of shots) {
       const r = s.id === shots[0].id ? ref : cmd.addReference(ctx, s.id, { url: 'https://unsplash.com/photos/abc' });
       cmd.updateReference(ctx, r.id, { status: 'approved' });
     }
-    expect(stage(ctx, p.id, 'references').status).toBe('completed');
+    expect(listShots(ctx.db, sb.id)).toHaveLength(shots.length);
   });
 
   it('manual blocker blocks its stage until resolved', () => {

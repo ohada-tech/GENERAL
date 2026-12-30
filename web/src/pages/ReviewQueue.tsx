@@ -2,7 +2,7 @@
  * תור ההחלטות: מסך מלא אחד שעובר על כל מה שמחכה לאוהד — תוצר גדול במרכז, הערה בצד, סרט שוטים למטה.
  * אישור נשלח אחרי כמה שניות שבהן אפשר לבטל. מה שמתחיל יצירה או נוגע בלקוח לא מאושר מכאן, רק נפתח במסך שלו.
  */
-import { SCRIPT_STATUS_LABELS, STAGE_BY_KEY, type DashboardData, type Media, type ScriptVersion, type Shot, type StageKey } from '@apos/shared';
+import { SCRIPT_STATUS_LABELS, STAGE_BY_KEY, stageHome, type DashboardData, type Media, type ScriptVersion, type Shot, type StageKey } from '@apos/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Icon } from '../components/Icon';
@@ -45,6 +45,8 @@ type Item =
 
 type Mark = 'approved' | 'sent' | 'skipped';
 const UNDO_MS = 6000;
+/** תמונות והסרטון הסופי הם לא שלבים, ולכן יש להם שם משלהם */
+const STAGE_WORK: Record<string, string> = { images: 'תמונות השוטים', editing: 'הסרטון הסופי' };
 const mediaUrl = (id: string) => `/api/media/${id}/file?v=${id}`;
 
 /** אישורים שמחכים לחלון הביטול. סגירת המסך או הדף שולחת אותם מיד, כדי שאישור לא ילך לאיבוד */
@@ -132,7 +134,7 @@ function itemsOf(pid: string, actions: Decision[], board: Board | null, scripts:
       const at = takes.findIndex((t) => t.id === i.media!.id);
       out.push({ id: i.media!.id, type: 'media', title: i.label || STAGE_BY_KEY[st.stage].label, media: i.media!, shot, stage: st.stage, qa: qaOf(i.media!.id, (i.media!.params as { qa?: unknown } | undefined)?.qa), prev: at > 0 && takes[at - 1].status !== 'failed' ? mediaUrl(takes[at - 1].id) : undefined, state: i.media!.status === 'approved' ? 'done' : 'open' });
     }
-    out.push({ id: `${pid}:${st.stage}`, type: 'open', title: `אישור שלב ${STAGE_BY_KEY[st.stage].label}`, what: 'אישור השלב יכול להפעיל את השלב הבא, ולכן הוא נעשה במסך שלו.', to: `/projects/${pid}/${st.stage}` });
+    out.push({ id: `${pid}:${st.stage}`, type: 'open', title: `אישור ${STAGE_WORK[st.stage] ?? STAGE_BY_KEY[st.stage].label}`, what: 'אישור השלב יכול להפעיל את השלב הבא, ולכן הוא נעשה במסך שלו.', to: `/projects/${pid}/${stageHome(st.stage)}` });
   }
   const covered = new Set(out.map((i) => (i.type === 'script' ? 'script' : i.type === 'media' ? i.stage : i.type === 'shot' ? 'storyboard' : '')));
   for (const a of actions) if (!covered.has(a.stage)) out.push({ id: `${pid}:${a.stage}:${a.label}`, type: 'open', title: a.label, what: a.kind === 'fix' ? 'זה צריך טיפול במסך של השלב.' : 'זה נפתח במסך של השלב.', to: `/projects/${pid}/${a.tab}` });

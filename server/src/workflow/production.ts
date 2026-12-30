@@ -394,14 +394,14 @@ function assertPrereq(ctx: Ctx, project: Project, stage: ProductionStage) {
     return;
   }
   const prev = PRODUCTION_STAGES[PRODUCTION_STAGES.indexOf(stage) - 1];
-  if (!gateApproved(ctx, project.id, prev)) throw new GateError(`יש לאשר את שלב "${STAGE_HE[prev]}" לפני שלב "${STAGE_HE[stage]}"`);
+  if (!gateApproved(ctx, project.id, prev)) throw new GateError(`יש לאשר את "${STAGE_HE[prev]}" לפני "${STAGE_HE[stage]}"`);
 }
 
 const STAGE_HE: Record<ProductionStage, string> = {
-  images: 'יצירת תמונות',
+  images: 'תמונות הסטורי בורד',
   animation: 'הנפשה',
   audio: 'קריינות',
-  editing: 'עריכה',
+  editing: 'הסרטון הסופי',
   delivery: 'מסירה',
 };
 

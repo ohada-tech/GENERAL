@@ -1,4 +1,4 @@
-import { STAGES } from '@apos/shared';
+import { STAGE_BY_KEY } from '@apos/shared';
 import { useEffect, useRef, useState } from 'react';
 import { api, useAction, useApi } from '../lib/api';
 import { fmtRelative } from '../lib/format';
@@ -28,7 +28,7 @@ const STATUS: Record<Msg['status'], { label: string; tone: string }> = {
 };
 
 const SCREEN: Record<string, string> = {
-  ...Object.fromEntries(STAGES.map((s) => [s.key, s.label])),
+  ...Object.fromEntries(Object.values(STAGE_BY_KEY).map((s) => [s.key, s.label])),
   overview: 'סקירה',
   voiceover: 'קריינות ElevenLabs',
   review: 'חדר תיקונים',

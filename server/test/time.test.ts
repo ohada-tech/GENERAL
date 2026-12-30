@@ -71,7 +71,7 @@ describe('Time tracking', () => {
     ).toThrow(/עתידי/);
     const u = time.updateEntry(ctx, e.id, { minutes: 60, stage: 'images' });
     expect(u.durationSec).toBe(3600);
-    expect(time.timeSummary(ctx, p.id).byStage).toEqual({ images: 3600 });
+    expect(time.timeSummary(ctx, p.id).byStage).toEqual({ storyboard: 3600 });
     time.deleteEntry(ctx, e.id);
     expect(time.timeSummary(ctx, p.id).trackedSec).toBe(0);
   });

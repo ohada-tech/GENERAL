@@ -1,4 +1,4 @@
-import { hfCostLabel, mediaEngine, type CostEstimate, type Media, type MediaKind, type Shot } from '@apos/shared';
+import { hfCostLabel, mediaEngine, STAGE_BY_KEY, type CostEstimate, type Media, type MediaKind, type Shot } from '@apos/shared';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ConfirmButton, Empty, ErrorBox, InlineError, Loading, Modal, MoreMenu, Tag } from '../components/ui';
@@ -40,12 +40,13 @@ interface Overview {
   autoAdvance: boolean;
 }
 
+const num = (st: Stage) => STAGE_BY_KEY[st].number;
 const TITLE: Record<Stage, { n: string; title: string; what: string }> = {
-  images: { n: '05', title: 'יצירת תמונות', what: 'תמונה לכל שוט מהפרומפט שבסטורי בורד (רפרנסים מאושרים משמשים כתמונות ייחוס)' },
-  animation: { n: '06', title: 'הנפשה', what: 'כל תמונה מאושרת הופכת לקליפ לפי פרומפט התנועה של השוט' },
-  audio: { n: '07', title: 'קריינות', what: 'קריינות מהתסריט המאושר ומוזיקת רקע. קול וטייקים של הקריינות — בלשונית "קריינות"' },
-  editing: { n: '08', title: 'עריכה', what: 'חיבור הקליפים לפי הסדר, חיתוך לאורך השוטים, קריינות ומוזיקה מונמכת — בשרת, ללא עלות' },
-  delivery: { n: '09', title: 'מסירה', what: 'הורדת הסרטון, שליחה ללקוח וסימון האישור שלו' },
+  images: { n: '', title: 'תמונות השוטים', what: 'תמונה לכל שוט מהפרומפט שלו. אישור התמונות פותח את ההנפשה' },
+  animation: { n: num('animation'), title: 'הנפשה', what: 'כל תמונה מאושרת הופכת לקליפ לפי פרומפט התנועה של השוט' },
+  audio: { n: num('audio'), title: 'קריינות', what: 'קריינות מהתסריט המאושר ומוזיקת רקע. קול וטייקים של הקריינות — בלשונית "קריינות"' },
+  editing: { n: '', title: 'הסרטון הסופי', what: 'חיבור הקליפים לפי הסדר, חיתוך לאורך השוטים, קריינות ומוזיקה מונמכת — בשרת, ללא עלות' },
+  delivery: { n: num('delivery'), title: 'מסירה', what: 'הורדת הסרטון, שליחה ללקוח וסימון האישור שלו' },
 };
 const NEXT: Partial<Record<Stage, Stage>> = { images: 'animation', animation: 'audio', audio: 'editing', editing: 'delivery' };
 const STATUS: Record<Media['status'], [string, string]> = {
@@ -111,7 +112,7 @@ function stageCardProps(st: Stage, o: Overview, p: Production, detail: TabProps[
   };
 }
 
-/** שלב 05 — יצירת תמונות, בתוך הסטורי בורד: כותרת השלב וכפתוריו. התמונות עצמן בכרטיסי השוטים */
+/** תמונות השוטים, בתוך הסטורי בורד: כותרת וכפתורים. התמונות עצמן בכרטיסי השוטים */
 export function ImagesStageBar({ p, detail }: { p: Production; detail: TabProps['detail'] }) {
   const o = p.prod.data;
   const v = o?.stages.find((s) => s.stage === 'images');
@@ -259,7 +260,7 @@ function ShotFixHistory({ shotId, signal }: { shotId: string; signal?: string })
   );
 }
 
-export function ProductionTab({ detail, reload, only }: TabProps & { only?: 'animation' | 'audio' | 'editing' | 'delivery' }) {
+export function ProductionTab({ detail, reload, only }: TabProps & { only?: 'animation' | 'audio' | 'delivery' }) {
   const { project } = detail;
   const p = useProduction(detail, reload);
   const { data, error, loading, reload: reloadProd } = p.prod;
@@ -309,12 +310,12 @@ export function ProductionTab({ detail, reload, only }: TabProps & { only?: 'ani
         <InlineError error={act.error} onClose={act.clearError} />
       </section>
 
-      {/* שלב 05 (יצירת תמונות) עבר לסטורי בורד: כל תמונה ופעולותיה מתחת לשוט שלה */}
+      {/* התמונות הן חלק מהסטורי בורד: כל תמונה ופעולותיה מתחת לשוט שלה */}
       {!only && <section className={`card prod-stage ${imagesView?.gate?.approvedAt ? 'prod-done' : ''}`}>
         <div className="row between wrap gap-s">
           <div>
             <h2>
-              <span className="muted">05</span> יצירת תמונות {imagesView?.gate?.approvedAt && <Tag tone="ok">אושר <Icon n="check" /></Tag>}
+              תמונות השוטים {imagesView?.gate?.approvedAt && <Tag tone="ok">אושר <Icon n="check" /></Tag>}
             </h2>
             <p className="small muted">יצירת התמונות, האישור והתיקונים של כל שוט נמצאים עכשיו בסטורי בורד — מתחת לתמונה של כל שוט.</p>
           </div>
@@ -324,7 +325,8 @@ export function ProductionTab({ detail, reload, only }: TabProps & { only?: 'ani
         </div>
       </section>}
 
-      {(only ? [only] : (['animation', 'audio', 'editing', 'delivery'] as Stage[])).map((st) => (
+      {/* הסרטון הסופי הוא חלק מהמסירה, לא שלב נפרד */}
+      {(only === 'delivery' ? (['editing', 'delivery'] as Stage[]) : only ? [only] : (['animation', 'audio', 'editing', 'delivery'] as Stage[])).map((st) => (
         <StageCard key={st} {...stageCardProps(st, o, p, detail)} />
       ))}
     </div>
@@ -424,7 +426,7 @@ function StageCard(props: {
       <div className="row between wrap gap-s">
         <div>
           <h2>
-            <span className="muted">{t.n}</span> {t.title}{' '}
+            {t.n && <span className="muted">{t.n} </span>}{t.title}{' '}
             {approved ? (
               <Tag tone="ok">אושר <Icon n="check" /></Tag>
             ) : generating ? (

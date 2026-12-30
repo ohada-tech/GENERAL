@@ -1,4 +1,4 @@
-import { formatDuration, nudgeText, NUDGE_AFTER_DAYS, waLink, STAGE_BY_KEY, resumeStage, type DashboardData, type Project, type ProjectSummary } from '@apos/shared';
+import { formatDuration, nudgeText, NUDGE_AFTER_DAYS, waLink, STAGE_BY_KEY, STAGES, resumeStage, type DashboardData, type Project, type ProjectSummary } from '@apos/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Empty, ErrorBox, Field, InlineError, Loading, Modal, MoreMenu, rowLink, StatusBadge, Tag } from '../components/ui';
@@ -110,7 +110,7 @@ function ShareLine({ share, waiting, nudge: canNudge, onNudge }: { share: NonNul
 function Track({ p }: { p: ProjectSummary }) {
   const here = resumeStage(p.state.stages);
   return (
-    <div className="t-track" aria-label={`שלב ${STAGE_BY_KEY[here].number} מתוך 9`}>
+    <div className="t-track" aria-label={`שלב ${STAGE_BY_KEY[here].number} מתוך ${STAGES.length}`}>
       {p.state.stages.map((s) => (
         <i key={s.key} title={STAGE_BY_KEY[s.key].label} className={s.status === 'completed' ? 'on' : s.key === here ? 'now' : ''} />
       ))}

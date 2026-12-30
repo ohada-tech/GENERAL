@@ -24,7 +24,7 @@ async function withImages(ctx: ReturnType<typeof makeCtx>) {
   return { p, shots };
 }
 
-const imagesStage = (ctx: ReturnType<typeof makeCtx>, id: string) => projectState(ctx, getProject(ctx.db, id)!).stages.find((s) => s.key === 'images')!;
+const imagesStage = (ctx: ReturnType<typeof makeCtx>, id: string) => ({ status: prod.productionOverview(ctx, id).stages.find((s) => s.stage === 'images')!.gate?.approvedAt ? 'completed' : 'open' });
 
 describe('פתיחת הסטורי בורד לעריכה אחרי שהתמונות נוצרו', () => {
   it('בזמן העריכה התמונות נשארות, וסגירה בלי שינוי לא מאפסת כלום', async () => {

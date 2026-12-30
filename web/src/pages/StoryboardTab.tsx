@@ -112,7 +112,6 @@ const approvalTone = (a: string) => (a === 'approved' ? 'completed' : a === 'nee
 export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
   const { project, state } = detail;
   const sbStage = state.stages.find((s) => s.key === 'storyboard')!;
-  const refStage = state.stages.find((s) => s.key === 'references')!;
   // The script stage shows ✓ already at internal approval; the storyboard still needs the client's approval.
   const scriptDone = !!state.stages.find((s) => s.key === 'script')!.milestones.find((m) => m.label === 'אישור לקוח')?.done;
   const running = sbStage.status === 'in_progress';
@@ -147,7 +146,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
   /** תצוגה מלאה של תמונת השוט — נשמרת כשעוברים בין שוטים */
   const [fullView, setFullView] = useState(false);
   const act = useAction();
-  // שלב 05 — יצירת תמונות — מאוחד לסטורי בורד: כפתורי השלב למעלה, ופעולות כל תמונה מתחת לשוט שלה
+  // התמונות הן חלק מהסטורי בורד: כפתורי השלב למעלה, ופעולות כל תמונה מתחת לשוט שלה
   const prod = useProduction(detail, reloadProject);
 
   const refresh = async () => {
@@ -331,9 +330,6 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           <span className="small muted">
             {sb.source === 'skeleton' ? 'שלד מהתסריט' : sb.provider ? (sb.provider === "collab" ? sb.model : `${sb.provider} · ${sb.model}`) : ''} · {fmtDateTime(sb.createdAt)}
           </span>
-          <Link className="small" to={`/projects/${project.id}/references`} title={refStage.detail || undefined}>
-            רפרנסים
-          </Link>
           {sb.status === 'draft' && project.settings.generator === 'higgsfield' && <HfRouteToggle project={project} onChanged={refresh} />}
         </div>
         <div className="row gap-s wrap">
@@ -371,7 +367,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                     ? 'יש שוטים עם הערות שעוד לא תוקנו — לחץ "תקן" קודם'
                     : editing
                       ? 'סוגר את העריכה. התמונות שכבר נוצרו נשארות; רק שוט ששינית בו את התמונה יצטרך תמונה חדשה'
-                      : 'מאשר את כל השוטים ואת הסטורי בורד, לפני יצירת התמונות. אין צורך לאשר כל שוט לחוד'
+                      : 'מאשר את כל השוטים ואת הסטורי בורד. אין צורך לאשר כל שוט לחוד'
                 }
               >
                 {editing ? <><Icon n="lock" /> סגור עריכה</> : <><Icon n="check" /> אשר סטורי בורד</>}

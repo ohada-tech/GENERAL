@@ -57,7 +57,7 @@ describe('הסתרת שוט', () => {
     cmd.approveStoryboard(ctx, p.id);
     const images = productionOverview(ctx, p.id).stages.find((x) => x.stage === 'images')!;
     expect(images.items).toHaveLength(s.length - 1);
-    expect(projectState(ctx, p).stages.find((x) => x.key === 'storyboard')!.status).toBe('completed');
+    expect(currentStoryboard(ctx.db, p.id)!.status).toBe('approved');
     // שוט עם הערה פתוחה חוזר — הסטורי בורד נפתח לעריכה ולא נשאר "מאושר" בטעות
     cmd.setShotHidden(ctx, s[1].id, false);
     expect(currentStoryboard(ctx.db, p.id)!.status).toBe('draft');

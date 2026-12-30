@@ -118,7 +118,7 @@ export function ProjectHero({
 
 const ICON: Record<string, string> = { completed: 'check', blocked: 'block', needs_revision: 'undo', in_progress: 'more' };
 
-/** מסילת השלבים: 9 שלבים עם הסטטוס שלהם + שאר מסכי הפרויקט. בטלפון — שורה נגללת */
+/** מסילת השלבים: 6 שלבים עם הסטטוס שלהם + שאר מסכי הפרויקט. בטלפון — שורה נגללת */
 export function StageRail({
   id,
   state,

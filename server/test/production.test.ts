@@ -43,11 +43,11 @@ describe('Production autopilot (05–09)', () => {
     // אישור הסטורי בורד מפעיל אוטומטית את יצירת התמונות
     cmd.approveStoryboard(ctx, p.id);
     expect(listMedia(ctx.db, p.id, 'frame')).toHaveLength(shots.length);
-    expect(stage(ctx, p.id, 'images').status).toBe('in_progress');
+    expect(stage(ctx, p.id, 'storyboard').status).toBe('in_progress');
     await drain(ctx);
     expect(ctx.kie.created.filter((c) => c.model === 'nano-banana-2')).toHaveLength(shots.length);
     expect(ctx.kie.created[0].input).toMatchObject({ aspect_ratio: '9:16', resolution: '2K' });
-    expect(stage(ctx, p.id, 'images').status).toBe('waiting_internal');
+    expect(stage(ctx, p.id, 'storyboard').status).toBe('waiting_internal');
 
     // שוט אחד נוצר מחדש עם הערה → גרסה 2, ואישור השלב מחכה לה
     const first = listMedia(ctx.db, p.id, 'frame').find((m) => m.shotId === shots[0].id)!;
@@ -80,7 +80,7 @@ describe('Production autopilot (05–09)', () => {
     const file = getAssetRow(ctx.db, final.assetId!)!.stored_path;
     expect(fs.statSync(file).size).toBeGreaterThan(1000);
     expect(final.durationSec).toBeGreaterThan(1);
-    expect(stage(ctx, p.id, 'editing').status).toBe('waiting_internal');
+    expect(stage(ctx, p.id, 'delivery').status).toBe('waiting_internal');
     prod.approveStage(ctx, p.id, 'editing');
     expect(stage(ctx, p.id, 'delivery').status).toBe('waiting_client');
     prod.approveStage(ctx, p.id, 'delivery');
@@ -117,7 +117,7 @@ describe('Production autopilot (05–09)', () => {
     const frames = listMedia(ctx.db, p.id, 'frame');
     expect(frames.filter((m) => m.status === 'failed')).toHaveLength(1);
     expect(ctx.kie.created).toHaveLength(frames.length);
-    expect(stage(ctx, p.id, 'images').status).not.toBe('completed');
+    expect(stage(ctx, p.id, 'storyboard').status).not.toBe('completed');
     expect(() => prod.approveStage(ctx, p.id, 'images')).toThrow(/נכשלו/);
   });
 
@@ -138,7 +138,7 @@ describe('Production autopilot (05–09)', () => {
     expect(listMedia(ctx.db, p.id)).toHaveLength(0);
     const n = ctx.db.prepare("SELECT title FROM notifications WHERE title LIKE '%לא הופעל%'").all();
     expect(n.length).toBe(1);
-    expect(stage(ctx, p.id, 'images').detail).toContain('KIE');
+    expect(stage(ctx, p.id, 'storyboard').detail).toContain('KIE');
   });
 });
 

@@ -1,6 +1,7 @@
 import {
   formatClock,
   formatDuration,
+  stageHome,
   STAGE_BY_KEY,
   STAGES,
   type StageKey,
@@ -256,7 +257,7 @@ function EntryRow({ entry, liveSec, onDone }: { entry: TimeEntry; liveSec: numbe
   const [editing, setEditing] = useState(false);
   const [minutes, setMinutes] = useState(String(Math.round(entry.durationSec / 60)));
   const [note, setNote] = useState(entry.note);
-  const [stage, setStage] = useState<StageKey>(entry.stage);
+  const [stage, setStage] = useState<StageKey>(stageHome(entry.stage));
   const act = useAction();
   const running = !entry.endedAt;
 

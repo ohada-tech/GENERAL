@@ -900,7 +900,7 @@ button.chg-dot:hover { background: var(--brand-violet); }
 .t-card-client { font-size: 13px; color: var(--muted); }
 .t-card-done .t-frame { filter: saturate(0.5); }
 .t-stage { font-weight: 700; }
-.t-track { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; }
+.t-track { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; }
 .t-track i { height: 5px; border-radius: 3px; background: var(--raised); }
 .t-track i.on { background: var(--holo); }
 .t-track i.now { background: var(--violet); box-shadow: 0 0 10px var(--violet-bg); }
