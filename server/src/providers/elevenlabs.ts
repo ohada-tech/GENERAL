@@ -7,6 +7,8 @@ import { ProviderError } from './types.js';
 export interface ElevenConfig {
   apiKey: string;
   baseUrl: string;
+  /** מפתח שני: נכנס לפעולה לבד כשהמכסה בראשון נגמרת, או כשהקול קיים רק בחשבון שלו */
+  backup?: { apiKey: string };
 }
 
 export interface ElevenVoice {
@@ -53,6 +55,7 @@ function neverSent(e: unknown, depth = 0): boolean {
 const GATEWAY = new Set([408, 499, 502, 504, 520, 521, 522, 523, 524, 525, 526, 527]);
 
 type FetchFn = typeof fetch;
+type CallInit = RequestInit & { apiKey?: string; timeoutMs?: number; paid?: boolean };
 
 export class ElevenLabsClient {
   constructor(
@@ -61,13 +64,41 @@ export class ElevenLabsClient {
   ) {}
 
   isConfigured() {
-    return Boolean(this.cfg.apiKey);
+    return Boolean(this.cfg.apiKey || this.cfg.backup?.apiKey);
+  }
+
+  /** המפתחות לפי הסדר: הראשון ואז הגיבוי */
+  private keys(): string[] {
+    return [...new Set([this.cfg.apiKey, this.cfg.backup?.apiKey ?? ''].filter(Boolean))];
+  }
+
+  /**
+   * הראשון קודם, תמיד: כשהמכסה שלו מתחדשת חוזרים אליו לבד. עוברים לשני רק על סירוב שבוודאות לא חויב
+   * (נגמרה המכסה, או שהקול לא קיים בחשבון). תקלת רשת או ספק לא מעבירה, כדי לא לשלם פעמיים.
+   */
+  private async call(path: string, init: CallInit = {}): Promise<Response> {
+    const [first, second] = this.keys();
+    if (init.apiKey || !second) return this.send(path, { ...init, apiKey: init.apiKey ?? first });
+    try {
+      return await this.send(path, { ...init, apiKey: first });
+    } catch (e) {
+      const code = e instanceof ProviderError ? e.code : '';
+      if (code !== 'quota' && code !== 'no_voice') throw e;
+      try {
+        return await this.send(path, { ...init, apiKey: second });
+      } catch (e2) {
+        const code2 = e2 instanceof ProviderError ? e2.code : '';
+        if (code === 'quota' && code2 === 'quota') throw new ProviderError('נגמרה המכסה בשני מפתחות ElevenLabs.', false, 'quota');
+        if (code === 'quota' && code2 === 'no_voice') throw new ProviderError('נגמרה המכסה במפתח ElevenLabs הראשון, והקול הזה לא קיים בחשבון של המפתח השני. בחר קול אחר או הוסף את הקול לחשבון השני.', false, 'quota');
+        if (code === 'no_voice' && code2 === 'quota') throw new ProviderError('הקול הזה קיים רק בחשבון של מפתח ElevenLabs השני, ושם נגמרה המכסה.', false, 'quota');
+        throw e2;
+      }
+    }
   }
 
   /** paid = קריאה שעולה כסף: ניסיון חוזר רק כשבטוח שלא חויב */
-  private async call(path: string, init: RequestInit & { apiKey?: string; timeoutMs?: number; paid?: boolean } = {}) {
-    const { apiKey, timeoutMs, paid, ...req } = init;
-    const key = apiKey ?? this.cfg.apiKey;
+  private async send(path: string, init: CallInit): Promise<Response> {
+    const { apiKey: key, timeoutMs, paid, ...req } = init;
     if (!key) throw new ProviderError('ElevenLabs לא מחובר — הדבק מפתח ב"מפתחות" בסרגל העליון.', false, 'missing_api_key');
     let res: Response;
     try {
@@ -93,6 +124,7 @@ export class ElevenLabsClient {
       /* ignore */
     }
     if (status === 'quota_exceeded') throw new ProviderError(`נגמרה המכסה ב-ElevenLabs: ${msg}`, false, 'quota');
+    if (status === 'voice_not_found') throw new ProviderError(`הקול לא נמצא בחשבון ElevenLabs: ${msg}`, false, 'no_voice');
     if (res.status === 401) throw new ProviderError(`ElevenLabs דחה את המפתח: ${msg}`, false, 'auth');
     // יותר מדי בקשות במקביל: זמני. ההודעה כוללת "limit" אבל המכסה לא נגמרה
     if (res.status === 429) throw new ProviderError(`ElevenLabs הגביל בקשות: ${msg}`, true, 'rate_limit');
@@ -128,8 +160,27 @@ export class ElevenLabsClient {
     }
   }
 
+  /** הקולות מכל החשבונות המחוברים, בלי כפילויות. חשבון אחד שלא עונה לא מסתיר את הקולות של השני */
   async voices(): Promise<ElevenVoice[]> {
-    const res = await this.call('/v1/voices');
+    const keys = this.keys();
+    if (keys.length < 2) return this.voicesOf(keys[0]);
+    const got = await Promise.allSettled(keys.map((k) => this.voicesOf(k)));
+    const ok = got.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+    if (!ok.length) throw (got[0] as PromiseRejectedResult).reason;
+    const seen = new Set<string>();
+    return ok.flat().filter((v) => !seen.has(v.id) && seen.add(v.id));
+  }
+
+  /** הקולות שאפשר להקליט בהם עכשיו טקסט באורך הזה: כשבראשון לא נשארה מספיק מכסה, רק אלה של החשבון השני */
+  async voicesFor(chars: number): Promise<ElevenVoice[]> {
+    const [first, second] = this.keys();
+    if (!second) return this.voices();
+    const left = await this.verify(first);
+    return left.ok && left.credits !== undefined && left.credits < chars ? this.voicesOf(second) : this.voices();
+  }
+
+  private async voicesOf(apiKey: string | undefined): Promise<ElevenVoice[]> {
+    const res = await this.send('/v1/voices', { apiKey });
     const j: any = await res.json();
     return ((j?.voices ?? []) as any[]).map((v) => ({
       id: String(v.voice_id),

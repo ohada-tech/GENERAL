@@ -14,7 +14,8 @@ export interface Config {
   openai: { apiKey: string; model: string; baseUrl: string; timeoutMs: number };
   anthropic: { apiKey: string; model: string; timeoutMs: number };
   kie: { apiKey: string; baseUrl: string; uploadUrl: string; pollMs: number; timeoutMinutes: number };
-  elevenlabs: { apiKey: string; baseUrl: string };
+  /** backup = מפתח שני, נכנס לפעולה כשהמכסה בראשון נגמרת */
+  elevenlabs: { apiKey: string; baseUrl: string; backup: { apiKey: string } };
   /** סיסמת כניסה למערכת. ריק = ללא התחברות (מותר רק כשהשרת מאזין למחשב המקומי) */
   auth: { password: string; sessionSecret: string };
   jobs: { maxAttempts: number; retryBaseSeconds: number; stuckMinutes: number; pollMs: number; concurrency: number };
@@ -50,6 +51,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     elevenlabs: {
       apiKey: env.ELEVENLABS_API_KEY || '',
       baseUrl: (env.ELEVENLABS_BASE_URL || 'https://api.elevenlabs.io').replace(/\/$/, ''),
+      backup: { apiKey: env.ELEVENLABS_API_KEY_2 || '' },
     },
     auth: {
       password: env.APP_PASSWORD || '',

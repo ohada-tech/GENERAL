@@ -59,6 +59,7 @@ async function setup(good: (take: number) => boolean, opts: { transcribe?: boole
   (ctx.providers as any).voice = {
     isConfigured: () => true,
     voices: async () => VOICES,
+    voicesFor: async () => VOICES,
     tts: async (_t: string, voiceId: string) => {
       f.tts++;
       f.voices.push(voiceId);

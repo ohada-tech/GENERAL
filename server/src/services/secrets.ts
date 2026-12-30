@@ -11,8 +11,9 @@ import type { Config } from '../config.js';
 import type { AnthropicTextProvider } from '../providers/anthropic.js';
 import type { OpenAITextProvider } from '../providers/openai.js';
 
-export type KeyService = 'openai' | 'anthropic' | 'kie' | 'elevenlabs';
-export const KEY_SERVICES: KeyService[] = ['openai', 'anthropic', 'kie', 'elevenlabs'];
+/** elevenlabs2 = מפתח גיבוי ל-ElevenLabs */
+export type KeyService = 'openai' | 'anthropic' | 'kie' | 'elevenlabs' | 'elevenlabs2';
+export const KEY_SERVICES: KeyService[] = ['openai', 'anthropic', 'kie', 'elevenlabs', 'elevenlabs2'];
 
 interface SecretsFile {
   openaiApiKey?: string;
@@ -21,6 +22,7 @@ interface SecretsFile {
   anthropicModel?: string;
   kieApiKey?: string;
   elevenlabsApiKey?: string;
+  elevenlabs2ApiKey?: string;
 }
 
 export interface KeyStatus {
@@ -51,12 +53,14 @@ export function setClaudeLogin(ok: boolean, at = Date.now()) {
 export const claudeLoginLost = (now = Date.now()) => !!claudeLogin && !claudeLogin.ok && now - claudeLogin.at < 10 * 60_000;
 export type OpenAIStatus = KeyStatus;
 
-const LABEL: Record<KeyService, string> = { openai: 'OpenAI', anthropic: 'Anthropic', kie: 'KIE', elevenlabs: 'ElevenLabs' };
+const LABEL: Record<KeyService, string> = { openai: 'OpenAI', anthropic: 'Anthropic', kie: 'KIE', elevenlabs: 'ElevenLabs', elevenlabs2: 'ElevenLabs (מפתח 2)' };
+const ELEVEN_FORMAT = { re: /^[A-Za-z0-9_\-]{20,}$/, hint: 'זה לא נראה כמו מפתח ElevenLabs (העתק אותו מ-elevenlabs.io/app/developers/api-keys)' };
 const FORMAT: Record<KeyService, { re: RegExp; hint: string }> = {
   openai: { re: /^sk-[A-Za-z0-9_\-]{20,}$/, hint: 'זה לא נראה כמו מפתח OpenAI (אמור להתחיל ב-sk-)' },
   anthropic: { re: /^sk-ant-[A-Za-z0-9_\-]{20,}$/, hint: 'זה לא נראה כמו מפתח Anthropic (אמור להתחיל ב-sk-ant-)' },
   kie: { re: /^[A-Za-z0-9_\-]{16,}$/, hint: 'זה לא נראה כמו מפתח KIE (העתק אותו מ-kie.ai/api-key)' },
-  elevenlabs: { re: /^[A-Za-z0-9_\-]{20,}$/, hint: 'זה לא נראה כמו מפתח ElevenLabs (העתק אותו מ-elevenlabs.io/app/developers/api-keys)' },
+  elevenlabs: ELEVEN_FORMAT,
+  elevenlabs2: ELEVEN_FORMAT,
 };
 
 const file = (config: Config) => path.join(config.dataDir, 'secrets.json');
@@ -66,13 +70,15 @@ const env: Record<KeyService, { apiKey: string; model: string }> = {
   anthropic: { apiKey: '', model: '' },
   kie: { apiKey: '', model: '' },
   elevenlabs: { apiKey: '', model: '' },
+  elevenlabs2: { apiKey: '', model: '' },
 };
-const source: Record<KeyService, KeyStatus['source']> = { openai: null, anthropic: null, kie: null, elevenlabs: null };
+const source: Record<KeyService, KeyStatus['source']> = { openai: null, anthropic: null, kie: null, elevenlabs: null, elevenlabs2: null };
 const check: Record<KeyService, Pick<KeyStatus, 'verified' | 'verifiedAt' | 'lastError'> & { credits?: number | null }> = {
   openai: { verified: null, verifiedAt: null, lastError: null },
   anthropic: { verified: null, verifiedAt: null, lastError: null },
   kie: { verified: null, verifiedAt: null, lastError: null, credits: null },
   elevenlabs: { verified: null, verifiedAt: null, lastError: null, credits: null },
+  elevenlabs2: { verified: null, verifiedAt: null, lastError: null, credits: null },
 };
 
 function readFile(config: Config): SecretsFile {
@@ -90,11 +96,12 @@ function writeFile(config: Config, data: SecretsFile) {
 
 /** הגדרות הספק בתוך ה-Config (אובייקט חי — הספקים קוראים ממנו בכל קריאה) */
 function slot(config: Config, s: KeyService): { apiKey: string; model?: string } {
-  return s === 'openai' ? config.openai : s === 'anthropic' ? config.anthropic : s === 'kie' ? config.kie : config.elevenlabs;
+  return s === 'openai' ? config.openai : s === 'anthropic' ? config.anthropic : s === 'kie' ? config.kie : s === 'elevenlabs2' ? config.elevenlabs.backup : config.elevenlabs;
 }
 
-const noModel = (s: KeyService) => s === 'kie' || s === 'elevenlabs';
-const fileKey = (s: KeyService) => `${s}ApiKey` as 'openaiApiKey' | 'anthropicApiKey' | 'kieApiKey' | 'elevenlabsApiKey';
+const isEleven = (s: KeyService) => s === 'elevenlabs' || s === 'elevenlabs2';
+const noModel = (s: KeyService) => s === 'kie' || isEleven(s);
+const fileKey = (s: KeyService) => `${s}ApiKey` as 'openaiApiKey' | 'anthropicApiKey' | 'kieApiKey' | 'elevenlabsApiKey' | 'elevenlabs2ApiKey';
 const fileModel = (s: KeyService) => (noModel(s) ? null : (`${s}Model` as 'openaiModel' | 'anthropicModel'));
 
 /** בהפעלה: טוען מפתחות שנשמרו מהממשק מעל ערכי הסביבה. */
@@ -139,7 +146,7 @@ type VerifyResult = { ok: true; credits?: number } | { ok: false; code: string; 
 
 async function verify(ctx: Ctx, s: KeyService, apiKey: string, model: string): Promise<VerifyResult> {
   if (s === 'kie') return ctx.providers.media?.verify ? ctx.providers.media.verify(apiKey) : { ok: true };
-  if (s === 'elevenlabs') return ctx.providers.voice ? ctx.providers.voice.verify(apiKey) : { ok: true };
+  if (isEleven(s)) return ctx.providers.voice ? ctx.providers.voice.verify(apiKey) : { ok: true };
   const p = ctx.providers.text[s === 'openai' ? 'openai' : 'claude'] as unknown as OpenAITextProvider | AnthropicTextProvider | undefined;
   if (!p || typeof (p as OpenAITextProvider).verify !== 'function') return { ok: true };
   return (p as OpenAITextProvider).verify(apiKey, model);
@@ -166,6 +173,8 @@ export async function saveKey(ctx: Ctx, s: KeyService, input: { apiKey?: string;
   const model = input.model?.trim() || sl.model || '';
   if (!apiKey) return { ok: false as const, error: 'יש להדביק מפתח API', status: keyStatus(ctx.config, s) };
   if (!FORMAT[s].re.test(apiKey)) return { ok: false as const, error: FORMAT[s].hint, status: keyStatus(ctx.config, s) };
+  const other = s === 'elevenlabs' ? 'elevenlabs2' : s === 'elevenlabs2' ? 'elevenlabs' : null;
+  if (other && slot(ctx.config, other).apiKey === apiKey) return { ok: false as const, error: 'זה אותו מפתח שכבר מחובר. צריך מפתח של חשבון אחר.', status: keyStatus(ctx.config, s) };
   const r = await verify(ctx, s, apiKey, model);
   if (!r.ok) return { ok: false as const, error: r.message, status: keyStatus(ctx.config, s) };
 

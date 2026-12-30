@@ -4,7 +4,7 @@ import { fmtDateTime } from '../lib/format';
 import { ConfirmButton, Field, InlineError, Modal, Tag } from './ui';
 import { Icon } from './Icon';
 
-export type KeyService = 'openai' | 'anthropic' | 'kie' | 'elevenlabs';
+export type KeyService = 'openai' | 'anthropic' | 'kie' | 'elevenlabs' | 'elevenlabs2';
 
 export interface KeyStatus {
   service: KeyService;
@@ -53,9 +53,19 @@ const META: Record<KeyService, { name: string; role: string; where: string; plac
     where: 'elevenlabs.io/app/developers/api-keys',
     placeholder: 'sk_…',
   },
+  elevenlabs2: {
+    name: 'ElevenLabs · מפתח 2',
+    role: 'גיבוי: כשהמכסה במפתח הראשון נגמרת, המערכת עוברת אליו לבד',
+    where: 'elevenlabs.io/app/developers/api-keys',
+    placeholder: 'sk_…',
+  },
 };
 
-const ORDER: KeyService[] = ['openai', 'anthropic', 'elevenlabs', 'kie'];
+const isEleven = (s: KeyService) => s === 'elevenlabs' || s === 'elevenlabs2';
+/** שירות רשות: לא מחובר זו לא תקלה */
+const optional = (s: KeyService) => s === 'kie' || s === 'elevenlabs2';
+
+const ORDER: KeyService[] = ['openai', 'anthropic', 'elevenlabs', 'elevenlabs2', 'kie'];
 
 /** עובד באמת: דרך המנוי כשהגשר מחובר, או API עם מפתח תקין ובלי "אין קרדיט" */
 const apiOk = (s?: KeyStatus) => !!s?.configured && s.verified !== false && !s.quotaError;
@@ -66,7 +76,7 @@ const where = (s?: KeyStatus) => (s?.loginLost ? ' (צריך להתחבר מחד
 /** נקודת חיבור שקטה בסרגל: ירוקה כשהכול מחובר, ועם מילים רק כשמשהו לא עובד */
 export function ConnectionDot({ keys, onClick }: { keys: Keys | undefined; onClick: () => void }) {
   if (!keys) return null;
-  const shown = ORDER.filter((k) => keys[k] && (k !== 'kie' || keys[k].configured));
+  const shown = ORDER.filter((k) => keys[k] && (!optional(k) || keys[k].configured));
   const bad = shown.filter((k) => !ok(keys[k]));
   const text = shown.map((k) => `${META[k].name}${where(keys[k])} ${ok(keys[k]) ? 'תקין' : 'מנותק'}`).join(' · ');
   // המחשב מריץ את ChatGPT ו-Claude Code — כשהוא כבוי, תסריטים ותמונות ממתינים בתור
@@ -110,7 +120,7 @@ function KeyRow({ status, onChanged }: { status: KeyStatus; onChanged: () => Pro
     const r = await act.run(() => api.post<KeyStatus>(base, { apiKey, model }));
     if (r) {
       setApiKey('');
-      setDone(`נבדק ונשמר${r.credits != null ? (r.service === 'elevenlabs' ? ` · נשארו ${r.credits.toLocaleString('he-IL')} תווים` : ` · יתרה: ${r.credits} קרדיטים`) : ''}`);
+      setDone(`נבדק ונשמר${r.credits != null ? (isEleven(r.service) ? ` · נשארו ${r.credits.toLocaleString('he-IL')} תווים` : ` · יתרה: ${r.credits} קרדיטים`) : ''}`);
       await onChanged();
     }
   };
@@ -139,7 +149,7 @@ function KeyRow({ status, onChanged }: { status: KeyStatus; onChanged: () => Pro
             {status.verified ? <>מחובר <Icon n="check" /></> : status.verified === false ? 'בעיה בחיבור' : 'לא נבדק'}
           </Tag>
         ) : (
-          <Tag tone="warn">לא מחובר</Tag>
+          <Tag tone={optional(status.service) ? 'neutral' : 'warn'}>לא מחובר</Tag>
         )}
       </div>
       {status.configured && (
@@ -147,7 +157,7 @@ function KeyRow({ status, onChanged }: { status: KeyStatus; onChanged: () => Pro
           מפתח שמסתיים ב-<code>…{status.last4}</code>
           {status.model && ` · מודל ${status.model}`}
           {status.credits != null &&
-            (status.service === 'elevenlabs'
+            (isEleven(status.service)
               ? ` · נשארו ${status.credits.toLocaleString('he-IL')} תווים במכסה`
               : ` · יתרה: ${status.credits} קרדיטים (~$${(status.credits * 0.005).toFixed(2)})`)}
           {status.verifiedAt && ` · נבדק ${fmtDateTime(status.verifiedAt)}`}

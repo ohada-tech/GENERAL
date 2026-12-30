@@ -52,8 +52,14 @@ export async function startAutoVoice(ctx: Ctx, projectId: string) {
   if (!project) throw new NotFoundError('פרויקט');
   const voice = ctx.providers.voice;
   if (!voice?.isConfigured()) throw new GateError('ElevenLabs לא מחובר — הדבק מפתח ב"מפתחות" בסרגל העליון.');
-  if (!narrationSource(ctx, projectId)?.text) throw new GateError('אין עדיין קריינות בתסריט');
-  const voices = await voice.voices();
+  const chars = narrationSource(ctx, projectId)?.text?.length ?? 0;
+  if (!chars) throw new GateError('אין עדיין קריינות בתסריט');
+  const voices = await voice.voicesFor(chars);
+  // קול שכבר נבחר לפרויקט לא מוחלף בשקט רק כי המכסה בחשבון שלו נגמרה
+  const chosen = project.settings.elevenVoiceId;
+  if (chosen && !voices.some((v) => v.id === chosen) && (await voice.voices()).some((v) => v.id === chosen)) {
+    throw new GateError('הקול שנבחר לפרויקט קיים רק בחשבון ElevenLabs הראשון, ושם אין מספיק מכסה. בחר קול אחר מהרשימה או חדש את המכסה.');
+  }
 
   // מכאן בלי המתנות: שתי לחיצות במקביל לא יפתחו שתי הקלטות
   const fresh = getProject(ctx.db, projectId);
