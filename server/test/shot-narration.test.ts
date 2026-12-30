@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currentStoryboard, getShot, listScripts, listShots } from '../src/db/repo.js';
+import { currentStoryboard, getShot, listScripts, listShots, listStoryboards } from '../src/db/repo.js';
 import { drain } from '../src/jobs/worker.js';
 import * as cmd from '../src/workflow/commands.js';
 import * as prod from '../src/workflow/production.js';
@@ -51,6 +51,29 @@ describe('עריכת קריינות על כרטיס השוט', () => {
     expect(narrationSource(ctx, p.id)!.text).not.toContain('משפט חדש');
   });
 
+  it('גרסה קודמת של הסטורי בורד: הטקסטים נערכים בה בלבד, והגרסה הפעילה וההקלטה לא משתנות', async () => {
+    const { importStoryboard } = await import('../src/workflow/import.js');
+    const ctx = makeCtx();
+    const { p, sb, shots } = await board(ctx);
+    cmd.approveStoryboard(ctx, p.id);
+    importStoryboard(ctx, p.id, { shots: [{ action: 'x', narration: 'נוסח פעיל.' }, { action: 'y' }] });
+    const active = currentStoryboard(ctx.db, p.id)!;
+    expect(listStoryboards(ctx.db, p.id).find((x) => x.id === sb.id)!.status).toBe('superseded');
+    const before = narrationSource(ctx, p.id)?.text;
+    const activeShots = JSON.stringify(listShots(ctx.db, active.id));
+
+    expect(cmd.setShotNarration(ctx, shots[0].id, 'נוסח בגרסה הישנה.').voice).toBe('old');
+    cmd.updateShot(ctx, shots[0].id, { action: 'פעולה חדשה' });
+    expect(getShot(ctx.db, shots[0].id)!).toMatchObject({ narration: 'נוסח בגרסה הישנה.', action: 'פעולה חדשה', approval: 'approved' });
+
+    expect(narrationSource(ctx, p.id)?.text).toBe(before);
+    expect(JSON.stringify(listShots(ctx.db, active.id))).toBe(activeShots);
+    expect(currentStoryboard(ctx.db, p.id)!).toEqual(active);
+    // תמונה, סדר ומחיקה נשארים נעולים בגרסה קודמת
+    expect(() => cmd.updateShot(ctx, shots[0].id, { previewAssetId: null })).toThrow('רק טקסטים');
+    expect(() => cmd.deleteShot(ctx, shots[0].id)).toThrow('ישנה');
+  });
+
   it('עריכה מחלון השוט (PATCH) מגיעה גם היא להקלטה', async () => {
     const ctx = makeCtx();
     const { p, shots } = await board(ctx);
@@ -69,12 +92,13 @@ describe('עריכת קריינות על כרטיס השוט', () => {
     expect(narrationSource(ctx, p.id)!.text).toBe(before);
   });
 
-  it('גרסה ישנה ושוט מוסתר לא נערכים', async () => {
+  it('שוט מוסתר לא נערך, גם לא בגרסה קודמת', async () => {
     const ctx = makeCtx();
     const { sb, shots } = await board(ctx);
     cmd.setShotHidden(ctx, shots[0].id, true);
     expect(() => cmd.setShotNarration(ctx, shots[0].id, 'x')).toThrow();
     ctx.db.prepare("UPDATE storyboards SET status = 'superseded' WHERE id = ?").run(sb.id);
-    expect(() => cmd.setShotNarration(ctx, shots[1].id, 'x')).toThrow();
+    expect(() => cmd.setShotNarration(ctx, shots[0].id, 'x')).toThrow();
+    expect(() => cmd.updateShot(ctx, shots[0].id, { action: 'x' })).toThrow('מוסתר');
   });
 });

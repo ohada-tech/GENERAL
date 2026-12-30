@@ -441,7 +441,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           <span className="spinner" /> {sbStage.detail}
         </div>
       )}
-      {sb.status === 'superseded' && <div className="notice">זו גרסה קודמת — לקריאה בלבד.</div>}
+      {sb.status === 'superseded' && <div className="notice">זו גרסה קודמת. אפשר לערוך בה את הקריינות ואת פרטי השוטים, והגרסה האחרונה לא משתנה.</div>}
       {editing && (
         <div className="notice warn">
           <Icon n="pen" /> מצב עריכה. התמונות שכבר נוצרו נשמרות. כשתסיים לחץ "סגור עריכה": שוט שלא שינית נשאר עם התמונה שלו, ורק שוט ששינית בו את התמונה יצטרך
@@ -566,7 +566,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
                   {!s.imagePrompt && <div className="small warn-text">חסר פרומפט תמונה</div>}
                 </div>
                 </button>
-                <ShotNarration shot={s} canEdit={!s.hidden && sb.status !== 'superseded'} onChanged={refresh} />
+                <ShotNarration shot={s} canEdit={!s.hidden} onChanged={refresh} />
                 {!s.hidden && shotTakes(s)}
                 {!s.hidden && sb.status !== 'superseded' && <ShotFrameControls p={prod} shotId={s.id} shotApproved={s.approval === 'approved'} />}
                 {!s.hidden && <ShotFixBox shot={s} blank={isBlankShot(s, !!frame)} fixing={fixing.has(s.id)} readOnly={readOnly} onChanged={refresh} />}
@@ -644,7 +644,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
 function ShotNarration({ shot, canEdit, onChanged }: { shot: Shot; canEdit: boolean; onChanged: () => Promise<void> }) {
   const text = shot.narration?.trim() ?? '';
   const [draft, setDraft] = useState<string | null>(null);
-  const [saved, setSaved] = useState<{ voice: 'board' | 'script'; recorded: boolean } | null>(null);
+  const [saved, setSaved] = useState<{ voice: 'board' | 'script' | 'old'; recorded: boolean } | null>(null);
   const act = useAction();
   const save = async () => {
     if (draft === null || act.busy) return;
@@ -652,7 +652,7 @@ function ShotNarration({ shot, canEdit, onChanged }: { shot: Shot; canEdit: bool
       setDraft(null);
       return;
     }
-    const r = await act.run(() => api.post<{ voice: 'board' | 'script'; recorded: boolean }>(`/api/shots/${shot.id}/narration`, { narration: draft }));
+    const r = await act.run(() => api.post<{ voice: 'board' | 'script' | 'old'; recorded: boolean }>(`/api/shots/${shot.id}/narration`, { narration: draft }));
     if (!r) return; // נכשל: הנוסח שנכתב נשאר בתיבה
     await onChanged();
     setSaved(r);
@@ -708,8 +708,10 @@ function ShotNarration({ shot, canEdit, onChanged }: { shot: Shot; canEdit: bool
         </button>
       )}
       {saved && (
-        <div className={`small ${saved.voice === 'board' && !saved.recorded ? 'ok-text' : 'warn-text'}`}>
-          {saved.voice === 'script'
+        <div className={`small ${saved.voice === 'old' || (saved.voice === 'board' && !saved.recorded) ? 'ok-text' : 'warn-text'}`}>
+          {saved.voice === 'old'
+            ? 'נשמר בגרסה הזו. ההקלטה ממשיכה לפי הגרסה האחרונה.'
+            : saved.voice === 'script'
             ? 'נשמר בסטורי בורד. ההקלטה נלקחת מהתסריט, כי הקריינות בשוטים לא זהה לו. צריך לעדכן גם שם.'
             : saved.recorded
               ? 'נשמר. ההקלטה הקיימת בנוסח הקודם, צריך טייק קריינות חדש.'
@@ -1181,6 +1183,8 @@ function ShotEditor({
 }) {
   const [f, setF] = useState<Shot>(shot);
   const [dirty, setDirty] = useState(false);
+  // בגרסה קודמת (refsLocked) עורכים את הטקסטים; סדר, מחיקה, אישור ותמונות נשארים נעולים
+  const locked = readOnly && !(refsLocked && !shot.hidden);
   const latest = useRef(f);
   latest.current = f;
   const act = useAction();
@@ -1211,7 +1215,7 @@ function ShotEditor({
   // מעבר בין שוטים: שינויים שלא נשמרו נשמרים קודם, ואם השמירה נכשלה נשארים בשוט
   const go = async (dir: -1 | 1) => {
     if (act.busy || (dir === -1 ? !hasPrev : !hasNext)) return;
-    if (dirty && !readOnly && !(await save())) return;
+    if (dirty && !locked && !(await save())) return;
     onNavigate(dir);
   };
   const goRef = useRef(go);
@@ -1306,6 +1310,11 @@ function ShotEditor({
             מחק שוט
           </ConfirmButton>
         )}
+        {readOnly && !locked && (
+          <button className="btn btn-primary" onClick={save} disabled={!dirty || act.busy}>
+            שמור
+          </button>
+        )}
         {!readOnly && (
           <div className="row gap-s">
             <button className="btn btn-sm" onClick={() => run(() => api.post(`/api/shots/${shot.id}/move`, { direction: 'up' }))} disabled={shot.number === 1 || act.busy} title="הזז את השוט מקום אחד אחורה בסדר">
@@ -1332,16 +1341,16 @@ function ShotEditor({
         )}
       </div>
       <InlineError error={act.error} onClose={act.clearError} />
-      {readOnly && <div className="notice">לקריאה בלבד (סטורי בורד מאושר או גרסה ישנה).</div>}
+      {readOnly && <div className="notice">{locked ? 'לקריאה בלבד (סטורי בורד מאושר או שוט מוסתר).' : 'גרסה קודמת: אפשר לערוך את פרטי השוט. הגרסה האחרונה לא משתנה.'}</div>}
 
       <div className="shot-editor">
         <div className="stack">
           <div className="grid-3">
             <Field label="סצנה">
-              <input type="number" min={1} value={f.sceneIndex + 1} disabled={readOnly} onChange={(e) => set('sceneIndex', Math.max(0, Number(e.target.value) - 1))} />
+              <input type="number" min={1} value={f.sceneIndex + 1} disabled={locked} onChange={(e) => set('sceneIndex', Math.max(0, Number(e.target.value) - 1))} />
             </Field>
             <Field label="משך (שניות)">
-              <input type="number" min={0} step={0.5} value={f.durationSec} disabled={readOnly} onChange={(e) => set('durationSec', Number(e.target.value) || 0)} />
+              <input type="number" min={0} step={0.5} value={f.durationSec} disabled={locked} onChange={(e) => set('durationSec', Number(e.target.value) || 0)} />
             </Field>
             <Field label="פורמט">
               <input value={aspectRatio} disabled />
@@ -1351,24 +1360,24 @@ function ShotEditor({
             {TEXT_FIELDS.map(([k, label, long]) => (
               <Field key={k} label={label}>
                 {long ? (
-                  <textarea rows={2} value={String(f[k] ?? '')} disabled={readOnly} onChange={(e) => set(k, e.target.value as never)} />
+                  <textarea rows={2} value={String(f[k] ?? '')} disabled={locked} onChange={(e) => set(k, e.target.value as never)} />
                 ) : (
-                  <input value={String(f[k] ?? '')} disabled={readOnly} onChange={(e) => set(k, e.target.value as never)} />
+                  <input value={String(f[k] ?? '')} disabled={locked} onChange={(e) => set(k, e.target.value as never)} />
                 )}
               </Field>
             ))}
           </div>
-          <PromptField label="פרומפט ליצירת תמונה" value={f.imagePrompt} disabled={readOnly} onChange={(v) => set('imagePrompt', v)} />
-          <PromptField label="פרומפט להנפשה" value={f.animationPrompt} disabled={readOnly} onChange={(v) => set('animationPrompt', v)} />
+          <PromptField label="פרומפט ליצירת תמונה" value={f.imagePrompt} disabled={locked} onChange={(v) => set('imagePrompt', v)} />
+          <PromptField label="פרומפט להנפשה" value={f.animationPrompt} disabled={locked} onChange={(v) => set('animationPrompt', v)} />
           <div className="grid-3">
             <Field label="מודל תמונה מומלץ">
-              <ModelSelect options={IMAGE_MODEL_OPTIONS} value={f.imageModel} disabled={readOnly} onChange={(v) => set('imageModel', v)} />
+              <ModelSelect options={IMAGE_MODEL_OPTIONS} value={f.imageModel} disabled={locked} onChange={(v) => set('imageModel', v)} />
             </Field>
             <Field label="מודל הנפשה מומלץ">
-              <ModelSelect options={ANIMATION_MODEL_OPTIONS} value={f.animationModel} disabled={readOnly} onChange={(v) => set('animationModel', v)} />
+              <ModelSelect options={ANIMATION_MODEL_OPTIONS} value={f.animationModel} disabled={locked} onChange={(v) => set('animationModel', v)} />
             </Field>
             <Field label="נימוק לבחירת מודל ההנפשה">
-              <input value={f.animationModelReason} disabled={readOnly} onChange={(e) => set('animationModelReason', e.target.value)} />
+              <input value={f.animationModelReason} disabled={locked} onChange={(e) => set('animationModelReason', e.target.value)} />
             </Field>
           </div>
           {/* ליפסינק: הוראת הפקה, ניתן לשנות גם בסטורי בורד מאושר (לא מחזיר את השוט לבדיקה) */}

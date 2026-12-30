@@ -684,17 +684,26 @@ function mustDraftStoryboardOfShot(ctx: Ctx, shotId: string) {
   return { shot, sb };
 }
 
+/** גרסה קודמת של הסטורי בורד: הטקסטים שלה ניתנים לעריכה (אוהד 29.12), והגרסה הפעילה, התמונות וההקלטה לא מושפעות */
+const isOldBoard = (ctx: Ctx, shotId: string) => {
+  const shot = getShot(ctx.db, shotId);
+  return !!shot && getStoryboard(ctx.db, shot.storyboardId)?.status === 'superseded';
+};
+
 export function updateShot(ctx: Ctx, shotId: string, patch: unknown) {
-  const { shot } = mustDraftStoryboardOfShot(ctx, shotId);
+  const old = isOldBoard(ctx, shotId);
+  const shot = old ? getShot(ctx.db, shotId)! : mustDraftStoryboardOfShot(ctx, shotId).shot;
+  if (old && shot.hidden) throw new GateError('השוט מוסתר. אפשר לערוך רק שוט שמוצג');
   const parsed = shotPatchSchema.parse(patch);
   const { previewAssetId, ...fieldPatch } = parsed;
+  if (old && previewAssetId !== undefined) throw new GateError('בגרסה קודמת של הסטורי בורד עורכים רק טקסטים. התמונות שלה נשארות');
   // ליפסינק הוא הוראת הפקה, לא תוכן השוט: לא מחזיר את השוט לבדיקה
   const contentChanged = Object.entries(fieldPatch).some(([k, val]) => k !== 'lipsync' && (shot as any)[k] !== val);
   const fields = shotFieldsSchema.parse({ ...shot, ...fieldPatch });
-  const voiceBoard = fields.narration !== shot.narration && boardCarriesNarration(ctx, shot.projectId) ? shot.storyboardId : undefined;
+  const voiceBoard = !old && fields.narration !== shot.narration && boardCarriesNarration(ctx, shot.projectId) ? shot.storyboardId : undefined;
   return tx(ctx.db, () => {
     // שינוי תוכן שוט מאושר מחזיר אותו לבדיקה — האישור תמיד משקף את התוכן הנוכחי
-    const approval = contentChanged && shot.approval === 'approved' ? 'pending' : shot.approval;
+    const approval = !old && contentChanged && shot.approval === 'approved' ? 'pending' : shot.approval;
     ctx.db
       .prepare('UPDATE shots SET fields = ?, approval = ?, preview_asset_id = ?, updated_at = ? WHERE id = ?')
       .run(
@@ -752,7 +761,7 @@ export function setShotLipsync(ctx: Ctx, shotId: string, on: unknown) {
 /**
  * עריכת הקריינות של שוט ישירות מהכרטיס (אוהד 29.12). מותר גם בסטורי בורד מאושר: הקריינות לא משנה את התמונה,
  * ולכן השוט נשאר מאושר והסטורי בורד לא נפתח. ההקלטה הבאה והייצוא ללקוח לוקחים את הנוסח הערוך.
- * voice: board = ההקלטה תיקח את הנוסח הזה · script = הקריינות בשוטים לא תואמת לתסריט, וההקלטה נשארת לפי התסריט.
+ * voice: old = גרסה קודמת, ההקלטה לא מושפעת · board = ההקלטה תיקח את הנוסח הזה · script = הקריינות בשוטים לא תואמת לתסריט, וההקלטה נשארת לפי התסריט.
  * recorded = כבר יש הקלטה, והיא בנוסח הקודם.
  */
 export function setShotNarration(ctx: Ctx, shotId: string, value: unknown) {
@@ -762,10 +771,11 @@ export function setShotNarration(ctx: Ctx, shotId: string, value: unknown) {
   const shot = getShot(ctx.db, shotId);
   if (!shot) throw new NotFoundError('שוט');
   const sb = getStoryboard(ctx.db, shot.storyboardId)!;
-  if (sb.status === 'superseded') throw new GateError('זו גרסת סטורי בורד ישנה — לקריאה בלבד');
   if (shot.hidden) throw new GateError('השוט מוסתר. הצג אותו כדי לערוך את הקריינות');
-  const follows = boardCarriesNarration(ctx, shot.projectId);
-  const voice = follows ? ('board' as const) : ('script' as const);
+  // גרסה קודמת: הנוסח נשמר בה בלבד, וההקלטה ממשיכה לפי הגרסה הפעילה
+  const old = sb.status === 'superseded';
+  const follows = !old && boardCarriesNarration(ctx, shot.projectId);
+  const voice = old ? ('old' as const) : follows ? ('board' as const) : ('script' as const);
   const recorded = listMedia(ctx.db, shot.projectId).some((m) => m.kind === 'voiceover' && (m.status === 'ready' || m.status === 'approved' || m.status === 'generating'));
   if (shot.narration.trim() === narration) return { shot, voice, recorded };
   const fields = shotFieldsSchema.parse({ ...shot, narration });

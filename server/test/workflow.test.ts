@@ -194,8 +194,8 @@ describe('Storyboard stage', () => {
     ]);
     const oldShots = listShots(ctx.db, versions[1].id);
     expect(oldShots.length).toBeGreaterThan(0);
-    // גרסה שהוחלפה נעולה — גם לשוטים וגם לרפרנסים
-    expect(() => cmd.updateShot(ctx, oldShots[0].id, { action: 'x' })).toThrow(/לקריאה בלבד/);
+    // בגרסה שהוחלפה עורכים רק טקסטים (shot-narration.test); אישור ורפרנסים נעולים
+    expect(() => cmd.setShotApproval(ctx, oldShots[0].id, 'approved')).toThrow(/לקריאה בלבד/);
     expect(() => cmd.addReference(ctx, oldShots[0].id, { url: 'https://pexels.com/x' })).toThrow(/לקריאה בלבד/);
   });
 
