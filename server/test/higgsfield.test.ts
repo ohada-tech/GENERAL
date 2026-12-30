@@ -54,7 +54,7 @@ describe('Higgsfield mode (Claude / manual uploads)', () => {
     const png = sampleMedia().png;
     for (const s of shots) prod.addExternalMedia(ctx, p.id, { kind: 'frame', shotId: s.id, data: png, mime: 'image/png', filename: 'f.png', source: 'higgsfield-unlimited' });
     expect(prod.externalRequests(ctx, p.id).images).toHaveLength(0);
-    expect(projectState(ctx, getProject(ctx.db, p.id)!).stages.find((s) => s.key === 'images')!.status).toBe('waiting_internal');
+    expect(projectState(ctx, getProject(ctx.db, p.id)!).stages.find((s) => s.key === 'storyboard')!.status).toBe('waiting_internal');
 
     // בקשת גרסה חדשה: לא נוצר כלום ב-KIE, השוט חוזר לרשימה עם ההערה
     const first = listMedia(ctx.db, p.id, 'frame').find((m) => m.shotId === shots[0].id)!;
