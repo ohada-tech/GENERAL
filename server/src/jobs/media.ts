@@ -394,7 +394,7 @@ const editRender: JobHandler<MediaOut> = {
       width,
       height,
       output: out,
-    });
+    }, heartbeat(ctx, job));
     const size = fs.statSync(out).size;
     return { mediaId: m.id, file: out, mime: 'video/mp4', size, durationSec: r.durationSec, credits: 0, model: `ffmpeg · ${width}×${height}` };
   },
