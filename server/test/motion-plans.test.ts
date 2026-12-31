@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
 import { json, uid } from '../src/db/db.js';
 import { getShot } from '../src/db/repo.js';
-import { applyEdits } from '../src/services/motion-plans.js';
+import { ProviderError } from '../src/providers/types.js';
+import { applyEdits, setMotionWait } from '../src/services/motion-plans.js';
 import * as cmd from '../src/workflow/commands.js';
 import { makeCtx } from './helpers.js';
 
@@ -76,6 +77,16 @@ describe('פרומפטי הנפשה', () => {
     await b.call('POST', `/motion/${b.ids[0]}/fix`, { summary: 'תיקון' });
     await b.settle();
     expect((await b.get()).shots[0]).toMatchObject({ prompt: 'ok', status: 'ready' });
+  });
+
+  it('Claude במחשב לא מחובר לרגע: ממשיך לבד כשהוא חוזר', async () => {
+    const b = await board();
+    setMotionWait(5);
+    const off = async () => { throw new ProviderError('ממתין', true, 'bridge_offline'); };
+    b.answers.push(off, off, off, async () => ({ prompt: 'back', changed: [] }));
+    await b.call('POST', `/motion/${b.ids[0]}/fix`, { summary: 'תיקון' });
+    await new Promise((r) => setTimeout(r, 120));
+    expect((await b.get()).shots[0]).toMatchObject({ prompt: 'back', status: 'ready' });
   });
 
   it('הסרט המלא: עריכה נקודתית, ושוט שתוקן אחריו מסומן ומועבר', async () => {

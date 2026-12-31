@@ -16,6 +16,10 @@ export const FILM = 'film';
 export const FILM_PROMPT_MAX = 19500;
 /** עדכון שלא חזר אחרי הזמן הזה נחשב שנפל (השרת עלה מחדש באמצע) */
 const STUCK_MS = 12 * 60_000;
+/** Claude במחשב לא מחובר (גם מיד אחרי פריסה): מחכים וממשיכים לבד, עד 8 דקות */
+const OFFLINE_TRIES = 32;
+const wait = { ms: 15_000 };
+export const setMotionWait = (ms: number) => void (wait.ms = ms);
 
 interface Row {
   shot_id: string;
@@ -197,6 +201,7 @@ async function update(ctx: Ctx, projectId: string, key: string, run: string, ask
   const film = key === FILM;
   const mine = () => getRow(ctx, projectId, key)?.run === run;
   let error = '';
+  let offline = 0;
   for (let i = 0; i < 2 && mine(); i++) {
     try {
       const prompt = film ? getRow(ctx, projectId, key)!.prompt : getShot(ctx.db, key)?.animationPrompt;
@@ -215,6 +220,11 @@ async function update(ctx: Ctx, projectId: string, key: string, run: string, ask
       return;
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
+      if (e instanceof ProviderError && e.code === 'bridge_offline' && offline++ < OFFLINE_TRIES) {
+        i--;
+        await new Promise((r) => setTimeout(r, wait.ms).unref());
+        continue;
+      }
       if (!(e instanceof ProviderError) || !e.retryable) break;
     }
   }
