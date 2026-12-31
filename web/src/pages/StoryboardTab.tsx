@@ -820,15 +820,15 @@ function TakesStrip({
             {sel.engine ? ` · ${sel.engine.label}` : ''} · {TAKE_STATUS[sel.status] ?? sel.status}
             {sel.note ? ` · ${sel.note}` : ''}
           </span>
-          <span className="row gap-s">
-            {canPick && onNewShot && sel.status !== 'generating' && sel.status !== 'failed' && (
-              <button type="button" className="btn btn-sm" disabled={busy} title="פותח את הטייק כשוט חדש מיד אחרי השוט הזה, באותה סצנה" onClick={() => void onNewShot(sel)}>
-                <Icon n="plus" /> שוט חדש מהטייק
-              </button>
-            )}
+          <span className="takes-actions">
             {canPick && sel.id !== shownId && (
               <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void onPick(sel.id)}>
                 <Icon n="check" /> קבע כטייק של השוט
+              </button>
+            )}
+            {canPick && onNewShot && sel.status !== 'generating' && sel.status !== 'failed' && (
+              <button type="button" className="btn btn-sm" disabled={busy} title="פותח את הטייק כשוט חדש מיד אחרי השוט הזה, באותה סצנה" onClick={() => void onNewShot(sel)}>
+                <Icon n="plus" /> שוט חדש מהטייק
               </button>
             )}
           </span>

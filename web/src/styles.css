@@ -1354,8 +1354,10 @@ button.chg-dot:hover { background: var(--brand-violet); }
 .take-thumb.st-approved { border-color: color-mix(in srgb, var(--ok) 70%, transparent); }
 .take-thumb.on { border-color: var(--accent, var(--info)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, var(--info)) 35%, transparent); }
 .take-thumb.on img { opacity: 1; }
-.takes-info { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: right; color: var(--muted); }
+.takes-info { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; text-align: right; color: var(--muted); }
 .takes-info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* הכפתורים יורדים שורה בכרטיס צר ולא נחתכים */
+.takes-info .takes-actions { display: flex; flex-wrap: wrap; gap: 6px; overflow: visible; }
 /* המנוע שבו נוצר הטייק (NB / GPT / ...) — בפינה העליונה של התמונה הממוזערת */
 .take-thumb .take-engine { position: absolute; top: 0; inset-inline: 0; font-size: 9px; line-height: 13px; font-weight: 700; text-align: center; background: color-mix(in srgb, var(--info) 85%, transparent); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: ltr; }
 .take-thumb .take-engine.unknown { background: rgba(120, 120, 120, 0.85); }
