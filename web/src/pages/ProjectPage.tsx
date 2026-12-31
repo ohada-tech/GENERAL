@@ -10,7 +10,7 @@ import {
   type ProjectState,
   type StageKey,
 } from '@apos/shared';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { Health } from '../App';
 import { ProjectHero, StageNav, StageRail } from '../components/ProjectHero';
@@ -86,8 +86,9 @@ export function ProjectPage({ health }: { health: Health | null }) {
   const pipeline = useAction();
   const [clientPage, setClientPage] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
-  const head = useRef<HTMLDivElement>(null);
-  useStickyBar(head, !!data);
+  // state ולא ref: פס הפרויקט עולה לפעמים אחרי שהנתונים כבר הגיעו (הפניה לשלב, מעבר בין פרויקטים), ואז צריך למדוד שוב
+  const [head, setHead] = useState<HTMLDivElement | null>(null);
+  useStickyBar(head);
   useEffect(() => {
     if (id) rememberProject(id);
   }, [id]);
@@ -162,7 +163,7 @@ export function ProjectPage({ health }: { health: Health | null }) {
 
   return (
     <div className="page">
-      <div ref={head} className="phb-wrap">
+      <div ref={setHead} className="phb-wrap">
         <ProjectHero
           id={project.id}
           name={project.name}
@@ -467,24 +468,24 @@ function BlockerModal({ projectId, onClose, onDone }: { projectId: string; onClo
 }
 
 /** גובה הסרגל העליון ופס הפרויקט: רכיבים דביקים אחרים (כותרת הגרסה, כפתורי השמירה, מסילת השלבים) יושבים מתחתם */
-function useStickyBar(head: React.RefObject<HTMLDivElement | null>, ready: boolean) {
+function useStickyBar(head: HTMLDivElement | null) {
   useEffect(() => {
     const root = document.documentElement.style;
     const bar = document.querySelector<HTMLElement>('.topbar');
     const measure = () => {
       if (bar) root.setProperty('--topbar-h', `${bar.offsetHeight}px`);
       root.setProperty('--page-w', `${bar?.offsetWidth || document.documentElement.clientWidth}px`);
-      root.setProperty('--sticky-bar-h', `${head.current?.offsetHeight ?? 0}px`);
+      root.setProperty('--sticky-bar-h', `${head?.offsetHeight ?? 0}px`);
     };
     measure();
     const ro = new ResizeObserver(measure);
     if (bar) ro.observe(bar);
-    if (head.current) ro.observe(head.current);
+    if (head) ro.observe(head);
     return () => {
       ro.disconnect();
       root.removeProperty('--sticky-bar-h');
     };
-  }, [head, ready]);
+  }, [head]);
 }
 
 /** העדכון האחרון על הפרויקט + כתיבת עדכון חדש (גם סשנים של Claude שולחים לכאן) */

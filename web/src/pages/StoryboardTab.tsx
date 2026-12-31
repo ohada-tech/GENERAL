@@ -118,6 +118,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
   const running = sbStage.status === 'in_progress';
   const [version, setVersion] = useState<string>('');
   const [fixingNow, setFixingNow] = useState(false);
+  const [stageSlot, setStageSlot] = useState<HTMLElement | null>(null);
   const { data, error, loading, reload } = useApi<StoryboardData>(
     `/api/projects/${project.id}/storyboard${version ? `?version=${version}` : ''}`,
     { pollMs: running || fixingNow ? 2000 : 8000 },
@@ -333,6 +334,8 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
           </span>
           {sb.status === 'draft' && project.settings.generator === 'higgsfield' && <HfRouteToggle project={project} onChanged={refresh} />}
         </div>
+        {/* כפתורי "תמונות השוטים" (אישור, הרצה, בדיקת איכות) נכנסים לכאן, כדי שגם הם יישארו בגלילה */}
+        <div ref={setStageSlot} className="row gap-s wrap sticky-bar-stage" />
         <div className="row gap-s wrap">
           {shots.length > 0 && <StoryboardDocxButton url={`/api/projects/${project.id}/storyboard/docx?version=${sb.version}`} />}
           {shots.length > 0 && (
@@ -479,6 +482,7 @@ export function StoryboardTab({ detail, reload: reloadProject }: TabProps) {
         </div>
       )}
       {sb.status !== 'superseded' && <ImagesStageBar
+          slot={stageSlot}
           p={prod}
           detail={detail}
           board={boardImages(

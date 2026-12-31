@@ -1,5 +1,6 @@
 import { hfCostLabel, mediaEngine, STAGE_BY_KEY, type CostEstimate, type Media, type MediaKind, type Shot } from '@apos/shared';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { ConfirmButton, Empty, ErrorBox, InlineError, Loading, Modal, MoreMenu, Tag } from '../components/ui';
 import { api, isCloud, thumbUrl, useAction, useApi } from '../lib/api';
@@ -116,14 +117,15 @@ function stageCardProps(st: Stage, o: Overview, p: Production, detail: TabProps[
 }
 
 /** תמונות השוטים, בתוך הסטורי בורד: כותרת וכפתורים. התמונות עצמן בכרטיסי השוטים */
-export function ImagesStageBar({ p, detail, board }: { p: Production; detail: TabProps['detail']; board?: BoardImages }) {
+/** slot: הסרגל הדביק של הסטורי בורד — הכפתורים מוצגים בו ונשארים בגלילה */
+export function ImagesStageBar({ p, detail, board, slot }: { p: Production; detail: TabProps['detail']; board?: BoardImages; slot?: HTMLElement | null }) {
   const o = p.prod.data;
   const v = o?.stages.find((s) => s.stage === 'images');
   // הסטורי בורד עוד פתוח ואין תמונות (גם לא תמונות שעל השוטים עצמם): אין מה לעשות בשלב הזה, והשוטים עולים למעלה
   if (!o || (v && !board?.withImage && !v.canStart && !v.gate?.approvedAt && !v.items.some((i) => i.media))) return null;
   return (
     <>
-      <StageCard {...stageCardProps('images', o, p, detail)} hideGrid board={board} />
+      <StageCard {...stageCardProps('images', o, p, detail)} hideGrid board={board} slot={slot} />
       <InlineError error={p.act.error} onClose={p.act.clearError} />
     </>
   );
@@ -410,6 +412,8 @@ function StageCard(props: {
   hideGrid?: boolean;
   /** התמונות שכבר על השוטים — לכפתור "אשר סטורי בורד קיים" */
   board?: BoardImages;
+  /** לאן להעביר את כפתורי השלב (סרגל דביק). בלי slot — הם בכותרת הכרטיס */
+  slot?: HTMLElement | null;
 }) {
   const navigate = useNavigate();
   const { view: v, next } = props;
@@ -442,6 +446,8 @@ function StageCard(props: {
       ? <> <Icon n="arrowLeft" /> {TITLE[next.stage].title} בהיגספילד · {hfRouteCost(props.hfRoute, next.hfCredits)}</>
       : <> <Icon n="arrowLeft" /> יתחיל {TITLE[next.stage].title}{next.fullEstimate.usd > 0 ? ` (~${usd(next.fullEstimate.usd)})` : ''}</>;
 
+  const inBar = (buttons: ReactNode) => (props.slot ? createPortal(buttons, props.slot) : <div className="row gap-s wrap">{buttons}</div>);
+
   return (
     <section id={`stage-${v.stage}`} className={`card prod-stage ${approved ? 'prod-done' : ''}`}>
       <div className="row between wrap gap-s">
@@ -461,7 +467,7 @@ function StageCard(props: {
           <p className="small muted">{t.what}</p>
           {v.blockedReason && !approved && <p className="small muted"><Icon n="hourglass" /> {v.blockedReason}</p>}
         </div>
-        <div className="row gap-s wrap">
+        {inBar(<>
           {likeStage && (likedOnly || likedList.length > 0) && (
             <button
               className={`btn liked-filter${likedOnly ? ' on' : ''}`}
@@ -529,7 +535,7 @@ function StageCard(props: {
               פתח מחדש
             </ConfirmButton>
           )}
-        </div>
+        </>)}
       </div>
 
       {props.external && v.stage === 'animation' && v.canStart && !approved && missing > 0 && (
@@ -549,6 +555,7 @@ function StageCard(props: {
         <AgentStageControls
           hideRun={v.stage === 'animation'}
           quietRun={boardReady}
+          slot={props.slot}
           projectId={props.projectId}
           stage={v.stage}
           tasks={props.agentTasks}

@@ -2,6 +2,8 @@
  * משימות ל-Claude מכפתור (בלי צ'אט): הרצה בהיגספילד באנלימיטד ובדיקת איכות.
  * Claude Code רץ במחשב של אוהד (עם Chrome והסקילים) ומחזיר תוצאה לכאן.
  */
+import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useApi, api, useAction } from '../lib/api';
 import { fmtRelative } from '../lib/format';
 import { Icon } from './Icon';
@@ -48,6 +50,8 @@ export function AgentStageControls(props: {
   hideRun?: boolean;
   /** יש פעולה ראשית אחרת בשלב (אישור התמונות הקיימות) — כפתור ההרצה לא מודגש */
   quietRun?: boolean;
+  /** סרגל דביק שהכפתורים מוצגים בו במקום בכרטיס */
+  slot?: HTMLElement | null;
   onChanged: () => Promise<void> | void;
 }) {
   const act = useAction();
@@ -60,9 +64,10 @@ export function AgentStageControls(props: {
     await props.onChanged();
   };
   const what = props.stage === 'images' ? 'תמונות' : 'קליפים';
+  const inBar = (buttons: ReactNode) => (props.slot ? createPortal(buttons, props.slot) : <div className="row gap-s wrap">{buttons}</div>);
   return (
     <div className="stack agent-controls">
-      <div className="row gap-s wrap">
+      {inBar(<>
         {props.route === 'unlimited' && props.canRun && !active && !props.hideRun && (
           <>
             <button className={`btn ${props.quietRun ? '' : 'btn-primary'}`} disabled={act.busy} onClick={() => send('hf_unlimited', 'pilot', `Claude ייצר בהיגספילד באנלימיטד (0 קרדיטים) — שוט אחד לפיילוט. להתחיל?`)}>
@@ -103,7 +108,7 @@ export function AgentStageControls(props: {
             <Icon n="eye" /> בדיקת איכות (Claude)
           </button>
         )}
-      </div>
+      </>)}
       {last && (
         <div className={`agent-task st-${last.status}`}>
           <div className="row between gap-s wrap">
