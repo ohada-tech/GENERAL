@@ -758,4 +758,13 @@ export const MIGRATIONS: string[] = [
   /* הסתרת שוט (אוהד 27.12: "תוסיף הסתר לשוטים") — יוצא מהסטורי בורד ומההפקה בלי להימחק */ `
   ALTER TABLE shots ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
   `,
+  /* חדר עריכה (אוהד 31.12: "כמו שעשינו לרול מרקט"): כמה פריימים כל שוט מופיע. draft = בעבודה, sent = לפי זה מרכיבים */ `
+  CREATE TABLE edit_cuts (
+    project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    draft TEXT,
+    sent TEXT,
+    sent_at TEXT,
+    updated_at TEXT NOT NULL
+  );
+  `,
 ];

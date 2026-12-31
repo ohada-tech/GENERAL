@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ProviderError } from '../providers/types.js';
+import { oneFfmpeg } from './ffmpeg-queue.js';
 
 const run = promisify(execFile);
 
@@ -30,7 +31,8 @@ export async function ffmpegAvailable() {
 }
 
 export interface RenderInput {
-  clips: Array<{ path: string; durationSec: number }>;
+  /** frames: אורך מדויק בפריימים (30 לשנייה), כשהאורכים נקבעו בחדר העריכה */
+  clips: Array<{ path: string; durationSec: number; frames?: number }>;
   voice?: string | null;
   music?: string | null;
   width: number;
@@ -54,7 +56,10 @@ export function buildRenderPlan(input: RenderInput, voiceSec: number | null, wor
   const parts = clips.map((c, i) => {
     const file = path.join(workDir, `part-${String(i).padStart(3, '0')}.mp4`);
     const hold = i === clips.length - 1 && pad > 0 ? `,tpad=stop_mode=clone:stop_duration=${pad.toFixed(2)}` : '';
-    const vf = `trim=0:${c.durationSec.toFixed(2)},setpts=PTS-STARTPTS,scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=30,format=yuv420p,setsar=1${hold}`;
+    const fit = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`;
+    const vf = c.frames
+      ? `fps=30,tpad=stop_mode=clone:stop=6,trim=end_frame=${c.frames},setpts=PTS-STARTPTS,${fit},format=yuv420p,setsar=1${hold}`
+      : `trim=0:${c.durationSec.toFixed(2)},setpts=PTS-STARTPTS,${fit},fps=30,format=yuv420p,setsar=1${hold}`;
     return { file, args: ['-y', '-v', 'error', '-threads', '1', '-filter_threads', '1', '-i', c.path, '-map', '0:v:0', '-an', '-vf', vf, ...X264, '-video_track_timescale', '15360', file] };
   });
 
@@ -102,7 +107,7 @@ export async function renderVideo(input: RenderInput, onProgress?: () => void) {
     fs.mkdirSync(workDir, { recursive: true });
     fs.writeFileSync(list, listText);
     for (const p of parts) {
-      await run('ffmpeg', p.args, { maxBuffer: 4 * 1024 * 1024, timeout: 10 * 60_000 });
+      await oneFfmpeg(() => run('ffmpeg', p.args, { maxBuffer: 4 * 1024 * 1024, timeout: 10 * 60_000 }));
       onProgress?.();
     }
     await run('ffmpeg', join, { maxBuffer: 4 * 1024 * 1024, timeout: 10 * 60_000 });

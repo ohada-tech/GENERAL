@@ -25,6 +25,7 @@ import { ProviderError } from '../providers/types.js';
 import { musicDirection, musicPrompt, musicSeconds } from '../services/music.js';
 import { paidFileReady, payOnce } from '../services/paid-audio.js';
 import { ffprobeDuration, renderVideo } from '../services/render.js';
+import { CUT_FPS, filmShots, sentCut, shotFrames } from '../services/cut-room.js';
 import { speechText } from '../services/speech-text.js';
 import { onVoiceRecorded } from '../services/voice-auto.js';
 import { emit } from '../workflow/events.js';
@@ -368,9 +369,10 @@ const editRender: JobHandler<MediaOut> = {
     const m = mustMedia(ctx, job);
     const project = getProject(ctx.db, m.projectId)!;
     const { latest } = latestMedia(ctx, m.projectId);
-    const sb = ctx.db.prepare("SELECT id FROM storyboards WHERE project_id = ? AND status = 'approved' ORDER BY version DESC LIMIT 1").get(m.projectId) as { id: string } | undefined;
-    if (!sb) throw new GateError('אין סטורי בורד מאושר');
-    const shots = ctx.db.prepare('SELECT id, number, fields FROM shots WHERE storyboard_id = ? AND hidden = 0 ORDER BY number').all(sb.id) as Array<{ id: string; number: number; fields: string }>;
+    const shots = filmShots(ctx, m.projectId);
+    if (!shots) throw new GateError('אין סטורי בורד מאושר');
+    // אורכים שאוהד קבע בחדר העריכה קודמים לאורכים של הסטורי בורד
+    const cut = sentCut(ctx, m.projectId);
     const filePath = (assetId: string | null) => {
       const row = assetId ? getAssetRow(ctx.db, assetId) : null;
       if (!row || !fs.existsSync(row.stored_path)) return null;
@@ -380,7 +382,11 @@ const editRender: JobHandler<MediaOut> = {
       const clip = latest.get(`clip:${s.id}`);
       const p = clip?.status === 'approved' ? filePath(clip.assetId) : null;
       if (!p) throw new GateError(`חסר קליפ מאושר לשוט ${s.number}`);
-      const planned = Number(JSON.parse(s.fields || '{}').durationSec) || clip!.durationSec || 5;
+      if (cut) {
+        const frames = shotFrames(s.plannedSec, clip!.durationSec, cut[s.id]);
+        return { path: p, durationSec: frames / CUT_FPS, frames };
+      }
+      const planned = s.plannedSec || clip!.durationSec || 5;
       return { path: p, durationSec: Math.max(1, Math.min(planned, clip!.durationSec ?? planned)) };
     });
     const voice = latest.get('voiceover:');

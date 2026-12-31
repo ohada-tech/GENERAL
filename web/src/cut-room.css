@@ -1,0 +1,57 @@
+/* ---------- חדר עריכה ---------- */
+.cut-room { display: flex; flex-direction: column; gap: 12px; }
+.cut-room h2, .cut-room h3, .cut-room p { margin: 0; }
+.cut-note { display: flex; gap: 8px; align-items: center; color: var(--warn); }
+.cut-main { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 20px; align-items: center; }
+.cut-screen { position: relative; height: max(300px, calc(100vh - 440px)); background: #000; border-radius: var(--r-md); overflow: hidden; cursor: pointer; }
+.cut-main.wide { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.cut-main.wide .cut-screen { grid-column: 1 / -1; grid-row: 1; justify-self: center; max-width: 100%; }
+.cut-layer, .cut-layer img, .cut-layer video { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cut-layer img, .cut-layer video { object-fit: cover; }
+.cut-side, .cut-changes { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.cut-side { max-width: 380px; width: 100%; justify-self: end; }
+.cut-changes { max-width: 380px; width: 100%; }
+.cut-side h3 { font-size: 24px; }
+.cut-words { color: var(--text-2); }
+.cut-dur { display: flex; align-items: center; gap: 10px; }
+.cut-dur { direction: ltr; justify-content: flex-end; }
+.cut-dur .btn { width: 52px; min-height: 52px; font-size: 26px; padding: 0; justify-content: center; }
+.cut-dur input { width: 120px; font-size: 40px; font-weight: 700; line-height: 1.1; text-align: center; padding: 0; background: none; border: 0; border-bottom: 2px solid var(--border-strong); border-radius: 0; color: inherit; font-variant-numeric: tabular-nums; }
+.cut-warn { color: var(--warn); }
+.cut-changes ul { list-style: none; margin: 0; padding: 0; max-height: 34vh; overflow: auto; }
+.cut-changes li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.cut-ctl { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
+.cut-play { min-width: 96px; justify-content: center; }
+.cut-clock { min-width: 118px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cut-scroll { overflow-x: auto; overflow-y: hidden; padding-bottom: 8px; }
+.cut-tl { position: relative; height: 150px; touch-action: pan-x; user-select: none; }
+.cut-voice { position: absolute; inset: 0 0 auto 0; height: 30px; background: var(--surface-2); border-radius: 6px; cursor: pointer; touch-action: none; }
+.cut-voice canvas { position: absolute; inset: 0; width: 100%; height: 100%; color: color-mix(in srgb, var(--brand-violet) 65%, var(--muted)); }
+.cut-voice span { position: absolute; top: 0; line-height: 30px; font-size: 13px; font-weight: 600; text-align: center; white-space: nowrap; text-shadow: 0 0 4px var(--bg), 0 0 4px var(--bg); pointer-events: none; }
+.cut-block { position: absolute; top: 34px; height: 110px; padding: 0; border: 2px solid var(--bg); border-radius: 8px; overflow: hidden; background: var(--surface-2); color: #fff; cursor: pointer; font: inherit; }
+.cut-block img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .75; }
+.cut-block.on { border-color: var(--brand-violet); z-index: 2; }
+.cut-block.on img { opacity: 1; }
+.cut-block s, .cut-block em { position: absolute; left: 0; right: 0; text-decoration: none; font-style: normal; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; background: rgba(0, 0, 0, .62); font-variant-numeric: tabular-nums; }
+.cut-block s { top: 0; }
+.cut-block em { bottom: 0; }
+.cut-block.ch em { color: var(--brand-cyan); }
+.cut-handle { position: absolute; top: 30px; height: 118px; width: 18px; margin-left: -9px; cursor: ew-resize; z-index: 4; touch-action: none; }
+.cut-handle::after { content: ''; position: absolute; left: 7px; top: 4px; bottom: 4px; width: 4px; border-radius: 2px; background: rgba(255, 255, 255, .75); box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
+.cut-handle:hover::after, .cut-handle.on::after { left: 6px; width: 6px; background: var(--brand-violet); }
+.cut-handle.max::after { background: var(--warn); }
+.cut-head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text); z-index: 5; pointer-events: none; }
+.cut-missing { margin: 0; padding-inline-start: 20px; }
+@media (max-width: 860px) {
+  .cut-main, .cut-main.wide { grid-template-columns: minmax(0, 1fr) 44vw; gap: 12px; }
+  .cut-side { grid-column: 1; grid-row: 1; }
+  .cut-screen { grid-column: 2; grid-row: 1; width: 44vw; height: auto; }
+  .cut-main.wide .cut-screen { grid-column: 1 / -1; width: 100%; }
+  .cut-main.wide .cut-side { grid-column: 1 / -1; grid-row: 2; }
+  .cut-changes { grid-column: 1 / -1; max-width: none; }
+  .cut-dur { gap: 4px; }
+  .cut-dur .btn { width: 40px; min-height: 48px; }
+  .cut-dur input { width: 78px; font-size: 28px; }
+}
+/* כרטיס הסרטון הסופי: חמש פעולות בשורה אחת */
+.media-grid.kind-final .act-bar .btn-sm { padding-inline: 7px; }

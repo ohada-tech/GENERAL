@@ -8,6 +8,7 @@ import { GateError, NotFoundError } from '../context.js';
 import { uid } from '../db/db.js';
 import { currentStoryboard, getProject, listMedia, listShots } from '../db/repo.js';
 import { emit } from '../workflow/events.js';
+import { CUT_FPS, sentCut } from './cut-room.js';
 import { addRevisionItems, listRevisions, openRevision } from './revisions.js';
 
 export const REVIEW_KINDS = ['general', 'shot', 'frame', 'vo', 'text'] as const;
@@ -90,15 +91,18 @@ export function reviewRoom(ctx: Ctx, projectId: string) {
     if (m.shotId && !frames.has(m.shotId) && m.assetId && (m.status === 'ready' || m.status === 'approved')) frames.set(m.shotId, m.id);
   }
   let t = 0;
+  const cut = sentCut(ctx, projectId);
   const shotList = shots.map((s) => {
     const startSec = t;
-    t += s.durationSec || 0;
+    // אורכים שנקבעו בחדר העריכה: זה האורך של השוט בסרט
+    const durationSec = cut?.[s.id] ? cut[s.id]! / CUT_FPS : s.durationSec;
+    t += durationSec || 0;
     return {
       id: s.id,
       number: s.number,
       narration: s.narration,
       action: s.action,
-      durationSec: s.durationSec,
+      durationSec,
       startSec,
       frameMediaId: frames.get(s.id) ?? null,
       previewAssetId: s.previewAssetId,

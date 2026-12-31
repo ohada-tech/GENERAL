@@ -20,6 +20,7 @@ interface Entry {
 const EXTRA: Array<[string, string, string]> = [
   ['overview', 'סקירה', 'grid'],
   ['review', 'חדר תיקונים', 'clapper'],
+  ['cut', 'חדר עריכה', 'scissors'],
   ['voiceover', 'קריינות ElevenLabs', 'mic'],
   ['autopilot', 'טייס אוטומטי', 'target'],
   ['jobs', 'משימות והרצות', 'tasks'],

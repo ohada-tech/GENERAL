@@ -32,6 +32,7 @@ import { rememberProject } from '../components/CommandPalette';
 import { ProjectSwitcherSelect, useSiblings } from '../components/ProjectSwitcher';
 import { RevisionsCard, type RevisionRound } from '../components/Revisions';
 import { ReviewOfferCard, ReviewTab } from './ReviewTab';
+import { CutTab } from './CutTab';
 import { ClientPageDialog } from '../components/ClientPageDialog';
 import { AutopilotTab } from './AutopilotTab';
 
@@ -58,6 +59,8 @@ const EXTRA_TABS: Array<{ key: string; label: string; icon: string }> = [
   { key: 'autopilot', label: 'טייס אוטומטי', icon: 'target' },
   { key: 'voiceover', label: 'קריינות (ElevenLabs)', icon: 'mic' },
   { key: 'review', label: 'חדר תיקונים', icon: 'clapper' },
+  // ההרכבה רצה רק בשרת
+  ...(isCloud() ? [] : [{ key: 'cut', label: 'חדר עריכה', icon: 'scissors' }]),
   { key: 'time', label: 'זמן עבודה', icon: 'timer' },
   { key: 'activity', label: 'היסטוריה', icon: 'history' },
   { key: 'jobs', label: 'משימות והרצות', icon: 'tasks' },
@@ -250,6 +253,7 @@ export function ProjectPage({ health }: { health: Health | null }) {
         {tab === 'storyboard' && <StoryboardTab {...props} />}
         {isProdStage(tab) && <ProductionTab {...props} only={tab} />}
         {tab === 'review' && <ReviewTab {...props} />}
+        {tab === 'cut' && <CutTab {...props} />}
         {tab === 'autopilot' && <AutopilotTab {...props} />}
         {tab === 'time' && <TimeTab {...props} />}
         {tab === 'activity' && <ActivityTab {...props} />}

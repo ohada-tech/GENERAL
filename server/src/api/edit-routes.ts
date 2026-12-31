@@ -8,9 +8,12 @@ import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { GateError, type Ctx } from '../context.js';
+import { GateError, NotFoundError, type Ctx } from '../context.js';
 import { uid } from '../db/db.js';
+import { getAssetRow, getMedia } from '../db/repo.js';
 import { actorOf } from '../services/action-log.js';
+import { clipPreview } from '../services/clip-preview.js';
+import { cutRoom, saveCutDraft, sendCut } from '../services/cut-room.js';
 import { cancelEdit, editRunFor, editView, getEdit, lintSubmitted, linkEditMedia, nextEdit, reportEdit, requestEdit, type EditReport } from '../services/edit-plan.js';
 import { probeEditSources, probeMedia } from '../services/edit-probe.js';
 import { addExternalMedia } from '../workflow/production.js';
@@ -43,6 +46,26 @@ export function registerEditRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post('/api/projects/:id/edit/lint', async (req) => {
     await probeEditSources(ctx, pid(req));
     return lintSubmitted(ctx, pid(req), body(req).edl, who(req));
+  });
+
+  /* ---------- חדר עריכה: כמה זמן כל שוט מופיע ---------- */
+  app.get('/api/projects/:id/cut', async (req) => {
+    await probeEditSources(ctx, pid(req));
+    return cutRoom(ctx, pid(req));
+  });
+  app.put('/api/projects/:id/cut', async (req) => saveCutDraft(ctx, pid(req), body(req).lengths));
+  app.post('/api/projects/:id/cut/send', async (req) => sendCut(ctx, pid(req), body(req).lengths));
+  /** עותק קל של הקליפ לנגן של חדר העריכה */
+  app.get('/api/media/:mid/preview', async (req, reply) => {
+    const m = getMedia(ctx.db, (req.params as { mid: string }).mid);
+    const row = m?.kind === 'clip' && m.assetId ? getAssetRow(ctx.db, m.assetId) : null;
+    if (!row || !fs.existsSync(row.stored_path)) throw new NotFoundError('קובץ');
+    const etag = `"${row.id}-cut"`;
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (req.headers['if-none-match'] === etag) return reply.code(304).send();
+    const file = (await clipPreview(row.stored_path, path.join(ctx.config.dataDir, 'cache', 'cut'), row.id)) ?? row.stored_path;
+    reply.header('Content-Type', 'video/mp4').header('Content-Length', fs.statSync(file).size);
+    return reply.send(fs.createReadStream(file));
   });
 
   /* ---------- העובד ---------- */

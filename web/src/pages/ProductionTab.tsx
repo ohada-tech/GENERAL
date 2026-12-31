@@ -2,7 +2,7 @@ import { hfCostLabel, mediaEngine, STAGE_BY_KEY, type CostEstimate, type Media, 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ConfirmButton, Empty, ErrorBox, InlineError, Loading, Modal, MoreMenu, Tag } from '../components/ui';
-import { api, thumbUrl, useAction, useApi } from '../lib/api';
+import { api, isCloud, thumbUrl, useAction, useApi } from '../lib/api';
 import { fmtDateTime } from '../lib/format';
 import type { TabProps } from './ProjectPage';
 import { AutoVoiceStage } from '../components/AutoVoice';
@@ -13,6 +13,7 @@ import { AnimationRunPanel } from '../components/AnimationRunPanel';
 import { ApproveBoardButton, type BoardImages } from '../components/ApproveBoard';
 import { LikeButton } from '../components/LikeButton';
 import '../shot-history.css';
+import '../cut-room.css';
 
 type Stage = 'images' | 'animation' | 'audio' | 'editing' | 'delivery';
 
@@ -787,6 +788,11 @@ function MediaControls({
         )}
         {!locked && m.status === 'rejected' && onUpload && <UploadButton kind={m.kind} onFile={onUpload} />}
         {(m.kind === 'frame' || m.kind === 'clip' || m.kind === 'lipsync') && hasFile && <LikeButton id={m.id} liked={m.liked} />}
+        {m.kind === 'final' && hasFile && !isCloud() && (
+          <Link className="btn btn-sm" to={`/projects/${m.projectId}/cut`} title="כמה זמן כל שוט מופיע בסרט">
+            <Icon n="scissors" /> חדר עריכה
+          </Link>
+        )}
         {m.kind === 'final' && hasFile && (
           <a className="btn btn-sm" href={`${fileUrl(m)}?download=1`}>
             <Icon n="download" /> הורד

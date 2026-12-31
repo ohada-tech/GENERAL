@@ -32,6 +32,7 @@ const SCREEN: Record<string, string> = {
   overview: 'סקירה',
   voiceover: 'קריינות ElevenLabs',
   review: 'חדר תיקונים',
+  cut: 'חדר עריכה',
   autopilot: 'טייס אוטומטי',
   time: 'זמן עבודה',
   activity: 'היסטוריה',
