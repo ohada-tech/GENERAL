@@ -1,6 +1,6 @@
 /**
  * שלב ההנפשה — הנפשה מותאמת אישית: הכל יחד, או חלוקה לשוטי פנים ולשאר השוטים.
- * לכל קבוצה בוחרים מסלול (אנלימיטד = Claude בדפדפן, 0 קרדיטים / קרדיטים = ה-CLI במחשב), מודל הנפשה ואיכות (720p–4K).
+ * לכל קבוצה בוחרים מסלול (אנלימיטד = Claude בדפדפן, 0 קרדיטים / קרדיטים = ה-CLI במחשב), מודל הנפשה ואיכות (480p–4K).
  * עובד בכל פרויקט היגספילד, בלי קשר למסלול שנבחר לפרויקט. קרדיטים — אישור בלחיצה שנייה עם העלות.
  */
 import {
@@ -45,12 +45,16 @@ const KEY = 'apos.animRunCfg';
 const ROUTES = new Set<Route>(['unlimited', 'credits']);
 const MODELS = new Set(VIDEO_MODELS.map((m) => m.id));
 
+const name = (id: string) => videoModel(id).label.split(' · ')[0];
+/** מודל שרץ רק באנלימיטד לא נשאר נבחר במסלול קרדיטים */
+const fitRoute = (g: GroupCfg): GroupCfg => (g.route === 'credits' && g.model && videoModel(g.model).unlimitedOnly ? { ...g, model: '' } : g);
+
 function fix(g: Partial<GroupCfg> | undefined, d: GroupCfg): GroupCfg {
-  return {
+  return fitRoute({
     route: g?.route && ROUTES.has(g.route) ? g.route : d.route,
     model: g?.model === '' || (g?.model && MODELS.has(g.model)) ? g.model : d.model,
     res: isVideoRes(g?.res) ? g.res : d.res,
-  };
+  });
 }
 
 function load(defaultRoute: Route): Cfg {
@@ -120,7 +124,7 @@ export function AnimationRunPanel(props: {
       /* פרטי */
     }
   };
-  const setGroup = (g: Group, patch: Partial<GroupCfg>) => save({ ...cfg, [g]: { ...cfg[g], ...patch } });
+  const setGroup = (g: Group, patch: Partial<GroupCfg>) => save({ ...cfg, [g]: fitRoute({ ...cfg[g], ...patch }) });
 
   const byId = new Map(props.shots.map((s) => [s.id, s]));
   const waiting = props.items
@@ -142,7 +146,13 @@ export function AnimationRunPanel(props: {
     const off = [...new Set(shotsOf(g).map((s) => modelFor(g, s)))]
       .map((m) => ({ m, r: hfVideoRes(m, want) }))
       .filter((x) => x.r !== want);
-    return off.length ? off.map((x) => `${videoModel(x.m).label.split(' · ')[0]} ירוץ ב-${videoResLabel(x.r)}`).join(' · ') : '';
+    return off.length ? off.map((x) => `${name(x.m)} ירוץ ב-${videoResLabel(x.r)}`).join(' · ') : '';
+  };
+  /** Seedance 2.5 ו-Happy Wan: לא אומת שיש להם אנלימיטד בחשבון. בלי אנלימיטד השוט לא נוצר, ולא יורדים קרדיטים */
+  const unlimitedNote = (g: Group) => {
+    if (cfg[g].route !== 'unlimited') return '';
+    const off = [...new Set(shotsOf(g).map((s) => modelFor(g, s)))].filter((m) => /^(seedance-2\.5|happy-wan)/.test(m));
+    return off.length ? `${off.map(name).join(' · ')}: לא אומת שיש אנלימיטד. אם אין, השוט לא ייווצר ולא יירדו קרדיטים` : '';
   };
   const byRoute = (r: Route) => groups.filter((g) => cfg[g].route === r);
   const credit = byRoute('credits');
@@ -227,7 +237,7 @@ export function AnimationRunPanel(props: {
               disabled={!list.length}
               options={[
                 { id: '', label: 'לפי ההמלצה בכל שוט', hint: 'שוט בלי המלצה ירוץ ב-Kling 3.0' },
-                ...VIDEO_MODELS.map((m) => ({ id: m.id, label: m.label.split(' · ')[0], hint: m.label.split(' · ').slice(1).join(' · ') })),
+                ...VIDEO_MODELS.filter((m) => cfg[g].route === 'unlimited' || !m.unlimitedOnly).map((m) => ({ id: m.id, label: m.label.split(' · ')[0], hint: m.label.split(' · ').slice(1).join(' · ') })),
               ]}
               onPick={(v) => setGroup(g, { model: v })}
             />
@@ -240,6 +250,7 @@ export function AnimationRunPanel(props: {
               onPick={(v) => setGroup(g, { res: v as VideoRes })}
             />
             {list.length > 0 && resNote(g) && <span className="small muted">{resNote(g)}</span>}
+            {list.length > 0 && unlimitedNote(g) && <span className="small muted">{unlimitedNote(g)}</span>}
             {list.length > 0 && cfg[g].route === 'credits' && <span className="small muted">~{hfCostLabel(creditsOf(g, 'all'))}</span>}
             {!list.length && <span className="small muted">אין שוטים שמחכים</span>}
           </div>

@@ -210,6 +210,27 @@ describe('Higgsfield mode (Claude / manual uploads)', () => {
     expect(k4).toMatchObject({ status: 'queued', model: 'kling-4.0' });
     const k4next = (await app.inject({ url: '/api/hf/next' })).json();
     expect(k4next.items[0]).toMatchObject({ job: 'kling4_0', params: { mode: 'image-to-video', resolution: '720p' } });
+    let prev = k4.id;
+    for (const [model, resolution, job, params, credits] of [
+      ['seedance-2.5', '1080p', 'seedance_2_5', { mode: 'omni_reference', resolution: '1080p' }, 80],
+      ['seedance-2.5-draft', '1080p', 'seedance_2_5', { mode: 'omni_reference', resolution: '480p', draft: 'true' }, 15],
+      ['happy-wan', '4k', 'happy_wan', { resolution: '1080p' }, 20],
+      ['happy-wan-prime', undefined, 'happy_wan_prime', { resolution: '720p' }, 15],
+    ] as const) {
+      await app.inject({ method: 'POST', url: `/api/hf/runs/${prev}`, payload: { done: 0, status: 'failed', error: 'test' } });
+      expect(hfVideoCredits(model, 5, resolution)).toBe(credits);
+      const run = (await app.inject({ method: 'POST', url, payload: { scope: 'pilot', custom: true, group: 'others', model, resolution } })).json();
+      expect(run).toMatchObject({ status: 'queued', model });
+      const it0 = (await app.inject({ url: '/api/hf/next' })).json().items[0];
+      expect(it0).toMatchObject({ job, params });
+      expect(it0.startImage).toBeTruthy();
+      prev = run.id;
+    }
+    // Kling 2.5 Turbo: רק באנלימיטד
+    await app.inject({ method: 'POST', url: `/api/hf/runs/${prev}`, payload: { done: 0, status: 'failed', error: 'test' } });
+    const no = await app.inject({ method: 'POST', url, payload: { scope: 'pilot', custom: true, group: 'others', model: 'kling-2.5-turbo' } });
+    expect(no.statusCode).toBe(400);
+    expect(no.json().error).toContain('אנלימיטד');
   });
 
   it('משימה ל-Claude מכפתור: אנלימיטד פיילוט ובדיקת איכות, העובד מקבל הוראות ומדווח', async () => {

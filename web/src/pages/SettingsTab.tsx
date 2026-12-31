@@ -161,7 +161,7 @@ export function SettingsTab({ detail, reload, health }: TabProps) {
           </Field>
           <Field label="מודל הנפשה (ברירת מחדל)" hint="שוט שהסטורי בורד המליץ לו על מודל אחר — ייווצר במודל שהומלץ.">
             <select value={s.videoModel} onChange={(e) => setS({ ...s, videoModel: e.target.value, defaultAnimationModel: VIDEO_MODELS.find((v) => v.id === e.target.value)?.label.split(' · ')[0] ?? s.defaultAnimationModel })}>
-              {VIDEO_MODELS.map((m) => (
+              {VIDEO_MODELS.filter((m) => !m.unlimitedOnly).map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.hfOnly ? m.label : `${m.label} · ~$${(m.creditsPerSec * m.durations[0] * KIE_USD_PER_CREDIT).toFixed(2)} לקליפ של ${m.durations[0]} ש׳`}
                 </option>

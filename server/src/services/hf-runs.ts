@@ -172,7 +172,10 @@ const ts = (ctx: Ctx) => ctx.now().toISOString();
 
 /** שם המודל ב-CLI של היגספילד */
 const HF_IMAGE_JOB: Record<string, string> = { 'nano-banana-pro': 'nano_banana_pro', 'nano-banana-2': 'nano_banana_flash', 'seedream-5-lite': 'seedream_v5_lite' };
-const HF_VIDEO_JOB: Record<string, string> = { 'kling-3.0': 'kling3_0', 'kling-4.0': 'kling4_0', 'seedance-2': 'seedance_2_0', 'seedance-2-mini': 'seedance_2_0_mini' };
+const HF_VIDEO_JOB: Record<string, string> = { 'kling-3.0': 'kling3_0', 'kling-4.0': 'kling4_0', 'seedance-2': 'seedance_2_0', 'seedance-2-mini': 'seedance_2_0_mini', 'seedance-2.5': 'seedance_2_5', 'seedance-2.5-draft': 'seedance_2_5', 'happy-wan': 'happy_wan', 'happy-wan-prime': 'happy_wan_prime' };
+/** יחסי מסך שהמודל מקבל; יחס אחר נשלח כ-auto (לפי התמונה) */
+const KLING4_ASPECTS = ['21:9', '16:9', '9:16', '1:1'];
+const HF_ONLY_ASPECTS = [...KLING4_ASPECTS, '4:3', '3:4'];
 
 export function lastHfRun(ctx: Ctx, projectId: string, stage: HfStage): HfRun | null {
   const r = ctx.db.prepare('SELECT * FROM hf_runs WHERE project_id = ? AND stage = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1').get(projectId, stage) as Row | undefined;
@@ -238,7 +241,9 @@ type Sel = { model?: string | null; faceModel?: string | null; otherModel?: stri
 /** מודל ההנפשה לשוט: הבחירה בכפתור (לפי פנים / שאר) ← מודל אחד לכולם ← ההמלצה בשוט */
 function pickVideoModel(sel: Sel, shot: { m: string; face: boolean } | undefined, projectDefault: string) {
   const chosen = (shot?.face ? sel.faceModel : sel.otherModel) || sel.model;
-  return chosen ? videoModel(chosen) : videoModelForShot(shot?.m ?? '', projectDefault);
+  const m = chosen ? videoModel(chosen) : videoModelForShot(shot?.m ?? '', projectDefault);
+  // מודל שרץ רק באנלימיטד לא קיים ב-CLI
+  return HF_VIDEO_JOB[m.id] ? m : videoModel('kling-3.0');
 }
 
 /** בטייס אין נפילה שקטה למודל אחר: שם שאין לו ודאות ב-CLI = model null. replace = מודל ברירת המחדל במקום מודל שרק אוהד מריץ */
@@ -267,6 +272,7 @@ const checkRes = (v: string | undefined) => {
 function checkModel(id: string | undefined) {
   if (!id) return null;
   const m = VIDEO_MODELS.find((x) => x.id === id) ?? null;
+  if (m?.unlimitedOnly) throw new GateError(`${m.label.split(' · ')[0]} רץ רק באנלימיטד. לבחור "אנלימיטד" או מודל אחר`, 400);
   if (!m || !HF_VIDEO_JOB[m.id]) throw new GateError('מודל הנפשה לא מוכר', 400);
   return m;
 }
@@ -347,9 +353,9 @@ function jobBuilder(ctx: Ctx, projectId: string, stage: HfStage, sel: Sel, auto:
           : {
               aspect_ratio: aspect,
               duration,
-              // Kling 4 בלי mode/resolution היה רץ כ-text-to-video ב-1080p — שולחים תמיד; יחס שהוא לא מכיר הולך לפי התמונה
-              ...(res || vm.id === 'kling-4.0' ? hfVideoParams(vm.id, res) : {}),
-              ...(vm.id === 'kling-4.0' && !['21:9', '16:9', '9:16', '1:1'].includes(aspect) ? { aspect_ratio: 'auto' } : {}),
+              // Kling 4 בלי mode/resolution היה רץ כ-text-to-video ב-1080p, ו-Seedance 2.5 בלי mode מסרב לתמונה — שולחים תמיד; יחס שהוא לא מכיר הולך לפי התמונה
+              ...(res || vm.hfOnly ? hfVideoParams(vm.id, res) : {}),
+              ...(vm.hfOnly && !(vm.id === 'kling-4.0' ? KLING4_ASPECTS : HF_ONLY_ASPECTS).includes(aspect) ? { aspect_ratio: 'auto' } : {}),
             } as Record<string, unknown>),
       credits,
       resolution: (stage === 'animation' ? hfVideoRes(vm.id, res) : undefined) as string | undefined,

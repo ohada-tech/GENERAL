@@ -14,9 +14,13 @@ describe('video models', () => {
     // שוטים ישנים מנותבים לפי מילת המפתח, מזהה ישן נופל לברירת המחדל
     expect(videoModelForShot('Kling 2.6', 'kling-2.6').id).toBe('kling-3.0');
     expect(videoModelForShot('Seedance 1.5 Pro', 'kling-2.6').id).toBe('seedance-2');
-    // Seedance 2.5 / Draft: storyboard options; automated runs use Seedance 2.0 until their IDs are verified
-    expect(videoModelForShot('Seedance 2.5', 'kling-3.0').id).toBe('seedance-2');
-    expect(videoModelForShot('Seedance 2.5 Draft', 'kling-3.0').id).toBe('seedance-2');
+    // Seedance 2.5 / Draft run as themselves on Higgsfield; KIE runs fall back to Seedance 2.0
+    expect(videoModelForShot('Seedance 2.5', 'kling-3.0').id).toBe('seedance-2.5');
+    expect(videoModelForShot('Seedance 2.5 Draft', 'kling-3.0').id).toBe('seedance-2.5-draft');
+    expect(kieVideoModel(videoModel('seedance-2.5')).id).toBe('seedance-2');
+    expect(videoModelForShot('Happy Wan 720p', 'kling-3.0').id).toBe('happy-wan');
+    expect(videoModelForShot('Happy Wan Prime · 1080p', 'kling-3.0').id).toBe('happy-wan-prime');
+    expect(videoModelForShot('Kling 2.5 Turbo', 'kling-3.0').id).toBe('kling-3.0');
     // Kling 4 is Higgsfield only: KIE runs fall back to Kling 3.0
     expect(videoModelForShot('Kling 4', 'kling-3.0').id).toBe('kling-4.0');
     expect(kieVideoModel(videoModel('kling-4.0')).apiModel).toBe('kling-3.0/video');
@@ -31,8 +35,7 @@ describe('video models', () => {
   });
 
   it('every storyboard option except manual and code motion maps to its own model', () => {
-    // Seedance 2.5 (+ Draft) deliberately shares Seedance 2.0 in automated runs until its model ID is verified
-    const ids = ANIMATION_MODEL_OPTIONS.filter((o) => o !== 'ידני / אחר' && o !== 'מושן גרפיק בקוד' && !/seedance 2\.5/i.test(o)).map((o) => videoModelForShot(o, 'kling-3.0').id);
+    const ids = ANIMATION_MODEL_OPTIONS.filter((o) => o !== 'ידני / אחר' && o !== 'מושן גרפיק בקוד').map((o) => videoModelForShot(o, 'kling-3.0').id);
     expect(new Set(ids).size).toBe(ids.length);
   });
 

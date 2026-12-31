@@ -94,6 +94,8 @@ export interface VideoModelDef {
   match: string[];
   /** קיים רק בהיגספילד — הפקה דרך KIE רצה במודל ברירת המחדל (kieVideoModel) */
   hfOnly?: boolean;
+  /** רץ רק באנלימיטד בדפדפן — אין לו מזהה ב-CLI, ולכן לא זמין בקרדיטים */
+  unlimitedOnly?: boolean;
 }
 
 /**
@@ -129,6 +131,20 @@ export const VIDEO_MODELS: VideoModelDef[] = [
     match: ['kling 4', 'kling-4', 'kling4'],
     hfOnly: true,
   },
+  // הדגם שרץ באנלימיטד בדפדפן בלבד (720p, 5 שניות); אין לו מזהה ב-CLI. match ריק: שוט ישן עם "Kling 2.5" ממשיך ל-Kling 3.0
+  {
+    id: 'kling-2.5-turbo',
+    apiModel: '',
+    label: 'Kling 2.5 Turbo · אנלימיטד בלבד, 720p ו-5 שניות, לשוטים בלי פנים',
+    creditsPerSec: 0,
+    durations: [5],
+    imageField: 'image_urls',
+    durationAsString: true,
+    hasAspect: false,
+    match: [],
+    hfOnly: true,
+    unlimitedOnly: true,
+  },
   {
     id: 'seedance-2-mini',
     apiModel: 'bytedance/seedance-2-mini',
@@ -152,6 +168,55 @@ export const VIDEO_MODELS: VideoModelDef[] = [
     hasAspect: true,
     extra: { resolution: '720p', generate_audio: false },
     match: ['seedance'],
+  },
+  // Higgsfield בלבד, נבדקו ב-CLI (model get + generate cost) ב-31.12.2026
+  {
+    id: 'seedance-2.5',
+    apiModel: '',
+    label: 'Seedance 2.5 · הדור החדש, הריאליזם הגבוה ביותר, יקר',
+    creditsPerSec: 0,
+    durations: [4, 5, 6, 7, 8, 9, 10],
+    imageField: 'image_urls',
+    durationAsString: true,
+    hasAspect: false,
+    match: ['seedance 2.5', 'seedance-2.5', 'seedance_2_5'],
+    hfOnly: true,
+  },
+  {
+    id: 'seedance-2.5-draft',
+    apiModel: '',
+    label: 'Seedance 2.5 Draft · טיוטה ב-480p, לבדוק תנועה לפני הגרסה המלאה',
+    creditsPerSec: 0,
+    durations: [4, 5, 6, 7, 8, 9, 10],
+    imageField: 'image_urls',
+    durationAsString: true,
+    hasAspect: false,
+    match: ['seedance 2.5 draft', 'seedance-2.5-draft'],
+    hfOnly: true,
+  },
+  {
+    id: 'happy-wan',
+    apiModel: '',
+    label: 'Happy Wan · שוטים מורכבים, ידיים ופנים, 2 קרדיטים לשנייה ב-720p',
+    creditsPerSec: 0,
+    durations: [4, 5, 6, 7, 8, 9, 10],
+    imageField: 'image_urls',
+    durationAsString: true,
+    hasAspect: false,
+    match: ['happy wan', 'happy-wan', 'happy_wan'],
+    hfOnly: true,
+  },
+  {
+    id: 'happy-wan-prime',
+    apiModel: '',
+    label: 'Happy Wan Prime · הגרסה החזקה של Happy Wan, עד 4K',
+    creditsPerSec: 0,
+    durations: [4, 5, 6, 7, 8, 9, 10],
+    imageField: 'image_urls',
+    durationAsString: true,
+    hasAspect: false,
+    match: ['happy wan prime', 'happy-wan-prime', 'happy_wan_prime'],
+    hfOnly: true,
   },
 ];
 
@@ -189,8 +254,9 @@ export const HF_IMAGE_CREDITS: Record<string, number> = { 'nano-banana-2': 2, 'n
 export const HF_VIDEO_CREDITS_PER_5S: Record<string, number> = { 'kling-3.0': 8.75, 'kling-4.0': 12.5, 'seedance-2': 22.5, 'seedance-2-mini': 5 };
 export const hfImageCredits = (modelId: string) => HF_IMAGE_CREDITS[modelId] ?? 2;
 /** איכות ההנפשה שאוהד בוחר בפאנל ההנפשה */
-export type VideoRes = '720p' | '1080p' | '2k' | '4k';
+export type VideoRes = '480p' | '720p' | '1080p' | '2k' | '4k';
 export const VIDEO_RESOLUTIONS: Array<{ id: VideoRes; label: string }> = [
+  { id: '480p', label: '480p' },
   { id: '720p', label: '720p' },
   { id: '1080p', label: '1080p' },
   { id: '2k', label: '2K' },
@@ -216,6 +282,27 @@ export const HF_VIDEO_RES: Record<string, Partial<Record<VideoRes, { credits5s: 
     '4k': { credits5s: 110, params: { resolution: '4k' } },
   },
   'seedance-2-mini': { '720p': { credits5s: 5, params: { resolution: '720p' } } },
+  // אנלימיטד בלבד; המחיר הוא של Kling 3.0, שמחליף אותו אם הוא מגיע למסלול קרדיטים
+  'kling-2.5-turbo': { '720p': { credits5s: 8.75, params: {} } },
+  // נמדד 31.12.2026 (5 ו-10 שניות, המחיר לינארי). Seedance 2.5 מקבל תמונה ראשונה רק ב-omni_reference
+  'seedance-2.5': {
+    '480p': { credits5s: 15, params: { mode: 'omni_reference', resolution: '480p' } },
+    '720p': { credits5s: 35, params: { mode: 'omni_reference', resolution: '720p' } },
+    '1080p': { credits5s: 80, params: { mode: 'omni_reference', resolution: '1080p' } },
+    '4k': { credits5s: 140, params: { mode: 'omni_reference', resolution: '4k' } },
+  },
+  'seedance-2.5-draft': { '480p': { credits5s: 15, params: { mode: 'omni_reference', resolution: '480p', draft: 'true' } } },
+  'happy-wan': {
+    '480p': { credits5s: 5, params: { resolution: '480p' } },
+    '720p': { credits5s: 10, params: { resolution: '720p' } },
+    '1080p': { credits5s: 20, params: { resolution: '1080p' } },
+  },
+  'happy-wan-prime': {
+    '480p': { credits5s: 7.5, params: { resolution: '480p' } },
+    '720p': { credits5s: 15, params: { resolution: '720p' } },
+    '1080p': { credits5s: 32.5, params: { resolution: '1080p' } },
+    '4k': { credits5s: 56.25, params: { resolution: '4k' } },
+  },
 };
 /** הרזולוציה שבאמת תרוץ במודל: הנבחרת אם נתמכת, אחרת הגבוהה ביותר שמתחתיה, אחרת הנמוכה שנתמכת */
 export function hfVideoRes(modelId: string, wanted?: string | null): VideoRes {
@@ -250,8 +337,8 @@ export function videoModelForShot(animationModelText: string, projectDefault: st
   return best ?? videoModel(projectDefault);
 }
 
-/** המודל שרץ בפועל דרך KIE: מודל שקיים רק בהיגספילד מוחלף בברירת המחדל */
-export const kieVideoModel = (m: VideoModelDef): VideoModelDef => (m.hfOnly ? VIDEO_MODELS[0] : m);
+/** המודל שרץ בפועל דרך KIE: מודל שקיים רק בהיגספילד מוחלף בברירת המחדל (Seedance 2.5 — ב-Seedance 2.0) */
+export const kieVideoModel = (m: VideoModelDef): VideoModelDef => (!m.hfOnly ? m : m.id.startsWith('seedance') ? videoModel('seedance-2') : VIDEO_MODELS[0]);
 
 const NO_CHARACTER = /^\s*(|-|—|none|n\/a|no one|nobody|no character|no people|ללא|אין|אין דמות|בלי דמות|מוצר בלבד|product only)\s*\.?\s*$/i;
 const FACE_WORDS =
@@ -267,8 +354,8 @@ export function isFaceShot(s: { character?: string; imagePrompt?: string; animat
 export const hasCharacter = (s: { character?: string }) => !NO_CHARACTER.test(s.character ?? '');
 
 /**
- * מודל ההנפשה כשהוא ודאי, או null. videoModelForShot נופל בשקט למודל אחר (Seedance 2.5 רץ כ-Seedance 2.0,
- * מודל לא מוכר רץ כברירת המחדל) — מותר כשאוהד רואה את המודל ולוחץ, אסור כשהטייס מוציא קרדיטים לבד.
+ * מודל ההנפשה כשהוא ודאי, או null. videoModelForShot נופל בשקט למודל אחר (מודל לא מוכר רץ כברירת המחדל) — מותר כשאוהד רואה את המודל ולוחץ, אסור כשהטייס מוציא קרדיטים לבד.
+ * Seedance 2.5 ו-Happy Wan רצים רק בלחיצה של אוהד בפאנל ההנפשה, ולכן כאן הם null.
  * Kling 2.6 ו-Seedance 1.5 הם שמות ישנים שמנותבים לדור החדש (ראו VIDEO_MODELS); שני מודלים באותו שדה = לא ודאי.
  */
 export function knownVideoModel(text: string): VideoModelDef | null {
