@@ -767,4 +767,25 @@ export const MIGRATIONS: string[] = [
     updated_at TEXT NOT NULL
   );
   `,
+  /* פרומפטי הנפשה (אוהד 31.12: תקציר בעברית שאפשר לתקן, והפרומפט משתנה בהתאם; לסרט המלא ולכל שוט). shot_id ריק = הסרט המלא */ `
+  CREATE TABLE motion_plans (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    shot_id TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    base_summary TEXT NOT NULL DEFAULT '',
+    prompt TEXT NOT NULL DEFAULT '',
+    engine TEXT NOT NULL DEFAULT '',
+    seconds REAL NOT NULL DEFAULT 0,
+    credits REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'ready',
+    error TEXT NOT NULL DEFAULT '',
+    changed TEXT NOT NULL DEFAULT '[]',
+    run TEXT NOT NULL DEFAULT '',
+    first_run TEXT NOT NULL DEFAULT '',
+    fixed_at TEXT NOT NULL DEFAULT '',
+    synced_at TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, shot_id)
+  );
+  `,
 ];

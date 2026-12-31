@@ -15,6 +15,7 @@ import { actorOf } from '../services/action-log.js';
 import { clipPreview } from '../services/clip-preview.js';
 import { cutRoom, saveCutDraft, sendCut } from '../services/cut-room.js';
 import { cancelEdit, editRunFor, editView, getEdit, lintSubmitted, linkEditMedia, nextEdit, reportEdit, requestEdit, type EditReport } from '../services/edit-plan.js';
+import { chooseFirst, fixMotion, motionPlans, setMotion, syncFilm } from '../services/motion-plans.js';
 import { probeEditSources, probeMedia } from '../services/edit-probe.js';
 import { addExternalMedia } from '../workflow/production.js';
 
@@ -47,6 +48,14 @@ export function registerEditRoutes(app: FastifyInstance, ctx: Ctx) {
     await probeEditSources(ctx, pid(req));
     return lintSubmitted(ctx, pid(req), body(req).edl, who(req));
   });
+
+  /* ---------- פרומפטי הנפשה: תקציר בעברית ופרומפט, לסרט המלא ('film') ולכל שוט ---------- */
+  const key = (req: FastifyRequest) => (req.params as { key: string }).key;
+  app.get('/api/projects/:id/motion', async (req) => motionPlans(ctx, pid(req)));
+  app.put('/api/projects/:id/motion/:key', async (req) => setMotion(ctx, pid(req), key(req), body(req)));
+  app.post('/api/projects/:id/motion/:key/fix', async (req) => fixMotion(ctx, pid(req), key(req), body(req).summary));
+  app.post('/api/projects/:id/motion-film/sync', async (req) => syncFilm(ctx, pid(req)));
+  app.post('/api/projects/:id/motion-first', async (req) => chooseFirst(ctx, pid(req), body(req).first));
 
   /* ---------- חדר עריכה: כמה זמן כל שוט מופיע ---------- */
   app.get('/api/projects/:id/cut', async (req) => {
