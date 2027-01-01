@@ -61,6 +61,15 @@ export function message(contactName: string, videoName: string, clientNo: number
   return [greeting(contactName), `מצרף את התסריט ל${video}, גרסה ${clientNo}:`, url, `אשמח לשמוע מה דעתך, בזמנך :)`].join('\n');
 }
 
+/** הודעה לקישור של עמוד הלקוח: מה בדיוק יש בו, ואיך כותבים הערות */
+export function pageMessage(contactName: string, videoName: string, has: { video: boolean; storyboard: boolean; script: boolean }, url: string) {
+  const parts = [has.video && 'הסרטון', has.storyboard && 'הסטורי בורד', has.script && 'התסריט'].filter(Boolean) as string[];
+  const what = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} ו${parts.at(-1)}` : parts[0];
+  const head = has.video && parts.length === 1 ? `מצרף את ${videoName} לצפייה:` : has.video ? `מצרף את ${what}:` : `מצרף את ${what} ל${videoName}:`;
+  const notes = has.storyboard ? 'אפשר ללחוץ על כל שוט ולכתוב עליו הערה ישר בקישור' : has.video ? 'אפשר לעצור בכל רגע ולכתוב הערה ישר בקישור' : '';
+  return [greeting(contactName), head, url, notes, 'אשמח לשמוע מה דעתך, בזמנך :)'].filter(Boolean).join('\n');
+}
+
 /** שם שנשמר בחלון בסשן הזה, עד שהפרויקט נטען מחדש מהשרת */
 const savedContacts = new Map<string, string>();
 

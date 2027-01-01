@@ -14,6 +14,7 @@ import { currentStoryboard, getShot, getStoryboard } from '../db/repo.js';
 import { addExternalMedia, latestMedia } from '../workflow/production.js';
 import { updateShot } from '../workflow/commands.js';
 import { emit } from '../workflow/events.js';
+import { reuseSameFrame } from './same-take.js';
 
 export interface ShotImageInput {
   data: Buffer;
@@ -81,6 +82,9 @@ export function setShotImage(ctx: Ctx, shotId: string, input: ShotImageInput) {
         return { target: 'frame' as const, mediaId: frame!.id };
       });
     }
+    // אותו קובץ כבר יושב כטייק בשוט: הטייק הקיים נבחר, בלי עותק שני
+    const same = input.photoeditDocId ? null : reuseSameFrame(ctx, shot.projectId, { shotId, data: input.data });
+    if (same) return { target: 'frame' as const, mediaId: same.id, reused: true };
     const m = addExternalMedia(ctx, shot.projectId, {
       kind: 'frame',
       shotId,

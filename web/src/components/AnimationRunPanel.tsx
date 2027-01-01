@@ -21,7 +21,8 @@ import {
   type VideoRes,
 } from '@apos/shared';
 import { useState } from 'react';
-import { api, useAction } from '../lib/api';
+import { Link } from 'react-router-dom';
+import { api, useAction, useApi } from '../lib/api';
 import { Icon } from './Icon';
 import { ConfirmButton, InlineError } from './ui';
 
@@ -116,6 +117,7 @@ export function AnimationRunPanel(props: {
 }) {
   const [cfg, setCfg] = useState<Cfg>(() => load(props.defaultRoute));
   const act = useAction();
+  const plans = useApi<{ shots: Array<{ id: string; number: number; imageChanged: boolean }> }>(`/api/projects/${props.projectId}/motion`, { pollMs: 15000 });
   const save = (next: Cfg) => {
     setCfg(next);
     try {
@@ -133,6 +135,8 @@ export function AnimationRunPanel(props: {
     // שוט ידני / מושן בקוד לא נשלח למודל, ולכן גם לא נספר כאן
     .filter((s): s is Shot => !!s && isGenerativeShot(s, 'clip'));
   if (!waiting.length) return null;
+  /** פרומפט שנכתב לתמונה שכבר הוחלפה: ההרצה תצא לא נכונה ותעלה כסף */
+  const oldPrompt = waiting.filter((s) => plans.data?.shots.some((p) => p.id === s.id && p.imageChanged)).map((s) => s.number);
   const shotsOf = (g: Group) => (g === 'all' ? waiting : waiting.filter((s) => isFaceShot(s) === (g === 'faces')));
   const groups: Group[] = cfg.mode === 'all' ? ['all'] : (['faces', 'others'] as Group[]).filter((g) => shotsOf(g).length > 0);
   const modelFor = (g: Group, s: Shot) => cfg[g].model || videoModelForShot(s.animationModel ?? '', 'kling-3.0').id;
@@ -256,6 +260,11 @@ export function AnimationRunPanel(props: {
           </div>
         );
       })}
+      {oldPrompt.length > 0 && (
+        <div className="small warn-text">
+          {oldPrompt.length === 1 ? 'בשוט' : 'בשוטים'} {oldPrompt.join(', ')} התמונה הוחלפה אחרי שפרומפט ההנפשה נכתב. כדאי לבדוק ב<Link to={`/projects/${props.projectId}/motion`}>פרומפטי הנפשה</Link> לפני ההרצה.
+        </div>
+      )}
       <div className="row gap-s wrap">
         <RunBtn scope="pilot">
           <Icon n="play" /> פיילוט: שוט אחד{cfg.mode === 'split' && groups.length > 1 && credit.length && unlimited.length ? ' מכל קבוצה' : ''}

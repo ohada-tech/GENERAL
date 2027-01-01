@@ -106,6 +106,44 @@ describe('פרומפטי הנפשה', () => {
     expect((await b.get()).film).toMatchObject({ prompt: 'SHOT 1: a\nSHOT 2: c', stale: [], status: 'ready' });
   });
 
+  it('התמונה הוחלפה אחרי הפרומפט: השוט והסרט מסומנים, עד תיקון או אישור', async () => {
+    const b = await board();
+    const pid = getShot(b.ctx.db, b.ids[0]!)!.projectId;
+    const pic = (i: number, name: string) => {
+      b.ctx.advance(5);
+      b.ctx.db.prepare('INSERT INTO assets (id, project_id, filename, stored_path, mime, size, kind, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)').run(name, pid, name, name, 'image/png', 'shot_image', b.ctx.now().toISOString());
+      b.ctx.db.prepare('UPDATE shots SET preview_asset_id = ? WHERE id = ?').run(name, b.ids[i]!);
+      b.ctx.advance(5);
+    };
+    const flags = async () => { const r = await b.get(); return { shots: r.shots.map((s: { imageChanged: boolean }) => s.imageChanged), film: r.film?.imageChanged }; };
+    pic(0, 'a1');
+    pic(1, 'b1');
+    expect((await flags()).shots).toEqual([false, false]);
+    for (const id of b.ids) await b.call('PUT', `/motion/${id}`, { summary: 'ת', prompt: 'p' });
+    await b.call('PUT', '/motion/film', { summary: 'כל הסרט', prompt: 'SHOT 1: a' });
+    expect(await flags()).toEqual({ shots: [false, false], film: [] });
+    pic(0, 'a2');
+    pic(1, 'b2');
+    expect(await flags()).toEqual({ shots: [true, true], film: [1, 2] });
+    // תיקון התקציר מול התמונה החדשה, ואישור בלי שינוי
+    b.answers.push(async () => ({ prompt: 'p2', changed: [] }));
+    await b.call('POST', `/motion/${b.ids[0]}/fix`, { summary: 'תמונה חדשה' });
+    await b.settle();
+    await b.call('POST', `/motion/${b.ids[1]}/image-ok`);
+    expect(await flags()).toEqual({ shots: [false, false], film: [1, 2] });
+    b.answers.push(async () => ({ edits: [{ find: 'a', replace: 'z' }], changed: [] }));
+    await b.call('POST', '/motion-film/sync');
+    await b.settle();
+    expect((await flags()).film).toEqual([2]);
+    await b.call('POST', '/motion/film/image-ok');
+    expect((await flags()).film).toEqual([]);
+    // שורה ישנה בלי רישום: לפי זמן הכתיבה
+    b.ctx.db.exec("UPDATE motion_plans SET image_key = ''");
+    expect((await flags()).shots[0]).toBe(false);
+    pic(0, 'a3');
+    expect((await flags()).shots[0]).toBe(true);
+  });
+
   it('קטע שלא נמצא או מופיע פעמיים לא משנה כלום', () => {
     expect(() => applyEdits('a b a', [{ find: 'a', replace: 'x' }])).toThrow();
     expect(() => applyEdits('a b', [{ find: 'z', replace: 'x' }])).toThrow();

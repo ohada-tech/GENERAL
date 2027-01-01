@@ -35,6 +35,7 @@ import { ReviewOfferCard, ReviewTab } from './ReviewTab';
 import { CutTab } from './CutTab';
 import { MotionTab } from './MotionTab';
 import { ClientPageDialog } from '../components/ClientPageDialog';
+import { videoNameFor } from '../components/ShareDialog';
 import { AutopilotTab } from './AutopilotTab';
 
 export interface ProjectDetail {
@@ -242,7 +243,7 @@ export function ProjectPage({ health }: { health: Health | null }) {
         />
       </div>
       <InlineError error={pipeline.error} onClose={pipeline.clearError} />
-      {clientPage && <ClientPageDialog projectId={project.id} onClose={() => setClientPage(false)} />}
+      {clientPage && <ClientPageDialog projectId={project.id} videoName={videoNameFor(project)} contactName={project.settings.contactName ?? ''} onClose={() => setClientPage(false)} />}
 
       <div className="proj-layout">
         <StageRail id={project.id} state={state} tab={tab} stageTab={STAGE_TAB} extra={EXTRA_TABS} />

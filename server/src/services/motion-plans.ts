@@ -36,6 +36,8 @@ interface Row {
   first_run: string;
   fixed_at: string;
   synced_at: string;
+  /** לאיזו תמונה נכתב הפרומפט: בשוט מזהה הקובץ, בסרט המלא JSON של שוט ← קובץ. ריק = נכתב לפני שנשמר */
+  image_key: string;
   updated_at: string;
 }
 type JsonProvider = { isConfigured(): boolean; json?: <T>(n: string, s: object, sys: string, user: string) => Promise<{ data: T }> };
@@ -84,21 +86,58 @@ export function motionPlans(ctx: Ctx, projectId: string) {
   const shots = boardShots(ctx, projectId);
   const { latest } = latestMedia(ctx, projectId);
   const film = getRow(ctx, projectId, FILM);
+  const pics = pictures(ctx, projectId, shots, latest);
   return {
     first: film?.first_run ?? '',
-    film: film?.prompt ? { ...view(ctx, film), stale: staleShots(ctx, projectId, shots, film).map((s) => s.number) } : null,
+    film: film?.prompt ? { ...view(ctx, film), stale: staleShots(ctx, projectId, shots, film).map((s) => s.number), imageChanged: filmImageChanged(shots, pics, film).map((s) => s.number) } : null,
     shots: shots.map((s) => {
       const frame = latest.get(`frame:${s.id}`);
+      const row = getRow(ctx, projectId, s.id);
       return {
         id: s.id,
         number: s.number,
         narration: s.narration,
         durationSec: s.durationSec,
         image: frame?.assetId ? `/api/media/${frame.id}/file` : s.previewAssetId ? `/api/assets/${s.previewAssetId}/file` : null,
-        ...view(ctx, getRow(ctx, projectId, s.id), s),
+        imageChanged: !!s.animationPrompt.trim() && imageChanged(pics.get(s.id), row?.image_key, row?.fixed_at ?? ''),
+        ...view(ctx, row, s),
       };
     }),
   };
+}
+
+/** התמונה שהשוט מציג עכשיו, ומתי היא נבחרה */
+type Pictures = Map<string, { key: string; at: string }>;
+function pictures(ctx: Ctx, projectId: string, shots: Shot[], latest = latestMedia(ctx, projectId).latest): Pictures {
+  const out: Pictures = new Map();
+  const made = (id: string) => (ctx.db.prepare('SELECT created_at AS at FROM assets WHERE id = ?').get(id) as { at: string } | undefined)?.at ?? '';
+  for (const s of shots) {
+    const frame = latest.get(`frame:${s.id}`);
+    const key = frame?.assetId ?? s.previewAssetId;
+    if (!key) continue;
+    const picked = frame?.assetId ? ((frame.params as { pickedAt?: string }).pickedAt ?? '') : '';
+    out.set(s.id, { key, at: [made(key), picked].sort().at(-1)! });
+  }
+  return out;
+}
+const filmKeys = (pics: Pictures) => json(Object.fromEntries([...pics].map(([id, p]) => [id, p.key])));
+
+/** התמונה של השוט הוחלפה אחרי שהפרומפט נכתב. פרומפט ישן בלי רישום: לפי זמן הכתיבה */
+function imageChanged(pic: { key: string; at: string } | undefined, key: string | undefined, writtenAt: string): boolean {
+  if (!pic) return false;
+  return key ? key !== pic.key : !!writtenAt && pic.at > writtenAt;
+}
+function filmImageChanged(shots: Shot[], pics: Pictures, film: Row): Shot[] {
+  const keys = parse<Record<string, string>>(film.image_key || null, {});
+  return shots.filter((s) => imageChanged(pics.get(s.id), keys[s.id], film.synced_at));
+}
+
+/** אוהד בדק: הפרומפט מתאים גם לתמונה החדשה */
+export function confirmImage(ctx: Ctx, projectId: string, key: string) {
+  const pics = pictures(ctx, projectId, boardShots(ctx, projectId));
+  if (key === FILM) put(ctx, projectId, FILM, { image_key: filmKeys(pics) });
+  else put(ctx, projectId, mustShot(ctx, projectId, key).id, { image_key: pics.get(key)?.key ?? '' });
+  return { confirmed: true };
 }
 
 /** שוטים שתוקנו אחרי הפעם האחרונה שהפרומפט של הסרט המלא עודכן */
@@ -128,9 +167,11 @@ export function setMotion(ctx: Ctx, projectId: string, key: string, input: Recor
     if (prompt.length > FILM_PROMPT_MAX) throw new GateError(`הפרומפט ארוך מ-${FILM_PROMPT_MAX} תווים`, 400);
   } else mustShot(ctx, projectId, key);
   const now = ctx.now().toISOString();
+  const pics = pictures(ctx, projectId, boardShots(ctx, projectId));
   return tx(ctx.db, () => {
     put(ctx, projectId, key, {
       summary, base_summary: summary, engine: text('engine'), seconds: num('seconds'), credits: num('credits'), status: 'ready', error: '', changed: '[]', run: '',
+      image_key: key === FILM ? filmKeys(pics) : (pics.get(key)?.key ?? ''),
       ...(key === FILM ? { prompt, synced_at: now } : { fixed_at: now }),
     });
     if (key !== FILM) writeShotPrompt(ctx, key, prompt);
@@ -197,7 +238,7 @@ async function rewrite(ctx: Ctx, prompt: string, film: boolean, ask: string): Pr
 }
 
 /** רץ ברקע: הדף רואה "מעדכן" ומתרענן לבד. תיקון חדש בזמן הריצה מבטל את הקודם */
-async function update(ctx: Ctx, projectId: string, key: string, run: string, ask: string, synced?: string) {
+async function update(ctx: Ctx, projectId: string, key: string, run: string, ask: string, done: Partial<Pick<Row, 'synced_at' | 'image_key'>> = {}) {
   const film = key === FILM;
   const mine = () => getRow(ctx, projectId, key)?.run === run;
   let error = '';
@@ -213,7 +254,8 @@ async function update(ctx: Ctx, projectId: string, key: string, run: string, ask
         const row = getRow(ctx, projectId, key)!;
         put(ctx, projectId, key, {
           base_summary: row.summary, status: 'ready', error: '', changed: json(r.changed.map(String).slice(0, 3)), run: '',
-          ...(film ? { prompt: r.prompt, ...(synced ? { synced_at: synced } : {}) } : { fixed_at: now }),
+          ...(film ? { prompt: r.prompt } : { fixed_at: now }),
+          ...done,
         });
         if (!film) writeShotPrompt(ctx, key, r.prompt);
       });
@@ -231,8 +273,8 @@ async function update(ctx: Ctx, projectId: string, key: string, run: string, ask
   if (mine()) put(ctx, projectId, key, { status: 'failed', error, run: '' });
 }
 
-const start = (ctx: Ctx, projectId: string, key: string, run: string, ask: string, synced?: string) =>
-  void update(ctx, projectId, key, run, ask, synced).catch((e) => {
+const start = (ctx: Ctx, projectId: string, key: string, run: string, ask: string, done?: Partial<Pick<Row, 'synced_at' | 'image_key'>>) =>
+  void update(ctx, projectId, key, run, ask, done).catch((e) => {
     console.error('[motion]', e instanceof Error ? e.message : e);
   });
 
@@ -251,9 +293,11 @@ export function fixMotion(ctx: Ctx, projectId: string, key: string, value: unkno
     put(ctx, projectId, key, { summary, base_summary: before, status: 'ready', error: '', run: '' });
     return { updating: false };
   }
+  // אוהד תיקן מול התמונה שמוצגת עכשיו בשוט: הפרומפט החדש שייך אליה
+  const picture = shot ? pictures(ctx, projectId, [shot]).get(shot.id)?.key : undefined;
   const run = uid();
   put(ctx, projectId, key, { summary, base_summary: before, status: 'updating', error: '', changed: '[]', run });
-  start(ctx, projectId, key, run, `SUMMARY THE PROMPT MATCHES NOW:\n${before}\n\nTHE DIRECTOR'S NEW SUMMARY:\n${summary}`);
+  start(ctx, projectId, key, run, `SUMMARY THE PROMPT MATCHES NOW:\n${before}\n\nTHE DIRECTOR'S NEW SUMMARY:\n${summary}`, picture ? { image_key: picture } : {});
   return { updating: true };
 }
 
@@ -266,9 +310,15 @@ export function syncFilm(ctx: Ctx, projectId: string) {
   const stale = staleShots(ctx, projectId, shots, film);
   if (!stale.length) throw new GateError('הסרט המלא כבר מעודכן', 409);
   if (film.summary !== film.base_summary) throw new GateError('קודם צריך לסיים את עדכון התקציר של הסרט', 409);
+  // השוטים שמועברים עכשיו תואמים לתמונה שלפיה תוקנו. שאר השוטים נשארים כמו שהיו רשומים
+  const keys = parse<Record<string, string>>(film.image_key || null, {});
+  for (const s of stale) {
+    const k = getRow(ctx, projectId, s.id)?.image_key;
+    if (k) keys[s.id] = k;
+  }
   const run = uid();
   const now = ctx.now().toISOString();
   put(ctx, projectId, FILM, { status: 'updating', error: '', changed: '[]', run });
-  start(ctx, projectId, FILM, run, `These shots were corrected in the shot by shot version. Update only their lines in the film prompt, keep each line short:\n${stale.map((s) => `SHOT ${s.number}\nSummary: ${summaryOf(getRow(ctx, projectId, s.id), s)}\nPrompt: ${s.animationPrompt}`).join('\n\n')}`, now);
+  start(ctx, projectId, FILM, run, `These shots were corrected in the shot by shot version. Update only their lines in the film prompt, keep each line short:\n${stale.map((s) => `SHOT ${s.number}\nSummary: ${summaryOf(getRow(ctx, projectId, s.id), s)}\nPrompt: ${s.animationPrompt}`).join('\n\n')}`, { synced_at: now, image_key: json(keys) });
   return { updating: true, shots: stale.map((s) => s.number) };
 }

@@ -788,4 +788,7 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (project_id, shot_id)
   );
   `,
+  /* לאיזו תמונה נכתב פרומפט ההנפשה (31.12: פיילוט של 40 קרדיטים רץ על טייק שכבר הוחלף). בשוט: מזהה הקובץ; בסרט המלא: JSON של שוט ← קובץ */ `
+  ALTER TABLE motion_plans ADD COLUMN image_key TEXT NOT NULL DEFAULT '';
+  `,
 ];

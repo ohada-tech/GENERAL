@@ -57,6 +57,7 @@ import { importProjects, importStoryboard } from '../workflow/import.js';
 import { restoreDeletedShot } from '../workflow/shot-restore.js';
 import { takeToNewShot } from '../workflow/take-to-shot.js';
 import { getMedia } from '../db/repo.js';
+import { reuseSameFrame } from '../services/same-take.js';
 import { mediaEngine, type MediaEngine } from '@apos/shared';
 import { setShotImage } from '../services/shot-image.js';
 import { qaFixNote } from '@apos/shared';
@@ -670,6 +671,9 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!file) throw new GateError('לא נשלח קובץ', 400);
     const data = await file.toBuffer();
     reply.code(201);
+    const variant = q.variant === '1' || q.variant === 'true';
+    const same = q.kind === 'frame' && q.shotId ? reuseSameFrame(ctx, (req.params as any).id, { shotId: q.shotId, data, variant, note: q.note, prompt: q.prompt }) : null;
+    if (same) return { ...same, reused: true };
     return prod.addExternalMedia(ctx, (req.params as any).id, {
       kind: q.kind as any,
       shotId: q.shotId || null,
@@ -683,8 +687,8 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
       note: q.note,
       // variant=1: טייק נוסף לצד הנוכחי — לא דוחה אותו. אם הנוכחי מאושר הוא נשאר הטייק של השוט ושער השלב לא נפתח מחדש,
       // כדי שהעלאת טייקים ישנים לפרויקט שאושר / נמסר לא תחליף קליפ מאושר ולא תחסום את העריכה
-      variant: q.variant === '1' || q.variant === 'true',
-      keepApproved: q.variant === '1' || q.variant === 'true',
+      variant,
+      keepApproved: variant,
       sourceKey: q.sourceKey,
     });
   });
@@ -705,6 +709,8 @@ export async function registerRoutes(app: FastifyInstance, ctx: Ctx) {
     const data = Buffer.from(await res.arrayBuffer());
     const name = decodeURIComponent(new URL(url).pathname.split('/').pop() || 'file');
     reply.code(201);
+    const same = b.kind === 'frame' && b.shotId ? reuseSameFrame(ctx, (req.params as any).id, { shotId: String(b.shotId), data, variant: !!b.variant, note: b.note, prompt: b.prompt }) : null;
+    if (same) return { ...same, reused: true };
     return prod.addExternalMedia(ctx, (req.params as any).id, {
       kind: b.kind,
       shotId: b.shotId ?? null,

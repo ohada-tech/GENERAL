@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { api, useAction, useApi } from '../lib/api';
 import { fmtDate, fmtRelative } from '../lib/format';
+import { copy as copyText, pageMessage } from './ShareDialog';
 import { ConfirmButton, ErrorBox, InlineError, Loading, Modal } from './ui';
 
 type Section = 'video' | 'storyboard' | 'script';
@@ -23,7 +24,7 @@ interface Admin {
 }
 const LABEL: Record<Section, string> = { video: 'הסרטון', storyboard: 'הסטורי בורד', script: 'התסריט' };
 
-export function ClientPageDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+export function ClientPageDialog({ projectId, videoName, contactName, onClose }: { projectId: string; videoName: string; contactName: string; onClose: () => void }) {
   const { data, error, reload } = useApi<Admin>(`/api/projects/${projectId}/client-page`);
   const act = useAction();
   const [video, setVideo] = useState('');
@@ -32,6 +33,11 @@ export function ClientPageDialog({ projectId, onClose }: { projectId: string; on
   const [copied, setCopied] = useState(false);
   const page = data?.page ?? null;
   const c = page?.content;
+  // ההודעה נכתבת לפי מה שמפורסם בפועל, ומתחדשת כשהתוכן משתנה
+  const [text, setText] = useState('');
+  const [msgCopied, setMsgCopied] = useState(false);
+  const ready = c && page ? pageMessage(contactName, videoName, { video: !!c.video, storyboard: !!c.storyboard, script: !!c.script }, page.url) : '';
+  useEffect(() => setText(ready), [ready]);
 
   useEffect(() => {
     if (!data) return;
@@ -115,6 +121,27 @@ export function ClientPageDialog({ projectId, onClose }: { projectId: string; on
                 {page.viewCount ? `נפתח ${page.viewCount === 1 ? 'פעם אחת' : `${page.viewCount} פעמים`}, לאחרונה ${fmtRelative(page.lastViewedAt!)}` : 'עוד לא נפתח'}
                 {approved.length > 0 && ` · הלקוח אישר: ${approved.map((s) => LABEL[s]).join(', ')}`}
               </p>
+              {!dirty && (
+                <>
+                  <label className="small muted" htmlFor="cpage-msg">ההודעה לוואטסאפ (אפשר לערוך)</label>
+                  <textarea id="cpage-msg" rows={5} value={text} onChange={(e) => setText(e.target.value)} />
+                  <div className="row gap-s wrap">
+                    <button
+                      className="btn btn-sm"
+                      onClick={async () => {
+                        if (!(await copyText(text))) return;
+                        setMsgCopied(true);
+                        setTimeout(() => setMsgCopied(false), 2000);
+                      }}
+                    >
+                      {msgCopied ? 'הועתק' : 'העתק הודעה'}
+                    </button>
+                    <a className="btn btn-sm" href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer">
+                      פתח בוואטסאפ
+                    </a>
+                  </div>
+                </>
+              )}
             </>
           )}
           <div className="row gap-s wrap">

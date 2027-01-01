@@ -26,11 +26,13 @@ interface ShotPlan extends Plan {
   narration: string;
   durationSec: number;
   image: string | null;
+  /** התמונה הוחלפה אחרי שהפרומפט נכתב */
+  imageChanged: boolean;
 }
 type First = '' | 'film' | 'shots' | 'both';
 interface MotionPlans {
   first: First;
-  film: (Plan & { stale: number[] }) | null;
+  film: (Plan & { stale: number[]; imageChanged: number[] }) | null;
   shots: ShotPlan[];
 }
 
@@ -49,6 +51,10 @@ export function MotionTab({ detail }: TabProps) {
     await reload();
   };
   const base = `/api/projects/${id}`;
+  const imageOk = async (key: string) => {
+    await act.run(() => api.post(`${base}/motion/${key}/image-ok`));
+    await reload();
+  };
   return (
     <div className="motion stack">
       <section className="card stack">
@@ -96,6 +102,16 @@ export function MotionTab({ detail }: TabProps) {
               </button>
             </div>
           )}
+          {data.film.imageChanged.length > 0 && data.film.status !== 'updating' && (
+            <div className="row gap-s wrap small">
+              <span className="warn-text">
+                {data.film.imageChanged.length === 1 ? 'התמונה הוחלפה בשוט' : 'התמונה הוחלפה בשוטים'} {data.film.imageChanged.join(', ')} אחרי שהפרומפט נכתב. כדאי לבדוק לפני הרצה.
+              </span>
+              <button type="button" className="btn btn-sm" disabled={act.busy} onClick={() => void imageOk('film')}>
+                בדקתי, מתאים
+              </button>
+            </div>
+          )}
         </section>
       )}
 
@@ -118,6 +134,14 @@ export function MotionTab({ detail }: TabProps) {
                 {s.narration.trim() && (
                   <div className="small muted">
                     <Icon n="mic" /> {s.narration.trim()}
+                  </div>
+                )}
+                {s.imageChanged && s.status !== 'updating' && (
+                  <div className="row gap-s wrap small">
+                    <span className="warn-text">התמונה הוחלפה אחרי שהפרומפט נכתב. תקן את התקציר, או אשר שהוא מתאים.</span>
+                    <button type="button" className="btn btn-sm" disabled={act.busy} onClick={() => void imageOk(s.id)}>
+                      מתאים
+                    </button>
                   </div>
                 )}
                 <PlanEditor plan={s} rows={4} label={`תקציר לשוט ${s.number}`} onSave={(summary) => api.post(`${base}/motion/${s.id}/fix`, { summary })} onChanged={reload} />

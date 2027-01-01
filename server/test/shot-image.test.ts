@@ -40,7 +40,9 @@ describe('החלפת התמונה של שוט', () => {
     const ctx = makeCtx();
     const { p, shots } = await withStoryboard(ctx);
     const app = await buildApp(ctx);
-    const up = (sid: string) => app.inject({ method: 'POST', url: `/api/shots/${sid}/image`, ...multipart({}, { file: { name: 'mine.png', type: 'image/png', body: png() } }) });
+    // כל העלאה היא תמונה אחרת (קובץ זהה לא פותח גרסה חדשה — same-take.test.ts)
+    let n = 0;
+    const up = (sid: string) => app.inject({ method: 'POST', url: `/api/shots/${sid}/image`, ...multipart({}, { file: { name: 'mine.png', type: 'image/png', body: Buffer.concat([png(), Buffer.from(`mine${++n}`)]) } }) });
 
     const r1 = await up(shots[0].id);
     expect(r1.statusCode).toBe(201);
